@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest';
 import { ChatOperations } from './operations';
+import { guiComposer } from '../pages/codexGui/composerBridge';
 import { remoteTerminals } from './terminals';
 import { guiApi } from '../../../../shared/conversation/api';
 import { summarizeTools } from '../../../../shared/conversation/toolDetails';
@@ -57,6 +58,100 @@ function fixture() {
     id: `view:${++sequence}`, method: 'request', body }, 'relay', session, 'shared-account');
   return { host, request };
 }
+
+it('keeps side questions on their parent view and away from other sessions and history', async () => {
+  const { host, request } = fixture();
+  await request('pc', { operation: 'viewThread', threadId: 'main', deferToolDetails: true });
+  await request('other', { operation: 'viewThread', threadId: 'another' });
+  const read = { operation: 'sideChat', action: 'read', threadId: 'main', sideId: 'child' };
+  const page = { thread: { id: 'child', turns: [] }, nextCursor: null };
+  vi.mocked(guiApi.request).mockResolvedValueOnce(page);
+  expect((await request('pc', read)).data).toEqual(page);
+  expect(guiApi.request).toHaveBeenCalledWith(read);
+  expect(viewedThreadIds()).toContain('main');
+  expect(viewedThreadIds()).not.toContain('child');
+  const event = { method: 'thread/sideChat', params: { threadId: 'main', sideChat: {
+    method: 'item/agentMessage/delta', params: { threadId: 'child', delta: 'only in the side chat' },
+  } } };
+  expect(host.views.event('pc', host.prepareEvent(event))).toEqual(event);
+  expect(host.views.event('other', host.prepareEvent(event))).toBeUndefined();
+  expect(host.views.event('unselected', event)).toBeUndefined();
+});
+
+it('keeps side access and approval replies scoped to the attached thread through the remote host', async () => {
+  const { host, request } = fixture();
+  await request('phone', { operation: 'viewThread', threadId: 'main' });
+  await request('other', { operation: 'viewThread', threadId: 'another' });
+  const validate = vi.spyOn(guiComposer, 'validateSend').mockResolvedValue({
+    model: 'model', effort: 'high', access: 'workspace-write',
+  });
+  const base = { operation: 'sideChat', threadId: 'main', sideId: 'child' };
+  const prompt = { ...base, action: 'send', localTools: true, text: 'question', access: 'read-only' };
+  vi.mocked(guiApi.request).mockResolvedValueOnce({ turn: { id: 'turn', items: [], status: 'inProgress' } });
+  expect((await request('phone', prompt)).error).toBeUndefined();
+  expect(guiApi.request).toHaveBeenLastCalledWith({ ...prompt, model: 'model', effort: 'high', transferMode: 'relay' });
+  const approval = { method: 'thread/sideChat', params: { threadId: 'main', sideChat: {
+    id: 17, method: 'item/commandExecution/requestApproval', params: { threadId: 'child', turnId: 'turn' },
+  } } };
+  const prepared = host.prepareEvent(approval);
+  expect(host.views.event('phone', prepared)).toEqual(approval);
+  expect(host.views.event('other', prepared)).toBeUndefined();
+  const reply = { ...base, action: 'respond', requestId: 17, decision: 'decline' };
+  vi.mocked(guiApi.request).mockResolvedValueOnce({});
+  expect((await request('phone', reply)).error).toBeUndefined();
+  expect(guiApi.request).toHaveBeenLastCalledWith(reply);
+  expect(validate).toHaveBeenCalledOnce();
+});
+
+it('replaces side images with the same child-scoped reference in live events and history', async () => {
+  const { host, request } = fixture();
+  const url = 'data:image/png;base64,iVBORw0KGgo=';
+  const item = { id: 'photo', type: 'userMessage', content: [{ type: 'image', url }] };
+  const turn = { id: 't', status: 'completed', items: [item] };
+  const event = host.prepareEvent({ method: 'thread/sideChat', params: { threadId: 'main',
+    sideChat: { method: 'item/completed', params: { threadId: 'child', item } } } });
+  const reference = (event.params.sideChat?.params.item?.content?.[0] as { url: string }).url;
+  expect(reference).toMatch(/^chat-image:\/\/[a-f0-9]{64}$/);
+  expect(JSON.stringify(event)).not.toContain(url);
+  vi.mocked(guiApi.request).mockResolvedValueOnce({ thread: { id: 'child', turns: [turn] }, nextCursor: null });
+  const result = await request('pc', { operation: 'sideChat', action: 'read', threadId: 'main', sideId: 'child' });
+  expect(JSON.stringify(result.data)).toContain(reference);
+  expect(JSON.stringify(result.data)).not.toContain(url);
+  vi.mocked(guiApi.request).mockResolvedValueOnce({ url });
+  const image = await request('pc', { operation: 'imagePreview', threadId: 'child', source: reference });
+  expect(image.data).toEqual({ url });
+  expect(guiApi.request).toHaveBeenLastCalledWith(expect.objectContaining({ threadId: 'child', source: url }));
+});
+
+it('only clears the exact conversation, turn and error even when two viewers share an event stream', () => {
+  const retry = { errorId: 'failure', attempt: 2, retryAtMs: Date.now() + 3000 };
+  const snapshot = { ...thread, turns: [{ id: 'turn', status: 'failed', items: [], connectionRetry: retry }] };
+  const local = conversation(snapshot);
+  const params = { threadId: thread.id, turnId: 'turn', errorId: retry.errorId };
+  const method = 'turn/connectionRetry/cleared';
+  for (const other of [{ threadId: 'other' }, { turnId: 'unloaded' }, { errorId: 'previous' }]) {
+    const event = { method, params: { ...params, ...other } };
+    expect(reduceConversation(local, event).turns).toBe(local.turns);
+    expect(updateThread(snapshot, event)).toBe(snapshot);
+  }
+  expect(reduceConversation(local, { method, params }).turns[0].connectionRetry).toBeUndefined();
+  expect(updateThread(snapshot, { method, params }).turns![0].connectionRetry).toBeUndefined();
+  expect(snapshot.turns[0].connectionRetry).toBe(retry);
+});
+
+it('relays a scoped retry cancellation and the matching notification to all active viewers', async () => {
+  const { host, request } = fixture();
+  const target = { threadId: thread.id, turnId: 'turn', errorId: 'connection-error' };
+  const cancel = { operation: 'retryStream', ...target, cancel: true };
+  vi.mocked(guiApi.request).mockResolvedValueOnce(true);
+  expect((await request('pc', cancel)).data).toBe(true);
+  expect(guiApi.request).toHaveBeenCalledWith(cancel);
+  const event = { method: 'turn/connectionRetry/cleared', params: target };
+  for (const session of ['pc', 'web', 'phone']) {
+    await request(session, { operation: 'viewThread', threadId: thread.id, deferToolDetails: true });
+    expect(host.views.event(session, host.prepareEvent(event))).toEqual(event);
+  }
+});
 
 it('preserves inline review data for legacy clients and pages reviews for capable viewers', async () => {
   const { request } = fixture();

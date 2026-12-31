@@ -52,7 +52,7 @@ export function UnattendedDesktopSettings({ allowed }: { allowed: boolean }) {
   if (!status?.supported) return null;
   return <section className={styles.unattended} aria-label={uiText("client.desktopRemoteSettings.unattendedAccess")}>
     <div className={styles.unattendedCard}>
-      <span className={styles.unattendedIcon}><LockKeyhole size={29} strokeWidth={1.8} aria-hidden /></span>
+      <span className={styles.unattendedIcon}><LockKeyhole size="1.5em" strokeWidth={1.8} aria-hidden /></span>
       <div className={styles.unattendedCopy}>
         <div className={styles.unattendedHeading}>
           <h3>{uiText("client.desktopRemoteSettings.unattendedAccess")}</h3>
@@ -72,14 +72,14 @@ export function UnattendedDesktopSettings({ allowed }: { allowed: boolean }) {
     {!!error && <Alert type="error" showIcon message={displayError(error)} className={styles.error} />}
     <ul className={styles.features}>
       {features.map(feature => <li key={feature.title}>
-        <span className={styles.featureCheck}><Check size={17} strokeWidth={2.5} aria-hidden /></span>
+        <span className={styles.featureCheck}><Check size="1em" strokeWidth={2.5} aria-hidden /></span>
         <div><h4>{displayText(feature.title)}</h4><p>{displayText(feature.description)}</p></div>
       </li>)}
     </ul>
     <p className={styles.accountNotice}>
       {uiText("client.desktopRemoteSettings.unattendedAccessStaysLinkedToTheCloudAccountUsedTo")}</p>
     <div className={styles.updateNotice}>
-      <Info size={19} aria-hidden />
+      <Info size="1.2em" aria-hidden />
       <p>{uiText("client.desktopRemoteSettings.theAppChecksForUnattendedAccessUpdatesEachTimeIt")}</p>
     </div>
   </section>;

@@ -22,6 +22,33 @@
         "additionalProperties": false
       },
       "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": true }
+    },
+    {
+      "name": "remote_cua",
+      "description": "Inspect or operate a remote Windows or Mac desktop through its enabled Computer Use plugin. First match the exact online, available deviceId from remote_list_computers. Use tool=list_tools for supported names, or list_tools with arguments.tool for a target-specific input schema. Use list_windows or list_apps, then get_window_state or get_desktop_state before acting. Use run_steps with observe for actions. Screenshots return as images. Reuse the same deviceId, await each call and end with end_session. Never switch to local tools or retry an uncertain action.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "deviceId": { "type": "string", "description": "Exact remote PC deviceId from remote_list_computers." },
+          "tool": {
+            "type": "string",
+            "enum": [
+              "list_tools", "list_apps", "list_windows", "get_window_state", "get_desktop_state",
+              "get_accessibility_tree", "get_screen_size", "get_cursor_position", "check_permissions",
+              "get_session_state", "end_session", "get_guide", "verify_state", "zoom", "launch_app",
+              "bring_to_front", "set_window_frame", "invoke_menu", "click", "double_click", "right_click",
+              "drag", "scroll", "move_cursor", "press_key", "hotkey", "type_text", "set_value", "run_steps"
+            ]
+          },
+          "arguments": {
+            "type": "object",
+            "description": "Arguments on the target PC. Omit session, device IDs, files and permission prompts. For launch_app use an exact launch_path or bundle_id from list_apps. For list_tools optionally supply {tool: 'get_window_state'}. For run_steps include pid, window_id and up to 32 {tool,args} steps in the last inspected window. Use fresh element tokens or coordinates from that window."
+          }
+        },
+        "required": ["deviceId", "tool"],
+        "additionalProperties": false
+      },
+      "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": true }
     }
   ]
 }

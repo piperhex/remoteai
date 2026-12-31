@@ -71,7 +71,7 @@ it("keeps the previous rows through rapid navigation and waits for a stale poll 
   expect(read).toHaveBeenCalledTimes(3);
   await render(true);
   await act(async () => vi.advanceTimersByTime(2_000));
-  expect(read).toHaveBeenCalledTimes(5);
+  expect(read).toHaveBeenCalledTimes(4);
 });
 
 it("keeps the list usable when leaving during a manual refresh", async () => {

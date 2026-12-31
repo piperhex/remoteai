@@ -32,6 +32,7 @@ const HOSTED_RUNTIME_MARKER: &str = r#"<meta name="codex-switch-runtime" content
 #[cfg(all(test, windows))]
 pub(crate) mod download_smoke;
 mod file_transfers;
+mod hosted_events;
 mod hosted_images;
 mod hosted_links;
 mod hosted_lounge;
@@ -60,6 +61,7 @@ struct WebServerRuntime {
     configuration: WebServerConfiguration,
     server: Arc<Server>,
     handle: Option<JoinHandle<()>>,
+    events: hosted_events::ServerLifetime,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -284,15 +286,18 @@ fn start_server(app: AppHandle, configuration: WebServerConfiguration) -> Result
         })?);
     let server_for_thread = server.clone();
     let request_security = WebRequestSecurity::from_configuration(&configuration)?;
+    let events = hosted_events::ServerLifetime::default();
+    let event_listener = events.clone();
     let handle = thread::Builder::new()
         .name(WEB_SERVER_THREAD_NAME.to_string())
         .spawn(move || {
             for request in server_for_thread.incoming_requests() {
                 let request_app = app.clone();
                 let request_security = request_security.clone();
+                let events = event_listener.clone();
                 let _ = thread::Builder::new()
                     .name(WEB_REQUEST_THREAD_NAME.to_string())
-                    .spawn(move || handle_request(request_app, request, request_security));
+                    .spawn(move || handle_request(request_app, request, request_security, events));
             }
         })
         .map_err(|error| format!("Failed to spawn the web version server: {error}"))?;
@@ -301,6 +306,7 @@ fn start_server(app: AppHandle, configuration: WebServerConfiguration) -> Result
         configuration,
         server,
         handle: Some(handle),
+        events,
     });
     Ok(())
 }
@@ -317,6 +323,7 @@ fn stop_server() {
     hosted_streams::shutdown();
     let running = runtime().lock().ok().and_then(|mut guard| guard.take());
     if let Some(mut running) = running {
+        running.events.shutdown();
         running.server.unblock();
         if let Some(handle) = running.handle.take() {
             let _ = handle.join();

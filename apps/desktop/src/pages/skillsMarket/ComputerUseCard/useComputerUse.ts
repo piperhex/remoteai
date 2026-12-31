@@ -4,7 +4,7 @@ import { computerUseAction, computerUseStatus, requestComputerUsePermission,
   type ComputerUseAction, type ComputerUsePermission, type ComputerUseStatus }
   from "../../../api/computerUse";
 
-const REFRESH_INTERVAL_MS = 5000;
+import { watchLocalGuiTool } from "../../../api/guiToolUpdates";
 
 export function useComputerUse(homeId: string, active: boolean) {
   const [status, setStatus] = useState<ComputerUseStatus | null>(null);
@@ -20,12 +20,12 @@ export function useComputerUse(homeId: string, active: boolean) {
   const mounted = useRef(false);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (pushed?: ComputerUseStatus) => {
     if (loading.current || changing.current) return;
     loading.current = true;
     const started = revision.current;
     try {
-      const result = await computerUseStatus(homeId);
+      const result = pushed ?? await computerUseStatus(homeId);
       if (mounted.current && started === revision.current) {
         setStatus(result);
         if (!actionError.current) setError("");
@@ -42,15 +42,17 @@ export function useComputerUse(homeId: string, active: boolean) {
 
   useEffect(() => {
     if (!active) return;
-    if (loading.current) pendingRefresh.current = () => void refresh();
-    else void refresh();
-    const timer = setInterval(() => void refresh(), REFRESH_INTERVAL_MS);
+    const accept = (next?: ComputerUseStatus) => {
+      if (loading.current) pendingRefresh.current = () => void refresh(next);
+      else void refresh(next);
+    };
+    const stop = watchLocalGuiTool<ComputerUseStatus>({ operation: "computerUseStatus", homeId }, accept, () => accept());
     return () => {
-      clearInterval(timer);
+      stop();
       pendingRefresh.current = null;
       revision.current += 1;
     };
-  }, [active, refresh]);
+  }, [active, refresh, homeId]);
 
   const perform = async (operation: () => Promise<ComputerUseStatus>, administrator = false) => {
     if (changing.current) return false;

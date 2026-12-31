@@ -29,6 +29,20 @@ beforeEach(() => {
 });
 const ids = () => state.conversations.chat.turns.flatMap(turn => turn.items.map(item => item.id));
 
+it.each(['select', 'loadRemote'])('honors cancellation during an uncached %s read', async entry => {
+  const turn = { ...source.turns![0], status: 'failed', error: { eventId: 'err', message: 'connection' },
+    connectionRetry: { errorId: 'err', retryAtMs: Date.now() + 5000, attempt: 3 } };
+  vi.mocked(guiApi.request).mockResolvedValueOnce(sliceHistory({ ...source, turns: [turn] }));
+  const loading = entry === 'select' ? history.select('chat', () => true) : history.loadRemote('chat');
+  history.receive({ method: 'turn/connectionRetry/cleared', params: {
+    threadId: 'chat', turnId: turn.id, errorId: 'err',
+  } });
+  await loading;
+  const loaded = state.conversations.chat.turns[0];
+  expect(loaded.connectionRetry).toBeUndefined();
+  expect(loaded.error?.eventId).toBe('err');
+});
+
 it('keeps the reading window for cached history and requests just the latest page after eviction', async () => {
   state.conversations.chat = { ...conversation(source), historyPage: {
     hasMore: false, start: { turnId: 'turn', itemId: 'item-0' },

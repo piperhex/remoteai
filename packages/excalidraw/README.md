@@ -28,7 +28,7 @@ Each export records the upstream pin and the generated bundle's SHA-256 digest.
 Keep host adaptations in `src/`. The bridge accepts an initial scene, theme and locale.
 After initialization it only sends changed scenes, editor lifecycle events and save requests.
 The editor has no account credentials, device networking or API client. The host manages
-persistence and transfer. See [Drawing boards](../../docs/boards.md) for the storage contract.
+persistence and transfer. See [Files and sync](../../docs/architecture.md#files-and-sync) for the storage contract.
 
 ## Updating the source
 

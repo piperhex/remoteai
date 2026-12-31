@@ -4,6 +4,7 @@ import { invoke } from '@tauri-apps/api/core';
 export type DesktopOpenRequest =
   | { kind: 'website'; url: string }
   | { kind: 'html'; url: string }
+  | { kind: 'pdf'; url: string }
   | { kind: 'document'; id: string; name: string };
 
 export interface DesktopOpenHost {

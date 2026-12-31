@@ -119,6 +119,50 @@ it('claims and releases a local transfer and honors a pause requested from anoth
     client: {} as never, files: {} as never });
   const id = await manager.enqueue(task('file').source); await started;
   expect(mocks.claim).toHaveBeenCalledWith(id); mocks.active = [id]; mocks.pauseIds = [id];
-  await manager.refresh(); await vi.waitFor(() => expect(mocks.release).toHaveBeenCalledWith(id));
+  await manager.receiveHostSnapshot({ tasks: [], activeIds: [], pauseIds: [] });
+  expect(mocks.release).not.toHaveBeenCalled();
+  await manager.receiveHostSnapshot({ tasks: [...mocks.records.values()], activeIds: mocks.active, pauseIds: mocks.pauseIds });
+  await vi.waitFor(() => expect(mocks.release).toHaveBeenCalledWith(id));
   expect(mocks.records.get(id)?.status).toBe('paused');
+});
+
+it('stops a lost lease after reconnect without pausing or writing over the new executor', async () => {
+  const manager = new WebDownloadManager();
+  let running!: () => void;
+  const started = new Promise<void>(resolve => { running = resolve; });
+  const aborted = vi.fn();
+  mocks.transfer.mockImplementationOnce(({ signal }: { signal: AbortSignal }) => new Promise((_, reject) => {
+    signal.addEventListener('abort', () => { aborted(); reject(signal.reason); }, { once: true }); running();
+  }));
+  manager.register({ owner: 'desktop-local', deviceId: 'local', deviceName: 'PC', ready: true, mode: 'direct',
+    client: {} as never, files: {} as never });
+  const before = manager.claimRevision;
+  const id = await manager.enqueue(task('file').source); await started;
+  const after = manager.claimRevision;
+  const frame = { tasks: [{ ...task(id), received: 88 }], activeIds: [id], pauseIds: [], ownedIds: [] as string[] };
+  await manager.receiveHostSnapshot(frame, before);
+  await manager.receiveHostSnapshot({ ...frame, ownedIds: [id] }, after);
+  expect(aborted).not.toHaveBeenCalled();
+  mocks.onStore.mockClear();
+  const stopped = manager.receiveHostSnapshot(frame, after);
+  await Promise.resolve();
+  const newer = { ...frame, tasks: [{ ...task(id), received: 96 }] };
+  await Promise.all([stopped, manager.receiveHostSnapshot(newer, after)]);
+  expect(aborted).toHaveBeenCalledOnce();
+  expect(mocks.onStore).not.toHaveBeenCalled();
+  expect(mocks.release).not.toHaveBeenCalled();
+  expect(mocks.pause).not.toHaveBeenCalled();
+  expect(manager.snapshot().find(record => record.id === id)?.received).toBe(96);
+});
+
+it('does not let a slow manual refresh replace a newer push', async () => {
+  const manager = new WebDownloadManager();
+  let resolve!: (snapshot: object) => void;
+  mocks.refresh.mockImplementationOnce(() => new Promise(done => { resolve = done; }));
+  const loading = manager.refresh();
+  await vi.waitFor(() => expect(resolve).toBeTypeOf('function'));
+  await manager.receiveHostSnapshot({ tasks: [task('new', 'ready')], activeIds: [], pauseIds: [] });
+  resolve({ tasks: [task('stale')], activeIds: [], pauseIds: [] });
+  await loading;
+  expect(manager.snapshot().map(task => task.id)).toEqual(['new']);
 });

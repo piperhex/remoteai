@@ -25,7 +25,9 @@ pub(crate) mod endpoints;
 mod error_capture;
 mod error_capture_diagnostics;
 mod error_messages;
+mod external_speed;
 mod failover_transport;
+pub(crate) mod fingerprint;
 mod first_token;
 mod gemini_upstream;
 mod gui_auto_switch;
@@ -44,6 +46,7 @@ pub(crate) mod history_cleanup;
 pub(crate) mod history_persistence;
 mod history_writer;
 mod http_clients;
+mod image_upload;
 mod inline_reasoning;
 pub(crate) mod lan_keys;
 mod lan_usage_capture;
@@ -52,7 +55,9 @@ mod official_affinity;
 mod official_client_headers;
 mod official_context_models;
 mod official_context_startup;
+pub(crate) mod official_image_settings;
 mod official_input;
+pub(crate) mod official_login;
 mod official_model_cache;
 mod official_responses;
 mod provider_reasoning;
@@ -64,6 +69,7 @@ mod quota_sse;
 mod request_error;
 pub(crate) mod response_header_timeout;
 mod responses_lite;
+mod responses_ws;
 mod session_cost;
 mod session_http;
 pub(crate) mod session_metrics;
@@ -75,7 +81,12 @@ mod thought_signatures;
 pub(crate) mod transport_settings;
 mod upstream_transport;
 mod usage_service_tier;
+pub(crate) mod websocket_settings;
 
+use external_speed::update_proxy_service_tier_for_openai_auth;
+pub(crate) use external_speed::{
+    proxy_service_tier_name, set_proxy_service_tier_by_name, ExternalProxySpeed,
+};
 pub(crate) use lan_keys::{
     delete_local_proxy_lan_api_key, list_local_proxy_lan_api_keys, save_local_proxy_lan_api_key,
 };
@@ -103,6 +114,7 @@ include!("auto_reset_commands.rs");
 include!("system_prompt_filter.rs");
 include!("system_prompt_injection.rs");
 include!("server.rs");
+include!("request_dispatch.rs");
 include!("request_routing.rs");
 include!("active_forwarding.rs");
 include!("retry.rs");
@@ -174,6 +186,7 @@ mod tests {
     include!("tests/part_09.rs");
     include!("tests/conversation.rs");
     include!("tests/image_usage.rs");
+    mod image_upload_http;
     include!("tests/history.rs");
     include!("tests/history_queue.rs");
     include!("tests/history_cleanup.rs");
@@ -190,6 +203,7 @@ mod tests {
     include!("tests/auto_switch_retry.rs");
     include!("tests/authentication_retry.rs");
     include!("tests/authentication_http.rs");
+    include!("tests/fingerprint.rs");
     include!("tests/retry_target.rs");
     include!("tests/auto_switch_responsiveness.rs");
     include!("tests/anthropic_sessions.rs");
@@ -204,6 +218,8 @@ mod tests {
     include!("tests/gui_aggregate.rs");
     include!("tests/gui_runtime_isolation.rs");
     include!("tests/gui_runtime.rs");
+    mod antigravity_routing;
+    mod responses_ws;
     include!("tests/git_message.rs");
     include!("tests/gui_system_prompts.rs");
     include!("tests/gui_home_isolation.rs");

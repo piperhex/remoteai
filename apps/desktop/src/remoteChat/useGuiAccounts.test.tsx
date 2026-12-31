@@ -20,8 +20,8 @@ let stop = vi.fn<() => void>();
 let view: ReturnType<typeof useGuiAccounts>;
 let root: Root;
 let container: HTMLDivElement;
-function Fixture({ active = true, interval = 0 }: { active?: boolean; interval?: number }) {
-  view = useGuiAccounts(client, active, interval);
+function Fixture({ active = true }: { active?: boolean }) {
+  view = useGuiAccounts(client, active);
   return <span>{JSON.stringify(view.snapshot?.selection)}</span>;
 }
 const render = (active = true) => act(async () => { root.render(<Fixture active={active} />); });
@@ -39,10 +39,12 @@ afterEach(async () => {
 
 it('refreshes the open picker without overlapping slow reads and stops when closed', async () => {
   vi.useFakeTimers();
-  await act(async () => root.render(<Fixture interval={60_000} />));
+  await act(async () => root.render(<Fixture />));
   const pending = deferred<GuiAccountsSnapshot>();
   vi.mocked(client.read).mockReturnValueOnce(pending.promise);
   await act(async () => vi.advanceTimersByTime(60_000));
+  expect(client.read).toHaveBeenCalledTimes(1);
+  await act(async () => changed());
   expect(client.read).toHaveBeenCalledTimes(2);
   await act(async () => vi.advanceTimersByTime(120_000));
   expect(client.read).toHaveBeenCalledTimes(2);

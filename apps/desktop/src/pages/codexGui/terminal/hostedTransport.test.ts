@@ -4,6 +4,7 @@ import { openHostedChannel } from '../../../../../../shared/platform/hostedChann
 import { terminalApi } from './api';
 import { sshApi, sshFiles, closeSsh } from './sshApi';
 import type { TerminalEvent } from '../../../../../../shared/terminal/types';
+import { getGuiToolWatch } from '../../../../../../shared/remote-chat/toolUpdates';
 
 vi.mock('../../../../../../shared/platform/localBackend', () => ({ isHostedWebApp: true, hasLocalBackend: true }));
 vi.mock('../../../../../../shared/platform/hostedChannel', () => ({ openHostedChannel: vi.fn() }));
@@ -59,6 +60,29 @@ it('runs SSH file actions through the owning client channel and refuses unknown 
   await expect(sshFiles('ssh-other-tab', { type: 'list', path: '/' })).rejects.toThrow('client.ssh.closed');
   await closeSsh(result.id);
   expect(value.close).toHaveBeenCalledOnce();
+});
+
+it('delivers SSH metrics only through a child of the owning terminal stream', async () => {
+  const parent = channel('ssh-owned');
+  const session = await sshApi.open(sshRequest, '/project');
+  const child = channel('monitor');
+  const receive = vi.fn();
+  const unavailable = vi.fn();
+  const watch = getGuiToolWatch(sshApi.monitor!)!;
+  watch({ id: 'other' }, receive, unavailable);
+  expect(unavailable).toHaveBeenCalledOnce();
+  const stop = watch({ id: session.id }, receive, unavailable);
+  await Promise.resolve();
+  const options = vi.mocked(openHostedChannel).mock.calls.at(-1)![0];
+  expect(options.command).toBe('hosted_ssh_monitor_open');
+  expect(options.parent?.result).toEqual(parent.result);
+  expect(options.args).toBeUndefined();
+  options.onEvent({ cpu: null }, 'onSample');
+  stop();
+  options.onEvent({ cpu: 123 }, 'onSample');
+  expect(child.close).toHaveBeenCalledOnce();
+  expect(receive).toHaveBeenCalledExactlyOnceWith({ cpu: null });
+  await closeSsh(session.id);
 });
 
 it('reports reconnection separately from exit and releases a naturally exited shell', async () => {

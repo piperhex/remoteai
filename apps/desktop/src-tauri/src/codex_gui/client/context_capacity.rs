@@ -31,6 +31,9 @@ const UNLOAD_TIMEOUT: Duration = Duration::from_secs(10);
 pub(super) struct ThreadConfig {
     pub(super) context: ContextSettings,
     pub(super) image_tool: ImageTool,
+    // The managed provider is read from config.toml on start/resume. Rejoin idle
+    // threads when the transport changes, without restarting the shared app-server.
+    pub(super) websockets: bool,
 }
 
 impl ThreadConfig {
@@ -142,6 +145,7 @@ impl Client {
         &self,
         method: &str,
         mut params: Value,
+        target: Option<&super::ToolTarget<'_>>,
     ) -> Result<Value> {
         let id = params["threadId"]
             .as_str()
@@ -182,7 +186,10 @@ impl Client {
                 return Err(GuiError::RecoveryChanged);
             }
         }
-        let continuation = super::context_change::continuation_overrides(&params);
+        if let Some(target) = target.filter(|_| method == "turn/start") {
+            target.verify_idle(&params).await?;
+        }
+        let continuation = super::turn_continuation::continuation_overrides(&params);
         let result = self.request_raw(method, params).await?;
         if method == "turn/start" {
             *state.last_start.lock().await = Some(continuation);

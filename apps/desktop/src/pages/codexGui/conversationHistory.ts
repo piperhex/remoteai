@@ -1,9 +1,10 @@
 import { guiApi } from '../../../../../shared/conversation/api';
 import { reduceEvent } from '../../../../../shared/conversation/events';
+import { ConnectionRetryHistory } from '../../../../../shared/conversation/connectionRetryHistory';
 import { pagedConversationSnapshot as conversation } from './conversationSnapshot';
 import { trackProcessingApproval } from '../../../../../shared/conversation/processingApprovals';
 import type { GuiEvent, GuiState, Thread, Turn } from '../../../../../shared/conversation/types';
-import type { HistoryPage } from '../../../../../shared/remote-chat/historyPage';
+import type { HistoryPage, HistoryWindow } from '../../../../../shared/remote-chat/historyPage';
 import type { ThreadScrollPositions } from '../../../../../shared/chat/threadScrollPosition';
 import { reconcileReadingPosition, type GuiReadingPosition } from './guiReadingPosition';
 
@@ -21,20 +22,28 @@ interface HistoryHost {
 export class ConversationHistory {
   private reads = new Map<string, Promise<void>>();
   private events = new Map<string, GuiEvent[]>();
+  private retries = new ConnectionRetryHistory();
   private older = new Map<string, { current: () => boolean; reading: Promise<Turn[] | undefined> }>();
   constructor(private host: HistoryHost) {}
 
   receive(event: GuiEvent) {
+    this.retries.receive(event);
     const id = event.params.threadId ?? event.params.thread?.id;
-    if (id && ['turn/started', 'turn/completed'].includes(event.method)) this.events.get(id)?.push(event);
+    if (id && ['turn/started', 'turn/completed', 'turn/connectionRetry/cleared'].includes(event.method)) {
+      this.events.get(id)?.push(event);
+    }
+  }
+
+  private read(id: string, window: HistoryWindow) {
+    return this.retries.read(id, () => guiApi.request<HistoryResponse>({ operation: 'read', threadId: id,
+      window: { ...window, deferProcesses: true } }));
   }
 
   async select(id: string, current: () => boolean) {
     const before = this.host.getSnapshot().conversations[id];
     const reading = this.host.positions?.get(id);
     const start = before?.historyPage?.start;
-    const { thread, page } = await guiApi.request<HistoryResponse>({ operation: 'read', threadId: id,
-      window: { start, deferProcesses: true } });
+    const { thread, page } = await this.read(id, { start });
     const state = this.host.getSnapshot();
     if (!current()) return;
     if (reading && reading === this.host.positions?.get(id)) {
@@ -63,8 +72,7 @@ export class ConversationHistory {
   private async readOlder(id: string, current: () => boolean) {
     const previous = this.host.getSnapshot().conversations[id];
     if (!previous?.historyPage?.hasMore) return;
-    const { thread, page } = await guiApi.request<HistoryResponse>({ operation: 'read', threadId: id,
-      window: { start: previous.historyPage.start, older: true, deferProcesses: true } });
+    const { thread, page } = await this.read(id, { start: previous.historyPage.start, older: true });
     if (!current()) return;
     const state = this.host.getSnapshot();
     const latest = state.conversations[id];
@@ -89,8 +97,7 @@ export class ConversationHistory {
     const before = this.host.getSnapshot().conversations[id];
     const events: GuiEvent[] = [];
     this.events.set(id, events);
-    const { thread, page } = await guiApi.request<HistoryResponse>({ operation: 'read', threadId: id,
-      window: { start: before?.historyPage?.start, deferProcesses: true } });
+    const { thread, page } = await this.read(id, { start: before?.historyPage?.start });
     const state = this.host.getSnapshot();
     // Lifecycle events received during the read are newer than its history response.
     if (state.conversations[id] !== before) return;

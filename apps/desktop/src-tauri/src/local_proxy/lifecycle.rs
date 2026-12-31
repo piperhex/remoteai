@@ -338,13 +338,6 @@ fn recover_proxy_after_failed_stop<R: Runtime>(
             false
         }
     };
-    if options.restore_proxy_conversations && write_codex {
-        if let Err(error) =
-            crate::commands::sync_conversation_metadata_if_present(&paths.codex_home)
-        {
-            errors.push(format!("conversation rollback failed: {error}"));
-        }
-    }
     if let Err(error) = write_state(paths, options.original_state) {
         errors.push(format!("state rollback failed: {error}"));
     }
@@ -353,6 +346,10 @@ fn recover_proxy_after_failed_stop<R: Runtime>(
     } else if write_codex {
         if let Err(error) = providers::apply_local_proxy_config_for_state(app) {
             errors.push(format!("proxy configuration rollback failed: {error}"));
+        } else if options.restore_proxy_conversations {
+            if let Err(error) = crate::commands::sync_conversation_metadata_if_present(&paths.codex_home) {
+                errors.push(format!("conversation rollback failed: {error}"));
+            }
         }
     }
     if options.client_was_running {

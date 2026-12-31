@@ -50,6 +50,22 @@ it('keeps simultaneous additions in the same conversation', async () => {
   expect(store.disk().threads.thread.map(item => item.id)).toEqual(['one', 'two']);
 });
 
+it('drops a full set of legacy empty queues on restore and on conflict without losing either draft', async () => {
+  const empty = Object.fromEntries(Array.from({ length: 999 }, (_, i) => [`old-${i}`, []]));
+  const store = fixture({ ...empty, remote: [] });
+  const client = await store.client();
+  expect(client.view()).toEqual({});
+  expect(store.storage.save).not.toHaveBeenCalled();
+
+  const other = { ...message, id: 'remote' };
+  store.disk().threads = { ...empty, remote: [other] };
+  store.disk().revision++;
+  await client.change({ ...client.view(), local: [message] });
+  expect(client.view()).toEqual({ local: [message], remote: [other] });
+  expect(store.disk().threads).toEqual(client.view());
+  expect(client.view().local[0]).toBe(message);
+});
+
 it('never resurrects a message sent or deleted by another window', async () => {
   const store = fixture({ thread: [message] });
   const first = await store.client(); const second = await store.client();
@@ -122,7 +138,7 @@ it('synchronizes invalidations without writes and ignores old notifications', as
   const store = fixture({ thread: [message] }); const client = await store.client();
   store.disk().threads.thread = []; store.disk().revision++;
   await client.journal.synchronize(1);
-  expect(client.view().thread).toEqual([]);
+  expect(client.view()).toEqual({});
   const reads = vi.mocked(store.storage.read).mock.calls.length;
   await client.journal.synchronize(1); await client.journal.synchronize(0);
   expect(store.storage.read).toHaveBeenCalledTimes(reads);

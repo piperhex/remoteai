@@ -1,14 +1,46 @@
+fn supports_service_tier(method: &Method, url: &str) -> bool {
+    let path = request_path(url);
+    *method == Method::Post && (is_responses_endpoint(path)
+        || matches!(path, "/chat/completions" | "/v1/chat/completions")
+        || is_anthropic_messages_endpoint(path))
+}
+
+/// Codex can fall back from WebSocket to a compressed HTTP POST. Normalize JSON before
+/// diagnostics, tier selection and routing. The official transport applies zstd on send.
+fn decode_tier_request(
+    method: &Method,
+    url: &str,
+    headers: &mut Vec<(String, String)>,
+    body: Vec<u8>,
+) -> Vec<u8> {
+    let Some(encoding) = header_value(headers, "content-encoding") else {
+        return body;
+    };
+    if !supports_service_tier(method, url) || responses_lite::is_identity(encoding) {
+        return body;
+    }
+    let Ok(std::borrow::Cow::Owned(decoded)) = responses_lite::decode(&body, encoding) else {
+        return body;
+    };
+    // Keep opaque payloads and their headers together, including invalid non-Lite requests.
+    if !serde_json::from_slice::<&serde_json::value::RawValue>(&decoded)
+        .is_ok_and(|value| value.get().starts_with('{'))
+    {
+        return body;
+    }
+    headers.retain(|(name, _)| {
+        !name.eq_ignore_ascii_case("content-encoding") && !name.eq_ignore_ascii_case("content-length")
+    });
+    decoded
+}
+
 fn snapshot_request_service_tier(
     method: &Method,
     path: &str,
     body: Vec<u8>,
     tier: Option<ProxyServiceTier>,
 ) -> Vec<u8> {
-    let path = request_path(path);
-    let supports_tier = is_responses_endpoint(path)
-        || matches!(path, "/chat/completions" | "/v1/chat/completions")
-        || is_anthropic_messages_endpoint(path);
-    if *method != Method::Post || !supports_tier || tier.is_none() {
+    if tier.is_none() || !supports_service_tier(method, path) {
         return body;
     }
     let Ok(mut value) = serde_json::from_slice::<Value>(&body) else {

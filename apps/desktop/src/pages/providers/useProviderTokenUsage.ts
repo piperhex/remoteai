@@ -19,8 +19,10 @@ export function useProviderTokenUsage(tokenUsageRefreshSeconds: number, provider
     if (!enabled) return;
     let active = true;
     let refreshing = false;
+    let dirty = false;
     const refresh = async () => {
-      if (refreshing) return;
+      if (refreshing) { dirty = true; return; }
+      dirty = false;
       refreshing = true;
       const today = new Date();
       const startTs = Math.floor(new Date(
@@ -35,11 +37,10 @@ export function useProviderTokenUsage(tokenUsageRefreshSeconds: number, provider
         // Keep the last successful values when token statistics are temporarily unavailable.
       } finally {
         refreshing = false;
+        if (active && dirty) void refresh();
       }
     };
     void refresh();
-    const refreshInterval = Math.max(1, tokenUsageRefreshSeconds) * 1_000;
-    const timer = window.setInterval(() => void refresh(), refreshInterval);
     const unsubscribe = subscribeToTokenUsageChanges(() => void refresh());
     const refreshStoredMultiplier = (event: StorageEvent) => {
       if (event.storageArea !== window.localStorage
@@ -56,7 +57,6 @@ export function useProviderTokenUsage(tokenUsageRefreshSeconds: number, provider
     window.addEventListener("storage", refreshStoredMultiplier);
     return () => {
       active = false;
-      window.clearInterval(timer);
       unsubscribe();
       window.removeEventListener(TOKEN_COST_CUSTOM_RULES_EVENT, refresh);
       window.removeEventListener(TOKEN_COST_REFERENCE_MODEL_EVENT, refresh);

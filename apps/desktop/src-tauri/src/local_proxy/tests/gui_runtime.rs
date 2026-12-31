@@ -135,10 +135,11 @@ impl GuiRuntimeFixture {
         }
     }
 
-    fn speed(&self, speed: GuiRequestSpeed) {
+    fn speed(&self, thread_id: &str, speed: GuiRequestSpeed) {
         tauri::async_runtime::block_on(gui_runtime::codex_gui_set_request_speed(
             self.app.handle().clone(),
             speed,
+            Some(thread_id.into()),
         ))
         .unwrap();
     }
@@ -166,7 +167,7 @@ impl Drop for GuiRuntimeFixture {
     fn drop(&mut self) {
         stop_server();
         gui_runtime::shutdown(self.app.handle());
-        set_proxy_service_tier(ProxyServiceTier::Default);
+        external_speed::select(ExternalProxySpeed::NORMAL);
     }
 }
 
@@ -197,6 +198,68 @@ fn runtime_upstream_reply(request: Request, tier: &str) {
         "id": uuid::Uuid::new_v4().to_string(), "model": "gpt-5.6-sol", "output": [],
         "service_tier": tier, "usage": {"input_tokens": 8, "output_tokens": 2, "total_tokens": 10}
     }).to_string()).with_header(Header::from_bytes("Content-Type", "application/json").unwrap())).unwrap();
+}
+
+#[test]
+fn gui_speed_read_failure_leaves_new_threads_usable_without_overwriting_preferences() {
+    if run_gui_runtime_test_in_subprocess() {
+        return;
+    }
+    let upstream = Server::http("127.0.0.1:0").unwrap();
+    let fixture = GuiRuntimeFixture::new(&upstream);
+    let app = fixture.app.handle();
+    let file = app.path().app_data_dir().unwrap().join("codex-gui-request-speeds.json");
+    std::fs::write(&file, b"invalid").unwrap();
+    let speed = tauri::async_runtime::block_on(gui_speed::initial(app, None));
+    assert_eq!(speed, GuiRequestSpeed::Normal);
+    assert_eq!(gui_runtime::service_tier(app, Some("one")), ProxyServiceTier::Default);
+    assert!(gui_speed::access(app, Some("one"), Some(GuiRequestSpeed::Fast)).is_err());
+    assert_eq!(std::fs::read(&file).unwrap(), b"invalid");
+}
+
+#[test]
+fn gui_speed_is_copied_at_creation_and_routed_by_request_identity() {
+    if run_gui_runtime_test_in_subprocess() {
+        return;
+    }
+    use tauri::async_runtime::block_on;
+    use GuiRequestSpeed::{Fast, Normal, Ultrafast};
+    let upstream = Server::http("127.0.0.1:0").unwrap();
+    let fixture = GuiRuntimeFixture::new(&upstream);
+    let app = fixture.app.handle();
+    block_on(gui_runtime::codex_gui_set_request_speed(app.clone(), Fast, None)).unwrap();
+    let draft = block_on(gui_speed::initial(app, None));
+    block_on(gui_runtime::codex_gui_set_request_speed(app.clone(), Ultrafast, None)).unwrap();
+    block_on(gui_speed::created(app, "first", draft));
+    let source = block_on(gui_speed::initial(app, Some("first")));
+    block_on(gui_speed::created(app, "fork", source));
+    fixture.speed("first", Ultrafast);
+    fixture.speed("route", Fast);
+    assert_eq!(gui_runtime::service_tier(app, None), ProxyServiceTier::Default);
+    let settings = block_on(gui_runtime::codex_gui_request_settings(app.clone(), Some("fork".into()))).unwrap();
+    let snapshot = serde_json::to_value(settings).unwrap();
+    assert_eq!(snapshot["threadId"], "fork");
+    assert_eq!(snapshot["speed"], "fast");
+    let worker = thread::spawn(move || {
+        for expected in ["ultrafast", "priority", "default", "priority", "default", "priority"] {
+            let mut request = upstream.recv_timeout(Duration::from_secs(10)).unwrap().unwrap();
+            let body: Value = serde_json::from_reader(request.as_reader()).unwrap();
+            assert_eq!(body["service_tier"], expected);
+            runtime_upstream_reply(request, expected);
+        }
+    });
+    runtime_request(&fixture.base_url, "first");
+    runtime_request(&fixture.base_url, "fork");
+    runtime_request(&fixture.base_url, "unrelated");
+    gui_runtime_client().post(format!("{}/responses", fixture.base_url))
+        .bearer_auth(crate::codex_config::LOCAL_PROXY_TOKEN)
+        .header("session-id", "route")
+        .json(&json!({"model": "gpt-5.6-sol", "input": "routed agent", "stream": false}))
+        .send().unwrap().error_for_status().unwrap();
+    fixture.speed("first", Normal);
+    runtime_request(&fixture.base_url, "first");
+    runtime_request(&fixture.base_url, "fork");
+    worker.join().unwrap();
 }
 
 #[test]
@@ -232,9 +295,9 @@ fn gui_transport_runs_without_external_proxy_and_keeps_speed_usage_and_polling_i
             runtime_upstream_reply(request, tier);
         }
     });
-    fixture.speed(GuiRequestSpeed::Fast);
     let base = fixture.base_url.clone();
     let id = format!("gui-private-{}", uuid::Uuid::new_v4());
+    fixture.speed(&id, GuiRequestSpeed::Fast);
     let request_id = id.clone();
     let in_flight = thread::spawn(move || runtime_request(&base, &request_id));
     assert_eq!(
@@ -250,21 +313,21 @@ fn gui_transport_runs_without_external_proxy_and_keeps_speed_usage_and_polling_i
 
 fn verify_gui_speed_uses_selected_provider(fixture: &GuiRuntimeFixture) {
     let app = fixture.app.handle();
-    fixture.speed(GuiRequestSpeed::Normal);
+    fixture.speed("provider", GuiRequestSpeed::Normal);
     let paths = resolve_paths(app).unwrap();
     let mut shared = read_state(&paths);
     let original = shared.clone();
     shared.active_provider_id = Some("unavailable-external-provider".into());
     write_state(&paths, &shared).unwrap();
-    fixture.speed(GuiRequestSpeed::Fast);
+    fixture.speed("provider", GuiRequestSpeed::Fast);
     let mut provider = providers::read_provider(&paths, "gui-runtime").unwrap();
     provider.fast_mode_enabled = false;
     let file = paths.providers.join("gui-runtime.json");
     crate::storage::write_json_atomic(&file, &serde_json::to_value(&provider).unwrap()).unwrap();
-    fixture.speed(GuiRequestSpeed::Normal);
+    fixture.speed("provider", GuiRequestSpeed::Normal);
     assert!(
         tauri::async_runtime::block_on(gui_runtime::codex_gui_set_request_speed(
-            app.clone(), GuiRequestSpeed::Fast,
+            app.clone(), GuiRequestSpeed::Fast, Some("provider".into()),
         )).is_err()
     );
     provider.fast_mode_enabled = true;
@@ -275,35 +338,36 @@ fn verify_gui_speed_uses_selected_provider(fixture: &GuiRuntimeFixture) {
 fn verify_gui_polling_and_switches(fixture: &GuiRuntimeFixture, id: &str) {
     let app = fixture.app.handle();
     let external = fixture.external_listener();
-    set_proxy_service_tier(ProxyServiceTier::Priority);
-    fixture.speed(GuiRequestSpeed::Normal);
-    assert_eq!(proxy_service_tier(), ProxyServiceTier::Priority);
+    external_speed::select(ExternalProxySpeed::Force(ProxyServiceTier::Priority));
+    fixture.speed(id, GuiRequestSpeed::Normal);
+    assert_eq!(external_speed::current().override_tier(), Some(ProxyServiceTier::Priority));
     for tier in [ProxyServiceTier::Priority, ProxyServiceTier::Ultrafast, ProxyServiceTier::Default] {
-        let changed = tauri::async_runtime::block_on(set_local_proxy_service_tier(app.clone(), tier)).unwrap();
-        assert_eq!(changed.service_tier, tier);
+        let choice = ExternalProxySpeed::Force(tier);
+        let changed = tauri::async_runtime::block_on(set_local_proxy_service_tier(app.clone(), choice)).unwrap();
+        assert_eq!(changed.service_tier, choice);
         assert_eq!(serde_json::to_value(&changed).unwrap()["serviceTier"], tier.as_str());
         assert_proxy_speed_matches_forwarded_requests(tier.as_str());
         let status = tauri::async_runtime::block_on(get_local_proxy_status(app.clone())).unwrap();
         assert!(status.running);
         assert_eq!(status.fast_mode_enabled, tier != ProxyServiceTier::Default);
-        assert_eq!(gui_runtime::service_tier(app), ProxyServiceTier::Default);
+        assert_eq!(gui_runtime::service_tier(app, Some(id)), ProxyServiceTier::Default);
         let sessions = tauri::async_runtime::block_on(list_proxy_sessions(app.clone())).unwrap();
         assert!(sessions
             .iter()
             .any(|session| session.id == id && session.active_requests == 1));
-        tauri::async_runtime::block_on(gui_runtime::codex_gui_request_settings(app.clone()))
+        tauri::async_runtime::block_on(gui_runtime::codex_gui_request_settings(app.clone(), Some(id.into())))
             .unwrap();
     }
     stop_server();
     assert!(!is_running());
     assert!(tauri::async_runtime::block_on(set_local_proxy_service_tier(
-        app.clone(), ProxyServiceTier::Ultrafast,
+        app.clone(), ExternalProxySpeed::Force(ProxyServiceTier::Ultrafast),
     )).is_err());
     assert!(gui_runtime_client()
         .get(format!("{external}/models"))
         .send()
         .is_err());
-    assert_eq!(gui_runtime::service_tier(app), ProxyServiceTier::Default);
+    assert_eq!(gui_runtime::service_tier(app, Some(id)), ProxyServiceTier::Default);
 }
 
 fn verify_runtime_requests_and_usage(fixture: &GuiRuntimeFixture, seen: &mpsc::Receiver<String>) {
@@ -316,7 +380,7 @@ fn verify_runtime_requests_and_usage(fixture: &GuiRuntimeFixture, seen: &mpsc::R
         "default"
     );
     let external = fixture.external_listener();
-    set_proxy_service_tier(ProxyServiceTier::Priority);
+    external_speed::select(ExternalProxySpeed::Force(ProxyServiceTier::Priority));
     assert_eq!(
         runtime_request(&external, "external-fast")["service_tier"],
         "priority"
@@ -325,8 +389,8 @@ fn verify_runtime_requests_and_usage(fixture: &GuiRuntimeFixture, seen: &mpsc::R
         seen.recv_timeout(Duration::from_secs(10)).unwrap(),
         "priority"
     );
-    fixture.speed(GuiRequestSpeed::Fast);
-    set_proxy_service_tier(ProxyServiceTier::Default);
+    fixture.speed("gui-fast", GuiRequestSpeed::Fast);
+    external_speed::select(ExternalProxySpeed::NORMAL);
     assert_eq!(
         runtime_request(&fixture.base_url, "gui-fast")["service_tier"],
         "priority"
@@ -359,13 +423,14 @@ fn verify_ultrafast_request(fixture: &GuiRuntimeFixture, seen: &mpsc::Receiver<S
     let settings = tauri::async_runtime::block_on(gui_runtime::codex_gui_set_request_speed(
         app.clone(),
         GuiRequestSpeed::Ultrafast,
+        Some("gui-ultrafast".into()),
     ))
     .unwrap();
     assert_eq!(
         serde_json::to_value(settings).unwrap()["speed"],
         "ultrafast"
     );
-    assert_eq!(proxy_service_tier(), ProxyServiceTier::Default);
+    assert_eq!(external_speed::current(), ExternalProxySpeed::NORMAL);
     assert_eq!(
         runtime_request(&fixture.base_url, "gui-ultrafast")["service_tier"],
         "ultrafast"
@@ -374,8 +439,9 @@ fn verify_ultrafast_request(fixture: &GuiRuntimeFixture, seen: &mpsc::Receiver<S
         seen.recv_timeout(Duration::from_secs(10)).unwrap(),
         "ultrafast"
     );
-    fixture.speed(GuiRequestSpeed::Normal);
-    assert_eq!(gui_runtime::service_tier(app), ProxyServiceTier::Default);
+    fixture.speed("gui-ultrafast", GuiRequestSpeed::Normal);
+    assert_eq!(gui_runtime::service_tier(app, Some("gui-ultrafast")), ProxyServiceTier::Default);
+    assert_eq!(gui_runtime::service_tier(app, Some("gui-fast")), ProxyServiceTier::Priority);
 }
 
 #[test]

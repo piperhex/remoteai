@@ -1,0 +1,30 @@
+@import (reference) "../../../../../shared/chat/threadScrollbar.less";
+
+// Keep the permission and address in view when the model grid needs horizontal scrolling.
+:root .provider-modal {
+  --provider-inset: 28px;
+  padding-inline: var(--provider-inset);
+  grid-template-columns: minmax(0, 1fr);
+
+  > .provider-form,
+  .provider-model-editor {
+    .thread-scrollbar(var(--muted));
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  > .provider-form {
+    grid-auto-rows: max-content;
+    align-content: start;
+    margin-inline: calc(-1 * var(--provider-inset));
+    padding-inline: var(--provider-inset) calc(var(--provider-inset) - 8px);
+  }
+
+  .provider-model-editor {
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+  }
+
+  .provider-model-editor-head {
+    overflow-wrap: anywhere;
+  }
+}

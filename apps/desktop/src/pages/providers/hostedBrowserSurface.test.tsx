@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { ToolFeed } from '../../remoteChat/toolFeed.fixture';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -71,7 +72,27 @@ it('preserves standalone Web framing', async () => {
   expect(openExternalUrl).not.toHaveBeenCalled();
 });
 
-it('keeps owned screenshot polling single-flight and stops after unmount', async () => {
+it('subscribes to the active preview without periodic capture requests and detaches when hidden', async () => {
+  vi.useFakeTimers();
+  const feed = new ToolFeed();
+  const request = vi.fn<BrowserClient['request']>(async () => ({ tabs: [] }));
+  const client: BrowserClient = { native: false, request, subscribe: async () => () => {}, watch: feed.watch };
+  const owned = props();
+  owned.tab = { ...owned.tab, automationThread: 'owned-thread' } as typeof owned.tab;
+  const render = (active: boolean) => act(async () => root.render(<BrowserClientContext.Provider value={client}>
+    <WebsiteBrowserSurface {...owned} active={active} /></BrowserClientContext.Provider>));
+  await render(true);
+  expect([...feed.watches][0].body).toEqual({ operation: 'browserView',
+    view: { kind: 'page', threadId: 'owned-thread', tabId: owned.tab.id } });
+  await act(async () => feed.push('browserView', { result: { image: { mimeType: 'image/png', data: 'frame' } } }));
+  expect(container.querySelector('img')?.src).toBe('data:image/png;base64,frame');
+  await act(async () => vi.advanceTimersByTimeAsync(300_000));
+  expect(request.mock.calls.some(([value]) => value.command.action === 'screenshot')).toBe(false);
+  await render(false);
+  expect(feed.watches.size).toBe(0);
+});
+
+it('reads an older host only once and stops after unmount', async () => {
   vi.useFakeTimers();
   let finish!: (value: Awaited<ReturnType<BrowserClient['request']>>) => void;
   const request = vi.fn<BrowserClient['request']>(async ({ command }) => command.action === 'screenshot'
@@ -85,6 +106,8 @@ it('keeps owned screenshot polling single-flight and stops after unmount', async
   expect(request.mock.calls.filter(([value]) => value.command.action === 'screenshot')).toHaveLength(1);
   await act(async () => { finish({ result: { image: { mimeType: 'image/png', data: 'fixture' } } }); });
   expect(container.querySelector('img')?.src).toBe('data:image/png;base64,fixture');
+  await act(async () => vi.advanceTimersByTimeAsync(60_000));
+  expect(request.mock.calls.filter(([value]) => value.command.action === 'screenshot')).toHaveLength(1);
   expect(container.querySelector('iframe')).toBeNull();
   await act(async () => root.render(null));
   await act(async () => { await vi.advanceTimersByTimeAsync(3000); });

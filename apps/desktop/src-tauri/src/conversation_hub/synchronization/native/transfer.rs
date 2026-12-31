@@ -68,7 +68,7 @@ async fn send(
         if record.kind != wire::ACK || record.offset != offset || !record.bytes.is_empty() {
             return Err(Error::Invalid);
         }
-        job.written.store(offset, Ordering::Release);
+        job.advance(offset);
     }
     Ok(())
 }
@@ -160,11 +160,11 @@ async fn receive(context: Context<'_>, port: &mut Port, mut cipher: Cipher) -> R
         .map_err(|_| Error::Unavailable)??;
         context.check()?;
         offset += length as u64;
-        job.written.store(offset, Ordering::Release);
         let ack = cipher.seal(wire::ACK, offset, &[])?;
         port.send(ack, &job.cancelled)
             .await
             .map_err(|_| Error::Unavailable)?;
+        job.advance(offset);
     }
     Ok(())
 }

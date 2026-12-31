@@ -8,7 +8,9 @@ mod macos;
 #[cfg(any(target_os = "macos", test))]
 mod repair;
 #[cfg(target_os = "macos")]
-pub(super) use macos::supported as supported_macos;
+pub(crate) use macos::supported as supported_macos;
+#[cfg(target_os = "macos")]
+pub(crate) use macos::{open_screen_settings, recorder_status, repair_recorder};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]

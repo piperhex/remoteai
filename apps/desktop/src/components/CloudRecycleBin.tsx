@@ -1,6 +1,6 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Button, Input, Modal, Select, Table, Tag, type TableColumnsType } from "antd";
-import { RefreshCw, RotateCcw, Search, Trash2 } from "lucide-react";
+import { RefreshCw, RotateCcw, Search } from "lucide-react";
 import { remoteErrorText } from "../../../../shared/localization/errors";
 import {
   loadDeletedCloudAccounts,
@@ -13,8 +13,7 @@ import type { DeletedCloudAccount, DeletedCloudProvider } from "../types";
 
 interface CloudRecycleBinProps {
   t: Translate;
-  disabled?: boolean;
-  triggerClassName?: string;
+  onClose: () => void;
 }
 
 type RecycleBinItem =
@@ -37,17 +36,19 @@ function matchesRecycleBinQuery(item: RecycleBinItem, query: string) {
   return searchableValues.some((value) => value.toLocaleLowerCase().includes(normalizedQuery));
 }
 
-export function CloudRecycleBin({ t, disabled, triggerClassName }: CloudRecycleBinProps) {
-  const [open, setOpen] = useState(false);
+export function CloudRecycleBin({ t, onClose }: CloudRecycleBinProps) {
   const [accounts, setAccounts] = useState<DeletedCloudAccount[]>([]);
   const [providers, setProviders] = useState<DeletedCloudProvider[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const refreshing = useRef(false);
   const [restoringKey, setRestoringKey] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [typeFilter, setTypeFilter] = useState<RecycleBinTypeFilter>("all");
   const [query, setQuery] = useState("");
 
   const refresh = useCallback(async () => {
+    if (refreshing.current) return;
+    refreshing.current = true;
     setLoading(true);
     try {
       const [nextAccounts, nextProviders] = await Promise.all([
@@ -61,9 +62,12 @@ export function CloudRecycleBin({ t, disabled, triggerClassName }: CloudRecycleB
       const detail = remoteErrorText(cause instanceof Error ? cause.message : String(cause));
       setError(`${t("providers.proxy.recycleBinLoadError")}: ${detail}`);
     } finally {
+      refreshing.current = false;
       setLoading(false);
     }
   }, [t]);
+
+  useEffect(() => { void refresh(); }, [refresh]);
 
   const restore = useCallback(async (item: RecycleBinItem) => {
     const key = recycleBinItemKey(item);
@@ -154,45 +158,33 @@ export function CloudRecycleBin({ t, disabled, triggerClassName }: CloudRecycleB
   ], [restore, restoringKey, t]);
 
   return (
-    <>
-      <Button className={triggerClassName} size="small" icon={<Trash2 size={14} />}
-        disabled={disabled} title={disabled ? t("providers.proxy.recycleBinLoginRequired") : undefined}
-        onClick={() => {
-          setTypeFilter("all");
-          setQuery("");
-          setOpen(true);
-          void refresh();
-        }}>
-        {t("providers.proxy.recycleBin")}
-      </Button>
-      <Modal className="cloud-recycle-bin-modal" open={open} centered width={900}
-        title={t("providers.proxy.recycleBinTitle")} onCancel={() => setOpen(false)}
-        footer={<><Button icon={<RefreshCw size={14} />} loading={loading} onClick={() => void refresh()}>
-          {t("providers.proxy.sessionsRefresh")}
-        </Button><Button type="primary" onClick={() => setOpen(false)}>
-          {t("providers.proxy.sessionsClose")}
-        </Button></>}>
-        <p className="proxy-session-description">{t("providers.proxy.recycleBinDescription")}</p>
-        {error ? <Alert type="error" showIcon message={error} /> : null}
-        <div className="cloud-recycle-bin-filters">
-          <Select value={typeFilter} aria-label={t("providers.proxy.recycleBinType")}
-            onChange={setTypeFilter} options={[
-              { value: "all", label: t("providers.proxy.recycleBinAllTypes") },
-              { value: "account", label: t("providers.proxy.recycleBinAccount") },
-              { value: "provider", label: t("providers.proxy.recycleBinProvider") },
-            ]} />
-          <Input allowClear value={query} prefix={<Search size={14} />}
-            placeholder={t("providers.proxy.recycleBinSearchPlaceholder")}
-            onChange={(event) => setQuery(event.target.value)} />
-        </div>
-        <Table rowKey={recycleBinItemKey} size="small" loading={loading} columns={columns}
-          dataSource={filteredItems} pagination={false} locale={{
-            emptyText: t(items.length === 0
-              ? "providers.proxy.recycleBinEmpty"
-              : "providers.proxy.recycleBinNoResults"),
-          }}
-          scroll={{ x: 820, y: "50vh" }} />
-      </Modal>
-    </>
+    <Modal className="cloud-recycle-bin-modal" open centered width={900}
+      title={t("providers.proxy.recycleBinTitle")} onCancel={onClose}
+      footer={<><Button icon={<RefreshCw size={14} />} loading={loading} onClick={() => void refresh()}>
+        {t("providers.proxy.sessionsRefresh")}
+      </Button><Button type="primary" onClick={onClose}>
+        {t("providers.proxy.sessionsClose")}
+      </Button></>}>
+      <p className="proxy-session-description">{t("providers.proxy.recycleBinDescription")}</p>
+      {error ? <Alert type="error" showIcon message={error} /> : null}
+      <div className="cloud-recycle-bin-filters">
+        <Select value={typeFilter} aria-label={t("providers.proxy.recycleBinType")}
+          onChange={setTypeFilter} options={[
+            { value: "all", label: t("providers.proxy.recycleBinAllTypes") },
+            { value: "account", label: t("providers.proxy.recycleBinAccount") },
+            { value: "provider", label: t("providers.proxy.recycleBinProvider") },
+          ]} />
+        <Input allowClear value={query} prefix={<Search size={14} />}
+          placeholder={t("providers.proxy.recycleBinSearchPlaceholder")}
+          onChange={(event) => setQuery(event.target.value)} />
+      </div>
+      <Table rowKey={recycleBinItemKey} size="small" loading={loading} columns={columns}
+        dataSource={filteredItems} pagination={false} locale={{
+          emptyText: t(items.length === 0
+            ? "providers.proxy.recycleBinEmpty"
+            : "providers.proxy.recycleBinNoResults"),
+        }}
+        scroll={{ x: 820, y: "50vh" }} />
+    </Modal>
   );
 }

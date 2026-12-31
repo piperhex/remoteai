@@ -1,31 +1,11 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { back, book, capture, captureDialog, edit, formula, frame, ready, row, select, start, visit }
+import { back, book, capture, captureDialog, drag, edit, formula, frame, ready, row, select, start, visit }
   from './workbooks-support';
 
 type Point = { x: number; y: number };
 async function center(node: Locator) {
   const box = (await node.boundingBox())!;
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-}
-
-async function drag(page: Page, from: Point, to: Point, touch: boolean) {
-  if (!touch) {
-    await page.mouse.move(from.x, from.y);
-    await page.mouse.down();
-    await page.mouse.move(to.x, to.y, { steps: 10 });
-    await page.mouse.up();
-    return;
-  }
-  const session = await page.context().newCDPSession(page);
-  try {
-    await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [from] });
-    for (let step = 1; step <= 6; step++) {
-      const x = from.x + (to.x - from.x) * step / 6;
-      const y = from.y + (to.y - from.y) * step / 6;
-      await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y }] });
-    }
-    await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-  } finally { await session.detach(); }
 }
 
 async function hold(page: Page, target: Locator | Point) {

@@ -1,3 +1,4 @@
+import { hostedEventsFixture } from "../scripts/hosted-ws-fixture.mjs";
 import { test, expect, type Page } from "@playwright/test";
 import type { GuiEvent, Item, Thread, Turn } from "../../../shared/conversation/types";
 
@@ -15,8 +16,9 @@ async function mockConversation(page: Page) {
     edit("first", 23, 17),
   ] };
   const thread: Thread = { id: "changes", cwd: "", name: "文件修改展示", preview: "", updatedAt: 1, turns: [turn] };
-  const events: { name: string; payload: GuiEvent }[] = [];
+  const events = hostedEventsFixture();
   await page.route("https://fonts.googleapis.com/**", (route) => route.abort());
+  await events.route(page);
   await page.route("**/__codex_switch__/api/invoke", async (route) => {
     const { command, args = {} } = route.request().postDataJSON();
     let result: unknown = {};
@@ -24,8 +26,6 @@ async function mockConversation(page: Page) {
     if (command === "codex_gui_connect") result = [];
     if (command === "codex_gui_queue_read") result = { revision: 0, threads: {} };
     if (command === "codex_gui_queue_save") result = args.snapshot;
-    if (command === "codex_gui_events") result = { cursor: { streamId: "test", sequence: events.length },
-      reset: false, events: args.cursor ? events.slice(args.cursor.sequence) : [] };
     if (command === "codex_gui_model_settings") result = { threadId: null, selection: null, revision: 0 };
     if (command === "codex_gui_undo") result = { undone: false };
     if (command === "codex_gui_git") result = { cwd: "", branch: null, branches: [], changedFiles: 0, isWorktree: false };

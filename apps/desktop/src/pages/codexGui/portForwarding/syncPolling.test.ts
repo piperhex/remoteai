@@ -1,14 +1,15 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { MappingSync, type MappingDocument } from '../../../../../../shared/port-mapping/sync';
 import { PortForwardingService } from '../../../../../../shared/port-mapping/service';
-import type { MappingSyncEnvironment } from '../../../../../../shared/port-mapping/syncPolling';
+import type { MappingSyncEnvironment } from '../../../../../../shared/port-mapping/syncEnvironment';
+import { clearClientUpdates, publishClientUpdate } from '../../../../../../shared/realtime/topicStore';
 
 const cleanup: (() => void)[] = [];
 const flush = async () => { for (let count = 0; count < 50; count++) await Promise.resolve(); };
-afterEach(() => { cleanup.splice(0).forEach(stop => stop()); vi.useRealTimers(); });
+afterEach(() => { cleanup.splice(0).forEach(stop => stop()); clearClientUpdates(); vi.useRealTimers(); });
 const mapping = { id: 'one', remoteHost: '127.0.0.1', remotePort: 80, localPort: 8080 };
 
-function fixture() {
+function fixture(pushed = false) {
   vi.useFakeTimers();
   let state = { online: true, foreground: true };
   const listeners = new Set<() => void>();
@@ -19,7 +20,8 @@ function fixture() {
   const setState = (patch: Partial<typeof state>) => {
     state = { ...state, ...patch }; listeners.forEach(listener => listener());
   };
-  const values = new Map<string, string>([['codex-port-mapping-sync:fixture', '{}']]);
+  const scope = pushed ? JSON.stringify(['server', 'account', 'pc']) : 'fixture';
+  const values = new Map<string, string>([['codex-port-mapping-sync:' + scope, '{}']]);
   let remote: MappingDocument = { revision: 0, mappings: [] };
   const exchange = vi.fn(async (input?: MappingDocument) => {
     if (input && input.revision === remote.revision) {
@@ -33,7 +35,7 @@ function fixture() {
     createId: () => 'local', enabledIds: [],
     createTunnel: () => ({ resolve: async () => '', close: async () => {} }),
   });
-  const sync = new MappingSync(service, { scope: 'fixture', environment, exchange,
+  const sync = new MappingSync(service, { scope, environment, exchange,
     storage: { getItem: key => values.get(key) ?? null, setItem: (key, value) => { values.set(key, value); } },
   });
   const stop = sync.start(); cleanup.push(stop, service.dispose);
@@ -41,42 +43,72 @@ function fixture() {
     setRemote: (mappings: MappingDocument['mappings']) => { remote = { revision: remote.revision + 1, mappings }; } };
 }
 
-it('polls idle devices once per minute and still discovers another client without a tunnel', async () => {
-  const current = fixture(); await flush();
-  await vi.advanceTimersByTimeAsync(59_999);
-  expect(current.exchange).toHaveBeenCalledTimes(1);
-  current.setRemote([mapping]);
-  await vi.advanceTimersByTimeAsync(1);
-  expect(current.exchange).toHaveBeenCalledTimes(2);
+it('uses retained and live snapshots without fetching on activity or visibility transitions', async () => {
+  publishClientUpdate('port-mappings', { devices: { pc: { revision: 1, mappings: [mapping] } } });
+  const current = fixture(true); await flush();
   expect(current.service.snapshot()[0]).toMatchObject({ id: 'one', enabled: false, status: 'stopped' });
-});
-
-it('uses a 30 second active cadence and refreshes immediately when a mapping is reenabled', async () => {
-  const current = fixture(); await flush();
-  current.setRemote([mapping]); await current.sync.refresh();
   await current.service.start('one'); await flush();
-  current.exchange.mockClear();
-  await vi.advanceTimersByTimeAsync(30_000);
-  expect(current.exchange).toHaveBeenCalledTimes(1);
+  current.setState({ foreground: false });
+  await vi.advanceTimersByTimeAsync(600_000);
+  current.setState({ foreground: true });
   await current.service.stop('one'); await flush();
-  current.exchange.mockClear();
-  await vi.advanceTimersByTimeAsync(59_000);
   expect(current.exchange).not.toHaveBeenCalled();
-  await current.service.start('one'); await flush();
-  expect(current.exchange).toHaveBeenCalledTimes(1);
+  publishClientUpdate('port-mappings', { devices: { pc: { revision: 2, mappings: [] } } });
+  publishClientUpdate('port-mappings', { devices: { pc: { revision: 1, mappings: [mapping] } } });
+  await flush();
+  expect(current.service.snapshot()).toEqual([]);
 });
 
-it('backs off in the background, keeps remote discovery and refreshes on foreground recovery', async () => {
-  const current = fixture(); await flush();
-  current.setState({ foreground: false }); current.exchange.mockClear();
-  await vi.advanceTimersByTimeAsync(119_999);
-  expect(current.exchange).not.toHaveBeenCalled();
+it('uses the pushed revision for a local edit and retries a conflict with the returned document', async () => {
+  const current = fixture(true);
+  publishClientUpdate('port-mappings', { devices: {} });
   current.setRemote([mapping]);
-  await vi.advanceTimersByTimeAsync(1);
-  expect(current.service.snapshot()[0].id).toBe('one');
-  current.setRemote([]); current.setState({ foreground: true }); await flush();
-  expect(current.exchange).toHaveBeenCalledTimes(2);
-  expect(current.service.snapshot()).toEqual([]);
+  current.service.save({ remotePort: 5000, localPort: 5500 }); await flush();
+  expect(current.exchange.mock.calls.map(([input]) => input?.revision)).toEqual([0, 1]);
+  expect(current.service.snapshot().map(item => item.id).sort()).toEqual(['local', 'one']);
+  expect(current.sync.isSynced()).toBe(true);
+});
+
+it('performs a single startup read only when the WS service is unavailable', async () => {
+  const current = fixture(true); await flush();
+  expect(current.exchange).not.toHaveBeenCalled();
+  publishClientUpdate('unavailable', true);
+  publishClientUpdate('unavailable', true);
+  await vi.advanceTimersByTimeAsync(600_000);
+  expect(current.exchange).toHaveBeenCalledOnce();
+});
+
+it('unblocks queued edits on an unsupported mapping topic and reuses one legacy read for later writes', async () => {
+  const current = fixture(true);
+  current.service.save({ remotePort: 80, localPort: 8080 });
+  await flush();
+  expect(current.exchange).not.toHaveBeenCalled();
+  publishClientUpdate('port-mappings', null);
+  await flush();
+  expect(current.sync.isSynced()).toBe(true);
+  publishClientUpdate('releases', {});
+  publishClientUpdate('port-mappings', null);
+  publishClientUpdate('unavailable', true);
+  current.service.save({ remotePort: 81, localPort: 8081 });
+  await vi.advanceTimersByTimeAsync(600_000);
+  expect(current.exchange.mock.calls.map(([doc]) => doc?.revision)).toEqual([undefined, 0, 1]);
+  expect(current.sync.isSynced()).toBe(true);
+});
+
+it('retains the topic bootstrap for later devices and lets a live snapshot win a read race', async () => {
+  publishClientUpdate('port-mappings', null);
+  publishClientUpdate('releases', {});
+  const current = fixture(true);
+  expect(current.exchange).toHaveBeenCalledOnce();
+  publishClientUpdate('port-mappings', { devices: { pc: { revision: 4, mappings: [mapping] } } });
+  publishClientUpdate('port-mappings', null);
+  await flush();
+  expect(current.service.snapshot().map(entry => entry.id)).toEqual(['one']);
+  expect(current.exchange).toHaveBeenCalledOnce();
+  const later = fixture(true);
+  await flush();
+  expect(later.exchange).not.toHaveBeenCalled();
+  expect(later.service.snapshot().map(entry => entry.id)).toEqual(['one']);
 });
 
 it('persists edits while offline and uploads immediately on network recovery', async () => {
@@ -91,22 +123,12 @@ it('persists edits while offline and uploads immediately on network recovery', a
   expect(current.sync.isSynced()).toBe(true);
 });
 
-it('bounds failed HTTP retries at 120 seconds and resets the delay after recovery', async () => {
+it('does not retry a failed read on a timer', async () => {
   const current = fixture(); await flush();
   current.exchange.mockRejectedValue(new Error('offline'));
   await current.sync.refresh(); current.exchange.mockClear();
-  for (const delay of [5_000, 10_000, 20_000, 40_000, 80_000, 120_000, 120_000]) {
-    await vi.advanceTimersByTimeAsync(delay - 1);
-    expect(current.exchange).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(1);
-    expect(current.exchange).toHaveBeenCalledTimes(1);
-    current.exchange.mockClear();
-  }
-  current.exchange.mockResolvedValue({ revision: 0, mappings: [] });
-  current.setState({ foreground: false }); current.setState({ foreground: true }); await flush();
-  current.exchange.mockClear();
-  await vi.advanceTimersByTimeAsync(60_000);
-  expect(current.exchange).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(600_000);
+  expect(current.exchange).not.toHaveBeenCalled();
 });
 
 it('keeps one request in flight and follows up promptly with edits made during that request', async () => {

@@ -18,8 +18,7 @@ interface Snapshot {
   identity?: GuiCloudIdentity; currentDeviceId?: string; viewerId?: string;
 }
 const INITIAL: Snapshot = { authenticated: false, dialog: false, busy: false, error: '', requests: [], email: '' };
-const FALLBACK_POLL_MS = 3_000;
-const RECONCILE_INTERVAL_MS = 60_000;
+const MAX_TIMEOUT_MS = 2_147_483_647;
 
 export function liveInvitation(request: AssistanceInvitation) {
   return (request.state === 'pending' || request.state === 'accepted') && Date.parse(request.expiresAt) > Date.now();
@@ -32,19 +31,33 @@ export class AssistanceStore {
   private revoked = revokedInvitations();
   private generation = 0;
   private revision = 0;
-  private polling = false;
+  private reading = false;
   private refreshPending = false;
-  private eventsOnline = false;
-  private timer?: ReturnType<typeof setInterval>;
+  private expiry?: ReturnType<typeof setTimeout>;
   snapshot = () => this.state;
   subscribe = (listener: () => void) => {
     this.listeners.add(listener); return () => { this.listeners.delete(listener); };
   };
   private update(patch: Partial<Snapshot>) {
     this.state = { ...this.state, ...patch };
+    if (patch.requests) this.scheduleExpiry();
     this.listeners.forEach(listener => listener());
   }
+  private scheduleExpiry() {
+    clearTimeout(this.expiry);
+    const live = this.state.requests.filter(liveInvitation);
+    if (!live.length) return;
+    const next = Math.min(...live.map(request => Date.parse(request.expiresAt)));
+    this.expiry = setTimeout(() => {
+      // Expiry must revoke local consent even while the device socket is offline.
+      const requests = this.state.requests.map(request =>
+        (request.state === 'pending' || request.state === 'accepted') && !liveInvitation(request)
+          ? { ...request, state: 'expired' as const } : request);
+      this.update({ requests });
+    }, Math.min(MAX_TIMEOUT_MS, next - Date.now()));
+  }
   reset(authenticated: boolean) {
+    clearTimeout(this.expiry);
     this.generation++;
     this.refreshPending = false;
     for (const id of revokedInvitations()) this.revoked.add(id);
@@ -53,24 +66,8 @@ export class AssistanceStore {
   }
   watch(authenticated: boolean) {
     this.reset(authenticated);
-    if (authenticated) {
-      this.schedulePoll();
-      this.invalidate();
-    }
-    return () => {
-      clearInterval(this.timer);
-      this.timer = undefined;
-      this.reset(false);
-    };
-  }
-  private schedulePoll() {
-    clearInterval(this.timer);
-    this.timer = setInterval(() => { void this.refresh(); }, this.eventsOnline ? RECONCILE_INTERVAL_MS : FALLBACK_POLL_MS);
-  }
-  setEventsOnline(online: boolean) {
-    if (this.eventsOnline === online) return;
-    this.eventsOnline = online;
-    if (this.timer !== undefined) this.schedulePoll();
+    if (authenticated) this.invalidate();
+    return () => this.reset(false);
   }
   invalidate() {
     if (!this.state.authenticated) return;
@@ -95,17 +92,17 @@ export class AssistanceStore {
       && request.hostDeviceId === this.state.currentDeviceId && liveInvitation(request));
   }
   async refresh() {
-    if (!this.state.authenticated || this.polling || this.state.busy) return;
+    if (!this.state.authenticated || this.reading || this.state.busy) return;
     const generation = this.generation, revision = this.revision;
     this.refreshPending = false;
-    this.polling = true;
+    this.reading = true;
     try {
       const reply = await invoke<Reply>('remote_assistance', { request: { kind: 'list' } });
       if (generation === this.generation && revision === this.revision) this.update(reply);
     } catch {
-      // A transient poll failure must not turn into repeated dialogs or revoke a valid direct connection.
+      // Registration or the next invitation event reconciles a transient failure.
     } finally {
-      this.polling = false;
+      this.reading = false;
       if (this.refreshPending) void this.refresh();
     }
   }

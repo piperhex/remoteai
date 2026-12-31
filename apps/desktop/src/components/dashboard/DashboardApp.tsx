@@ -1,5 +1,7 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { RetainedView } from '../../../../../shared/RetainedView';
+import { isDocumentModule, type DocumentModule } from '../../../../../shared/conversation/discoveryDocument';
+import { DiscoveryReferenceProvider, isReferencePage } from '../../../../../shared/chat/DiscoveryReferences';
 import { HelpAssistant } from "../helpAssistant/HelpAssistant";
 import { HostedNotificationCenter } from '../../pages/codexGui/HostedNotificationCenter';
 import { Button, ConfigProvider, Dropdown, Modal, theme as antdTheme } from "antd";
@@ -8,8 +10,7 @@ import zhCN from "antd/locale/zh_CN";
 import ruRU from "antd/locale/ru_RU";
 import jaJP from "antd/locale/ja_JP";
 import {
-  CalendarClock, Check, CircleHelp, FileSliders, PackageOpen, Palette, PanelLeftClose, PanelLeftOpen,
-  Play, Plus, RefreshCw, RotateCcw, ShieldCheck,
+  CalendarClock, Check, PanelLeftClose, PanelLeftOpen, Plus, RefreshCw, ShieldCheck,
 } from "lucide-react";
 import { openExternalUrl as openUrl } from "../../../../../shared/platform/openExternalUrl";
 import { DesktopMailbox, useDesktopMailbox } from '../../pages/mailbox/DesktopMailbox';
@@ -17,6 +18,7 @@ import { useInboxUnread } from '../../../../../shared/mailbox/useInboxUnread';
 import { BoardsPage } from '../../../../../shared/boards/BoardsPage';
 import { NotesPage } from '../../../../../shared/notes/NotesPage';
 import { WorkbooksPage } from '../../../../../shared/workbooks/WorkbooksPage';
+import { PresentationPage } from '../../../../../shared/presentation/PresentationPage';
 import { RecentWorkbooksContext } from '../../../../../shared/workbooks/useWorkbookPreview';
 import { maxNoteBytes } from '../../../../../shared/notes/model';
 import { useDesktopLibraries } from '../../pages/discovery/useDesktopLibraries';
@@ -71,12 +73,21 @@ import { TotpCloudSyncSwitch } from "../TotpCloudSyncSwitch";
 import { LogDiagnosticsPage, type LogDiagnosticsTab } from "../../pages/LogDiagnosticsPage";
 import { DownloadsPage } from "../../pages/DownloadsPage";
 import { PortMappingsPage } from "../../pages/portMappings/PortMappingsPage";
-import { DesktopPorts, type RemotePortHost } from "../../pages/discovery/DesktopPorts";
+import { DesktopPorts } from "../../pages/discovery/DesktopPorts";
+import { tabletHost } from "../../remoteDesktop/tabletHost";
+import { useAndroidHost } from "../../../../../shared/android-display/useAndroidHost";
+import { WebhookAlerts } from "../../../../../shared/webhooks/WebhookAlerts";
+import { OPEN_INBOX, useWebhookPending } from "../../../../../shared/webhooks/pending";
+import { useDesktopWebhookClient } from "../../pages/discovery/useDesktopWebhookClient";
+import type { RemoteToolHost } from "../../pages/discovery/ToolHost";
 import { DiscoveryPage } from "../../pages/discovery/DiscoveryPage";
 import { useDiscoveryPins } from "../../pages/discovery/useDiscoveryPins";
+import { tabletDisplayAvailable } from "../../pages/discovery/tools";
 import { useSshHosts } from "../../../../../shared/terminal/workspace/useSshHosts";
 import { MappingSessions } from "../../pages/portMappings/MappingSessions";
+import { DesktopAgent } from "../../pages/discovery/DesktopAgent";
 import { useGuiComputers } from "../../pages/codexGui/remote/useGuiComputers";
+import { useLocalAgentSetting } from "../../pages/codexGui/remote/useLocalAgentSetting";
 import { useBrowserDownloads } from '../../downloads/useBrowserDownloads';
 import { LoungePage } from "../../../../../shared/lounge/LoungePage";
 import type { LoungeReply } from "../../../../../shared/lounge/reply";
@@ -96,17 +107,15 @@ import { useDesktopMailDownloads } from "../../downloads/useDesktopMailDownloads
 import logDiagnosticsStyles from "../../pages/LogDiagnosticsPage/index.module.less";
 import { CloudLoginModal } from "../modals/CloudLoginModal";
 import { CloudAccountModal } from "../modals/CloudAccountModal";
-import { CloudRecycleBin } from "../CloudRecycleBin";
 import { LoginModal } from "../modals/LoginModal";
 import { AddOfficialAccountButton } from "../../../../../shared/accounts/AddOfficialAccountButton";
-import { ChatGptMenu } from "../../../../../shared/accounts/ChatGptMenu";
 import { LOCAL_DOWNLOAD_OWNER } from "../../downloads/localGitDownloads";
 import { AntigravityAccountModal } from "../../../../../shared/accounts/AntigravityAccountModal";
 import { useAntigravityAccounts } from "../../../../../shared/accounts/useAntigravityAccounts";
-import { localAntigravityAccounts } from "../../../../../shared/accounts/antigravityAccounts";
+import { localAntigravityAccounts } from "../../../../../shared/accounts/localAntigravityAccounts";
 import type { OfficialAccountSource } from "../../../../../shared/accounts/source";
 import { ClaudeAccountModal } from "../../../../../shared/accounts/ClaudeAccountModal";
-import { localClaudeAccounts } from "../../../../../shared/accounts/claudeAccounts";
+import { localClaudeAccounts } from "../../api/claudeLogin";
 import { ProxySettingsModal } from "../modals/ProxySettingsModal";
 import { UpdateModal } from "../modals/UpdateModal";
 import { CcSwitchImportModal } from "../modals/CcSwitchImportModal";
@@ -129,12 +138,14 @@ import { buildDashboardMenuItems } from "./dashboardMenuItems";
 import { DashboardNavigation, isAccountManagementPage, type DashboardPage } from "./DashboardNavigation";
 import { useAccountManager } from "../../hooks/useAccountManager";
 import { useAppUpdate } from "../../hooks/useAppUpdate";
+import { useUsageSubscription } from "../../api/usageSubscription";
 import { useAccountAutoRefresh, useAutoRefresh } from "../../hooks/useAutoRefresh";
 import { useAccountDisplayMode } from "../../hooks/useAccountDisplayMode";
 import { useBubbleResetDisplay } from "../../hooks/useBubbleResetDisplay";
 import { useBubbleStyle } from "../../hooks/useBubbleStyle";
 import { useCloudAuth } from "../../hooks/useCloudAuth";
 import { useCloudContent, useCloudContentLifecycle } from "../../hooks/useCloudContent";
+import { useCloudUpdates } from '../../hooks/useCloudUpdates';
 import { useCloseToTray } from "../../hooks/useCloseToTray";
 import { useThirdPartyAppIntegration } from "../../hooks/useThirdPartyAppIntegration";
 import { useCcSwitchImport } from "../../hooks/useCcSwitchImport";
@@ -161,7 +172,7 @@ import { AccountsPage } from "../../pages/AccountsPage";
 import { ThirdPartyAppsPage } from "../../pages/ThirdPartyAppsPage";
 import { DreamSkinPage } from "../../pages/DreamSkinPage";
 import { ProvidersPage } from "../../pages/ProvidersPage";
-import { SettingsGroupsNav, SettingsPage } from "../../pages/SettingsPage";
+import { SettingsPage } from "../../pages/SettingsPage";
 import { SkillsMarketPage } from "../../pages/SkillsMarketPage";
 import { CodexThreadsPage } from "../../pages/CodexThreadsPage";
 import { WindowControls } from "../WindowControls";
@@ -181,11 +192,12 @@ import { NetworkProxySettingsModal } from "../../pages/settings/NetworkProxySett
 import { KeyringSetup } from "../../remoteChat/KeyringSetup";
 import type { Translate } from "../../i18n";
 import { uiText } from "../../../../../shared/localization/uiText";
-import { AccountDisplayTabs } from "./AccountDisplayTabs";
 import { AccountManagementToolbar } from "./AccountManagementToolbar";
-import { AccountToolbox } from "./AccountToolbox";
+import { RemoteAntigravityAccounts } from "../accounts/RemoteAntigravityAccounts";
+import { LocalFingerprint, RemoteFingerprint } from "../accounts/ModelFingerprint";
+import { MoreFeaturesMenu } from "./MoreFeaturesMenu";
 import { AccountImageModelButton } from "./AccountImageModelButton";
-import { CodexConfigRepairButton } from "./CodexConfigRepairButton";
+import { AccountTools } from "./AccountTools";
 import { AccountGroupManager } from "../accounts/AccountGroupManager";
 import { changeSharedGroupMembers, sharedGroupNames } from "../../utils/sharedGroups";
 import { ExternalProxySpeedButton } from "../accounts/ExternalProxySpeedButton";
@@ -207,6 +219,9 @@ const noteDrop = isDesktopApp ? {
 } : undefined;
 const MemoAccountsPage = memo(AccountsPage);
 const DesktopRemoteDesktopPage = lazy(() => import("../../pages/DesktopRemoteDesktopPage"));
+const DesktopTabletDisplayPage = lazy(() => import("../../pages/DesktopTabletDisplayPage"));
+const DesktopAndroid = lazy(() => import("../../pages/discovery/DesktopAndroid"));
+const DesktopWebhooks = lazy(() => import("../../pages/discovery/DesktopWebhooks"));
 const DesktopSshPage = lazy(() => import("../../pages/ssh/DesktopSshPage"));
 const MemoThirdPartyAppsPage = memo(ThirdPartyAppsPage);
 const MemoDreamSkinPage = memo(DreamSkinPage);
@@ -319,7 +334,6 @@ function dashboardTitle(page: DashboardPage, t: Translate, options: {
 }) {
   if (page === "totp") return t("totp.title");
   if (page === "codexConfig") return t("nav.codexConfig");
-  if (page === "settings") return t("topbar.settings");
   if (page === "skills") return t("topbar.skills");
   if (page === "sessions") return t("topbar.sessions");
   if (page === "claudeCode") return t("topbar.claudeCode");
@@ -331,9 +345,12 @@ function dashboardTitle(page: DashboardPage, t: Translate, options: {
 export function DashboardApp() {
   const browserDownloadMessages = useBrowserDownloads();
   const [page, setPage] = useState<DashboardPage>("codexGui");
+  useEffect(() => {
+    if (page === "tablet-display" && !tabletDisplayAvailable) setPage("discovery");
+  }, [page]);
   const [downloadsFromNotes, setDownloadsFromNotes] = useState(false);
   useEffect(() => { if (page !== 'downloads') setDownloadsFromNotes(false); }, [page]);
-  const [browserReturnPage, setBrowserReturnPage] = useState<'mailbox' | 'lounge' | 'notes'>();
+  const [browserReturnPage, setBrowserReturnPage] = useState<'mailbox' | 'lounge' | DocumentModule>();
   useEffect(() => { if (page !== 'browser') setBrowserReturnPage(undefined); }, [page]);
   const [chatGptUpdate, setChatGptUpdate] = useState<ChatGptUpdate | null>(null);
   const discoveryPins = useDiscoveryPins();
@@ -342,9 +359,9 @@ export function DashboardApp() {
     if (page !== "settings" && cleanupOpen === "proxyHistory") setCleanupOpen(false);
   }, [page, cleanupOpen]);
   const [browserTabBarHost, setBrowserTabBarHost] = useState<HTMLDivElement | null>(null);
-  const petRequestNumber = useRef(0);
-  const [petRequest, setPetRequest] = useState<ThreadNavigation>();
-  const notificationTarget = useNotificationNavigation(() => setPage("codexGui"), petRequest);
+  const threadRequestNumber = useRef(0);
+  const [threadRequest, setThreadRequest] = useState<ThreadNavigation>();
+  const notificationTarget = useNotificationNavigation(() => setPage("codexGui"), threadRequest);
   const [diagnosticsTab, setDiagnosticsTab] = useState<LogDiagnosticsTab>("errorLogs");
   const openProxySessions = () => {
     setDiagnosticsTab("proxySessions");
@@ -388,11 +405,13 @@ export function DashboardApp() {
   const cloud = useCloudAuth(notify, t);
   const lounge = useDesktopLounge(cloud.state);
   const downloadOwner = authenticatedDownloadOwner(cloud.state);
+  const acceptReference = isReferencePage(page);
   const { notes, boards, workbooks } = useDesktopLibraries(cloud.state,
     lounge.controller.attachments, downloadOwner || LOCAL_DOWNLOAD_OWNER);
   const mindMap = useDesktopMap(cloud.state, lounge.controller.attachments);
   const mailbox = useDesktopMailbox(cloud.state.baseUrl, cloud.state.authenticated ? cloud.state.userId : null);
   const mailUnread = useInboxUnread(mailbox?.client.inboxUnread);
+  useCloudUpdates(cloud.state, mailbox?.client.inboxUnread, cloud.load);
   const [loungeMessageTarget, setLoungeMessageTarget] = useState<LoungeReply>();
   const openLoungeFromTray = useCallback((target?: LoungeReply) => {
     setLoungeMessageTarget(target);
@@ -615,32 +634,6 @@ export function DashboardApp() {
       }
     }
   }, [configuredBalanceProviders]);
-  const refreshCurrentSelection = useCallback(async () => {
-    if (concurrentRoutingActive) {
-      await Promise.allSettled(concurrentAutoRefreshAccountIds.map(
-        (id) => manager.refreshUsage(id, true, false),
-      ));
-      return;
-    }
-    const tasks: Promise<unknown>[] = [];
-    if (activeProvider?.balancePlatform) {
-      tasks.push(queryProviderBalance(activeProvider.id));
-    }
-    if (activeAccount) {
-      tasks.push(manager.refreshUsage(activeAccount.id, true, false));
-    }
-    await Promise.allSettled(tasks);
-  }, [activeAccount, activeProvider, concurrentAutoRefreshAccountIds,
-    concurrentRoutingActive, manager.refreshUsage]);
-  const currentAutoRefreshTargetId = concurrentRoutingActive
-    ? concurrentAutoRefreshAccountIds.length
-      ? `concurrent:${concurrentAutoRefreshAccountIds.join(",")}`
-      : null
-    : activeProvider?.balancePlatform
-      ? `provider:${activeProvider.id}`
-      : activeAccount
-        ? `account:${activeAccount.id}`
-        : null;
   const currentAutoRefreshTarget = concurrentRoutingActive
     ? concurrentAutoRefreshAccountIds.length
       ? t("settings.accountAutoRefresh.concurrent", { count: concurrentAutoRefreshAccountIds.length })
@@ -657,31 +650,13 @@ export function DashboardApp() {
       // A currency refresh must not interrupt the global usage refresh.
     }
   }, []);
-  const automaticRefresh = useCallback(
-    async () => {
-      await Promise.all([
-        manager.refreshAll({ quiet: true, showSpinner: false }),
-        refreshConfiguredProviderBalances(),
-        refreshTokenCostCurrency(),
-        loadAnnouncement(),
-        loadNotifications(),
-        loadFaqs(),
-      ]);
-    },
-    [
-      loadAnnouncement,
-      loadFaqs,
-      loadNotifications,
-      manager.refreshAll,
-      refreshConfiguredProviderBalances,
-      refreshTokenCostCurrency,
-    ],
-  );
-  const autoRefresh = useAutoRefresh(true, automaticRefresh);
-  const accountAutoRefresh = useAccountAutoRefresh(
-    currentAutoRefreshTargetId,
-    () => refreshCurrentSelection(),
-  );
+  const autoRefresh = useAutoRefresh();
+  const accountAutoRefresh = useAccountAutoRefresh();
+  useUsageSubscription(manager.accounts.map(account => account.id),
+    configuredBalanceProviders.map(provider => provider.id), autoRefresh.enabled ? autoRefresh.seconds : null);
+  useUsageSubscription(concurrentRoutingActive ? concurrentAutoRefreshAccountIds : activeAccount ? [activeAccount.id] : [],
+    !concurrentRoutingActive && activeProvider?.balancePlatform ? [activeProvider.id] : [],
+    accountAutoRefresh.enabled ? accountAutoRefresh.seconds : null);
   const openLogin = useCallback((source: OfficialAccountSource = "codex") => {
     setLoginSource(source);
     setShowLogin(true);
@@ -691,13 +666,28 @@ export function DashboardApp() {
     setShowCloudLogin(true);
   }, []);
   const openCloudAccount = useCallback(() => setShowCloudAccount(true), []);
-  const [portHost, setPortHost] = useState<RemotePortHost>();
+  const [toolHost, setToolHost] = useState<RemoteToolHost>();
+  const localAgents = useLocalAgentSetting();
   const computers = useGuiComputers({
-    active: ["codexGui", "portMappings", "ports", "remoteDesktop", "ssh", "browser"].includes(page),
+    localAgents,
+    active: ["accounts", "providers", "codexGui", "portMappings", "ports", "tablet-display", "android-display",
+      "remoteDesktop", "ssh", "browser", "webhooks"].includes(page),
     login: openCloudLogin,
     identity: cloud.state.authenticated && cloud.state.baseUrl && cloud.state.userId
       ? { baseUrl: cloud.state.baseUrl, userId: cloud.state.userId } : null });
+  const { baseUrl: tabletServer, userId: tabletOwner } = computers.identity ?? {};
+  useEffect(() => {
+    tabletHost.setAccount(tabletServer && tabletOwner ? { baseUrl: tabletServer, userId: tabletOwner } : null);
+    return () => tabletHost.setAccount(null);
+  }, [tabletServer, tabletOwner]);
+  const androidHost = useAndroidHost({
+    owner: JSON.stringify([computers.identity?.baseUrl, computers.identity?.userId]),
+    devices: computers.devices, active: page === "android-display", allowLocal: true,
+  });
+  const toolDeviceId = page === "ports" ? computers.current?.deviceId : androidHost.requestedId;
   const sshHosts = useSshHosts(JSON.stringify(computers.identity));
+  const webhooks = useDesktopWebhookClient(computers.identity);
+  const webhookPending = useWebhookPending(webhooks?.pending);
   const refreshUsage = useCallback((id: string) => {
     void manager.refreshUsage(id);
   }, [manager.refreshUsage]);
@@ -934,10 +924,7 @@ export function DashboardApp() {
       setExportingLogs(false);
     }
   }, [notify, t]);
-  const openHelp = useCallback(() => {
-    setShowHelp(true);
-    void loadFaqs();
-  }, [loadFaqs]);
+  const openHelp = useCallback(() => setShowHelp(true), []);
 
   const sendFeedback = useCallback(async (content: string, contactEmail: string | null, images: File[]) => {
     await submitFeedback(content, manager.info?.version ?? "0.1.0", contactEmail, images);
@@ -1233,30 +1220,6 @@ export function DashboardApp() {
     if (!normalized) return;
     void openUrl(normalized).catch((error) => notify(String(error)));
   };
-  const chatGptActionMenu = (
-    <ChatGptMenu owner={LOCAL_DOWNLOAD_OWNER} notify={notify}
-      buildArch={isDesktopApp ? import.meta.env.TAURI_ENV_ARCH : undefined}
-      actions={[
-        {
-          key: "start",
-          icon: <Play className={chatGptOperation === "start" ? "spin" : undefined} size={15} />,
-          label: t("actions.startChatGpt"),
-          onClick: () => void launchChatGptProcess(),
-          disabled: chatGptOperation !== null,
-        },
-        {
-          key: "restart",
-          icon: <RotateCcw className={chatGptOperation === "restart" ? "spin" : undefined} size={15} />,
-          label: t("actions.restartChatGpt"),
-          onClick: confirmRestartChatGpt,
-          disabled: chatGptOperation !== null,
-        },
-      ]}>
-      <button type="button" className="refresh-all chatgpt-menu-button" aria-haspopup="menu" disabled={chatGptOperation !== null}>
-        <Play size={17} />{t("actions.chatGpt")}
-      </button>
-    </ChatGptMenu>
-  );
   const refreshActionMenu = (
     <div className="refresh-all-wrap">
       <Dropdown
@@ -1315,32 +1278,6 @@ export function DashboardApp() {
     <ProxyTopbarActions manager={providerManager} showSessionManager={!sidebarNavigationEnabled}
       onOpenSessions={openProxySessions} t={t} />
   );
-  const accountToolbox = (
-    <AccountToolbox t={t}
-      onSystemPrompts={isAccountManagementPage(page) ? () => setPage("systemPrompts") : undefined}
-      navigation={sidebarNavigationEnabled ? undefined : {
-        page, onPageChange: setPage, downloadOwner,
-        mailUnread, loungeUnread: lounge.state.unread, loungeAvailable: cloud.state.authenticated }}>
-      {sidebarNavigationEnabled && <>
-        <button type="button" className="refresh-all" onClick={() => setPage("dreamSkin")}>
-          <Palette size={15} /><span>{t("nav.dreamSkin")}</span>
-        </button>
-        <button type="button" className="refresh-all" onClick={() => setPage("skills")}>
-          <PackageOpen size={15} /><span>{t("nav.skills")}</span>
-        </button>
-      </>}
-      {(page === "accounts" || page === "providers") && <>
-        {proxyRunning && <CloudRecycleBin t={t} disabled={!cloud.state.authenticated}
-          triggerClassName="refresh-all" />}
-        <button type="button" className="refresh-all" onClick={() => setPage("codexConfig")}>
-          <FileSliders size={14} /><span>{t("nav.codexConfig")}</span>
-        </button>
-        <CodexConfigRepairButton disabled={providerManager.proxyBusy} notify={notify} t={t} />
-        <AccountDisplayTabs displayMode={accountDisplayMode.displayMode}
-          onChange={accountDisplayMode.setDisplayMode} t={t} />
-      </>}
-    </AccountToolbox>
-  );
   const officialAccountActions = (
     <>
       {managedAccountGroups.length > 0 && <AccountGroupManager accounts={manager.accounts}
@@ -1362,7 +1299,7 @@ export function DashboardApp() {
     </>
   );
   const menuTools = (
-    <DashboardMenuTools actions={{
+    <DashboardMenuTools webhookPending={webhookPending} actions={{
       checkForUpdates: () => void checkForUpdates(),
       downloadAndroidApk: () => void downloadAndroidApk(),
       openAbout,
@@ -1372,6 +1309,10 @@ export function DashboardApp() {
       openFeedback: () => setShowFeedback(true),
       openHelp,
       openNotificationLink: openExternalLink,
+      openWebhookInbox: () => {
+        if (page === "webhooks") window.dispatchEvent(new Event(OPEN_INBOX));
+        else setPage("webhooks");
+      },
       openRepository,
       openSettings: () => setPage("settings"),
       syncCloud: () => void syncCloud(),
@@ -1408,14 +1349,20 @@ export function DashboardApp() {
       },
     }}>
       <HostedNotificationCenter />
+      {webhooks && <WebhookAlerts key={JSON.stringify(computers.identity)} active={page === 'webhooks'}
+        openInbox={() => setPage('webhooks')} />}
+      <DiscoveryReferenceProvider owner={downloadOwner || LOCAL_DOWNLOAD_OWNER} page={page}
+        openChat={() => setPage('codexGui')} report={notify}>
       <BrowserNavigationProvider downloadOwner={downloadOwner || LOCAL_DOWNLOAD_OWNER} onOpen={() => {
-        if (page === 'lounge' || page === 'notes') setBrowserReturnPage(page);
+        if (page === 'lounge' || isDocumentModule(page)) setBrowserReturnPage(page);
         setPage('browser');
       }}>
       <DesktopOpenProvider page={page} select={setPage} ready={!cloud.loading} t={t}>
       <MappingSessions identity={computers.identity} devices={computers.mappingDevices} localDevice={computers.localDevice}>
+      <LocalFingerprint privacyMode={privacyMode.enabled}>
       {browserDownloadMessages}
       <BrowserPdfPreviews />
+      <DesktopAgent computers={computers} />
       <div className={`app-shell${NATIVE_WINDOW_CONTROLS_ENABLED ? " custom-titlebar-shell" : ""}${
         sidebarNavigationEnabled ? " sidebar-navigation-shell" : ""
       }${sidebarNavigationEnabled && navigationStyle.sidebarCollapsed ? " sidebar-collapsed" : ""}${
@@ -1439,14 +1386,14 @@ export function DashboardApp() {
             <DashboardNavigation collapsed={navigationStyle.sidebarCollapsed} pinned={discoveryPins.pinned}
               downloadOwner={downloadOwner}
               loungeUnread={lounge.state.unread}
-              mailUnread={mailUnread}
+              mailUnread={mailUnread} webhookPending={webhookPending}
               loungeAvailable={cloud.state.authenticated}
               onPageChange={setPage} page={page} t={t} variant="sidebar" />
           </aside>
         )}
         <header className="app-menu" hidden={sidebarNavigationEnabled &&
-          ["codexGui", "coze", "lounge", "browser", "remoteDesktop", "portMappings", "ports", "ssh", "discovery",
-            "mind-map", "notes", "boards", "workbooks"].includes(page)}>
+          ["codexGui", "coze", "lounge", "browser", "remoteDesktop", "portMappings", "ports", "tablet-display", "android-display", "webhooks",
+            "ssh", "discovery", "mind-map", "notes", "boards", "workbooks", "presentations"].includes(page)}>
           {!sidebarNavigationEnabled && (
             <button type="button" className="brand" onClick={openRepository}
               aria-label={t("help.github")} title={t("help.github")}>
@@ -1454,24 +1401,27 @@ export function DashboardApp() {
               <span className="brand-name">Remote AI</span>
             </button>
           )}
-          {!["codexGui", "coze", "browser", "remoteDesktop", "portMappings", "ports", "ssh", "discovery",
-            "mind-map", "notes", "boards", "workbooks"].includes(page)
+          {!["codexGui", "coze", "browser", "remoteDesktop", "portMappings", "ports", "tablet-display", "android-display", "webhooks",
+            "ssh", "discovery", "mind-map", "notes", "boards", "workbooks", "presentations"].includes(page)
             && <AnnouncementBanner link={announcementLink}
             onOpenLink={openAnnouncementLink}
             scrollDurationSeconds={announcement?.scrollDurationSeconds ?? 22}
             style={announcementStyle} text={announcementText}
             trackKey={`${language}:${announcementText}`} />}
-          {!sidebarNavigationEnabled && (
+          {!sidebarNavigationEnabled && <>
             <DashboardNavigation onPageChange={setPage} page={page} t={t} />
-          )}
-          {!sidebarNavigationEnabled && !isAccountManagementPage(page) && accountToolbox}
+            <MoreFeaturesMenu page={page} onPageChange={setPage} t={t} downloadOwner={downloadOwner}
+              mailUnread={mailUnread} webhookPending={webhookPending}
+              loungeUnread={lounge.state.unread} loungeAvailable={cloud.state.authenticated} />
+          </>}
         </header>
 
         <main className={page === "accounts" ? "accounts-main"
           : page === "browser" || page === "ssh" || page === "remoteDesktop" || page === "ports"
+            || page === "android-display" || page === "tablet-display" || page === "webhooks"
             ? "browser-desktop-main"
           : page === "lounge" || page === "mailbox" || page === "mind-map" || page === "notes"
-            || page === "boards" || page === "workbooks"
+            || page === "boards" || page === "workbooks" || page === "presentations"
             ? "lounge-desktop-main"
           : page === "codexGui" ? codexGuiStyles.main
           : page === "coze" ? cozeStyles.main
@@ -1482,9 +1432,9 @@ export function DashboardApp() {
             : page === "dreamSkin" ? "dream-skin-main"
               : page === "sessions" ? "sessions-main"
               : page === "codexConfig" ? codexConfigStyles.main : undefined}>
-          {!['tokens', 'dreamSkin', 'codexGui', 'coze', 'logDiagnostics', 'downloads', 'lounge', 'browser',
-            'remoteDesktop', 'portMappings', 'ports', 'ssh', 'discovery', 'mailbox', 'mind-map', 'notes', 'boards',
-            'workbooks']
+          {!['settings', 'tokens', 'dreamSkin', 'codexGui', 'coze', 'logDiagnostics', 'downloads', 'lounge', 'browser',
+            'remoteDesktop', 'portMappings', 'ports', 'android-display', 'tablet-display', 'ssh', 'discovery', 'mailbox', 'mind-map', 'webhooks',
+            'notes', 'boards', 'workbooks', 'presentations']
             .includes(page) && (
           <>
           {isAccountManagementPage(page) ? (
@@ -1504,10 +1454,27 @@ export function DashboardApp() {
                   providers={providerManager.providers} />
               )}
               sharedActions={<>
-                {page !== "claudeCode" && <>{chatGptActionMenu}{proxyTopbarActions}</>}
-                {accountToolbox}
+                {page !== "claudeCode" && computers.identity && computers.current && computers.workspaceHost
+                  && computers.workspaceHost.deviceId !== computers.localDevice?.deviceId && (
+                  <RemoteFingerprint identity={computers.identity} device={computers.workspaceHost}
+                    key={JSON.stringify([computers.identity, computers.workspaceHost.deviceId])}
+                    privacyMode={privacyMode.enabled} />
+                )}
+                <AccountTools t={t} onPageChange={setPage} notify={notify}
+                  sidebarNavigation={sidebarNavigationEnabled}
+                  integrationOnly={page === "claudeCode"} operation={chatGptOperation}
+                  onStart={launchChatGptProcess} onRestart={confirmRestartChatGpt}
+                  proxyRunning={proxyRunning} proxyBusy={providerManager.proxyBusy}
+                  authenticated={cloud.state.authenticated} />
+                {page !== "claudeCode" && proxyTopbarActions}
               </>}>
               {page === "accounts" && <>
+                {computers.identity && computers.current && computers.workspaceHost
+                  && computers.workspaceHost.deviceId !== computers.localDevice?.deviceId && (
+                  <RemoteAntigravityAccounts identity={computers.identity} device={computers.workspaceHost}
+                    key={JSON.stringify([computers.identity, computers.workspaceHost.deviceId])}
+                    privacyMode={privacyMode.enabled} />
+                )}
                 <AddOfficialAccountButton label={t("actions.addAccount")} onSelect={openLogin} />
                 {refreshActionMenu}
                 {officialAccountActions}
@@ -1516,21 +1483,18 @@ export function DashboardApp() {
               {page === "claudeCode" && <div id="third-party-apps-topbar-actions" />}
             </AccountManagementToolbar>
           ) : (
-          <header data-tauri-drag-region className={`topbar${page === "settings" ? " settings-topbar" : ""}${
+          <header data-tauri-drag-region className={`topbar${
             page === "codexConfig" ? ` ${codexConfigStyles.topbar}` : ""
           }`}>
               <div className={page === "skills" ? "skills-market-heading"
-                : page === "settings" ? "settings-heading"
                 : page === "codexConfig" ? codexConfigStyles.heading : undefined}>
                 <span className="eyebrow">{dashboardEyebrow(page, t)}</span>
-                <div className={page === "skills" ? "skills-market-title-row"
-                  : page === "settings" ? "settings-title-row" : undefined}>
+                <div className={page === "skills" ? "skills-market-title-row" : undefined}>
                   <h1>{dashboardTitle(page, t, {
                     accountCount: manager.accounts.length,
                     providerCount: providerManager.providers.length,
                   })}</h1>
                   {page === "skills" && <div id="skills-market-tabs" className="skills-market-tabs-slot" />}
-                  {page === "settings" && !cleanupOpen && <SettingsGroupsNav t={t} />}
                   {page === "codexConfig" && <p className={codexConfigStyles.subtitle}>
                     {uiText("client.desktopMisc.manageCodexConfigTomlSettings", {}, language)}
                   </p>}
@@ -1541,13 +1505,6 @@ export function DashboardApp() {
                 enabled={totpManager.cloudSyncEnabled} loading={totpManager.syncing}
                 onChange={totpManager.setCloudSyncEnabled} />
             </div>}
-            {page === "settings" && (
-              <div className="topbar-actions">
-                <button type="button" className="refresh-all settings-help-button" onClick={openHelp}>
-                  <CircleHelp size={17} />{t("help.open")}
-                </button>
-              </div>
-            )}
             {page === "skills" && (
               <div id="skills-market-topbar-actions" className="topbar-actions skills-market-topbar-actions" />
             )}
@@ -1580,7 +1537,11 @@ export function DashboardApp() {
             <WorkbooksPage library={workbooks}
               onBack={() => setPage('discovery')} />
           </RetainedView>
-          {page === 'mind-map' && <MindMapPage key={mindMap.options.scope} library={mindMap}
+          <RetainedView active={page === 'presentations'} key={'presentations:' + notes.options.scope}>
+            <PresentationPage scope={notes.options.scope} onBack={() => setPage('discovery')} />
+          </RetainedView>
+          {(page === 'mind-map' || (page === 'browser' && browserReturnPage === 'mind-map')) &&
+            <MindMapPage key={mindMap.options.scope} library={mindMap} active={page === 'mind-map'}
             downloadOwner={downloadOwner || LOCAL_DOWNLOAD_OWNER}
             nativeDrop={isDesktopApp ? desktopMapDrop : undefined}
             originalImages={!computers.current} html={browserDocument(mapScriptUrl)}
@@ -1597,14 +1558,29 @@ export function DashboardApp() {
           {page === "downloads" && <DownloadsPage auth={cloud.state}
             onBack={downloadsFromNotes ? () => setPage('notes') : undefined}
             onOpenMap={read => { mindMap.openDownload(read); setPage('mind-map'); }} />}
-          {page === "discovery" && <DiscoveryPage pins={discoveryPins} onOpen={setPage} t={t} />}
+          {page === "discovery" && <DiscoveryPage pins={discoveryPins} onOpen={setPage} t={t}
+            webhookPending={webhookPending} />}
+          {page === "webhooks" && <Suspense fallback={null}>
+            <DesktopWebhooks computers={computers} client={webhooks} onBack={() => setPage("discovery")}
+              onOpenThread={target => setThreadRequest({
+                ...target, requestId: `webhook-${++threadRequestNumber.current}`,
+              })} />
+          </Suspense>}
           <RetainedView active={page === "remoteDesktop"} key={JSON.stringify(computers.identity)}>
             <Suspense fallback={null}>
               <DesktopRemoteDesktopPage computers={computers} />
             </Suspense>
           </RetainedView>
           {page === "portMappings" && <PortMappingsPage key={JSON.stringify(computers.identity)} computers={computers} />}
-          {page === "ports" && <DesktopPorts computers={computers} host={portHost}
+          {tabletDisplayAvailable && page === "tablet-display" && <Suspense fallback={null}>
+            <DesktopTabletDisplayPage computers={computers} onBack={() => setPage("discovery")} />
+          </Suspense>}
+          {page === "android-display" && <Suspense fallback={null}>
+            <DesktopAndroid computers={computers} host={toolHost} selection={androidHost}
+              onBack={() => setPage("discovery")}
+              onActivate={() => setPage("android-display")} />
+          </Suspense>}
+          {page === "ports" && <DesktopPorts computers={computers} host={toolHost}
             onBack={() => setPage("discovery")} />}
           <RetainedView active={page === "ssh"} scope={JSON.stringify([computers.identity, computers.current?.deviceId])}>
             <Suspense fallback={null}>
@@ -1669,7 +1645,7 @@ export function DashboardApp() {
           </section>
           <section className="page-panel" hidden={page !== "settings"}>
             <RetainedView active={page === "settings"}>
-            <MemoSettingsPage providers={providerManager.providers}
+            <MemoSettingsPage providers={providerManager.providers} onHelp={openHelp}
               cleanupOpen={!!cleanupOpen} onCleanupOpenChange={setCleanupOpen}
               onBackToProxy={cleanupOpen === "proxyHistory" ? openProxySessions : undefined}
               cloudIdentity={cloud.state.authenticated && <CloudAccountIdentity controller={lounge.controller}
@@ -1772,13 +1748,14 @@ export function DashboardApp() {
           </section>
           <CozeTab active={page === "coze"} />
           <section className={codexGuiStyles.panel} hidden={page !== "codexGui"}>
-            <RetainedView active={page === "codexGui" || (page === "ssh" && !!sshHosts.requestedId)
-              || (page === "ports" && !!computers.current)}
+            <RetainedView active={page === "codexGui" || acceptReference || !!toolDeviceId}
               scope={JSON.stringify([cloud.state.authenticated, cloud.state.baseUrl, cloud.state.userId,
                 manager.info?.codexHome])}>
-            <GuiWorkspace acceptBrowserAnnotation={page === "browser" || page === "providers"} active={page === "codexGui"} computers={computers} onSshHost={sshHosts.report}
+            <GuiWorkspace acceptBrowserAnnotation={page === "browser" || page === "providers"}
+              acceptReference={acceptReference} active={page === "codexGui"} computers={computers}
+              onSshHost={sshHosts.report}
               sshDeviceId={sshHosts.requestedId} notificationTarget={notificationTarget}
-              onPortHost={page === "ports" ? setPortHost : undefined}
+              toolDeviceId={toolDeviceId} onToolHost={setToolHost}
               plugins={{ baseUrl: cloud.state.baseUrl, authenticated: cloud.state.authenticated,
                 currentUserId: cloud.state.userId, onLogin: openCloudLogin, notify, t }}
               windowControls={NATIVE_WINDOW_CONTROLS_ENABLED && <WindowControls onError={notify} t={t} />}
@@ -1906,14 +1883,17 @@ export function DashboardApp() {
           description: t("chatGptUpdate.openPrompt"), label: t("chatGptUpdate.open"),
         } : undefined} />
         <HelpAssistant language={language} page={page} onOpenCodex={() => setPage("codexGui")} />
-        <PetGate language={language} onOpen={target => setPetRequest({
-          ...target, requestId: `task-pet-${++petRequestNumber.current}`,
+        <PetGate language={language} onOpen={target => setThreadRequest({
+          ...target, requestId: `task-pet-${++threadRequestNumber.current}`,
         })}
           onError={() => notify(t('companionPet.windowError'))} />
 
         {showLogin && loginSource === "antigravity" && <AntigravityAccountModal transport={localAntigravityAccounts}
           onClose={() => setShowLogin(false)} onSaved={() => {
-            setShowLogin(false); antigravity.reload(); notify(uiText("client.antigravity.saved"));
+            setShowLogin(false);
+            antigravity.reload();
+            void providerManager.reload();
+            notify(uiText("client.antigravity.saved"));
           }} />}
         {showLogin && loginSource === "claudeCode" && <ClaudeAccountModal transport={localClaudeAccounts}
           onClose={() => setShowLogin(false)} onSaved={() => {
@@ -1985,9 +1965,11 @@ export function DashboardApp() {
         {toast && <div className="toast"><Check size={17} />{toast}</div>}
       </div>
       {isDesktopApp && <RemoteAssistance auth={cloud.state} onLogin={openCloudLogin} />}
+      </LocalFingerprint>
       </MappingSessions>
       </DesktopOpenProvider>
       </BrowserNavigationProvider>
+      </DiscoveryReferenceProvider>
     </ConfigProvider>
     </BookmarkProvider></RecentWorkbooksContext.Provider></ExtensionMarketContext.Provider>
   );

@@ -1,9 +1,11 @@
 //! Remote diagnostics for computers signed into the same cloud account.
+pub(crate) mod agent_hub;
 mod automatic;
 mod bridge;
 pub(crate) mod catalog;
 mod client;
 pub(crate) mod commands;
+pub(crate) mod cua;
 mod executor;
 pub(crate) mod host;
 mod install;
@@ -11,6 +13,8 @@ mod mcp;
 mod mcp_stream;
 mod messages;
 mod platform;
+pub(crate) use platform::{spawn as spawn_child, stop as stop_child};
+pub(crate) mod project;
 pub(crate) mod project_check;
 mod protocol;
 mod state;
@@ -30,6 +34,10 @@ static INSTALL_CHANGES: Mutex<()> = Mutex::new(());
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum RemoteError {
+    #[error("{0}")]
+    Computer(cua::Failure),
+    #[error("client.localAgent.disabled")]
+    FeatureDisabled,
     #[error("请先登录 Remote AI，再使用远程命令。")]
     Authentication,
     #[error("请先安装并启用远程命令插件。")]
@@ -86,6 +94,12 @@ pub(crate) fn helper_argument(home: &std::path::Path) -> String {
 
 /// The MCP process uses STDIO only and never starts a WebView.
 pub(crate) fn run_helper() -> bool {
+    if let Some(id) = std::env::args().nth(1).and_then(|arg| {
+        arg.strip_prefix(project::HELPER_ARGUMENT)
+            .map(str::to_owned)
+    }) {
+        return project::run_helper(&id);
+    }
     let Some(id) = std::env::args()
         .nth(1)
         .and_then(|arg| arg.strip_prefix(HELPER_ARGUMENT).map(str::to_owned))

@@ -36,7 +36,7 @@ void Scaler::configure(ID3D11Texture2D* source) {
     context->VideoProcessorSetOutputColorSpace(processor.get(), &yuv);
 }
 
-void Scaler::convert(ID3D11Texture2D* source, AVFrame* destination, DXGI_MODE_ROTATION rotation) {
+void Scaler::convert(ID3D11Texture2D* source, ID3D11Texture2D* destination, DXGI_MODE_ROTATION rotation) {
     configure(source);
     // Duplication surfaces are unrotated; rotate on the GPU before presenting a portrait/flipped desktop.
     const bool rotated = rotation >= DXGI_MODE_ROTATION_ROTATE90 && rotation <= DXGI_MODE_ROTATION_ROTATE270;
@@ -51,9 +51,9 @@ void Scaler::convert(ID3D11Texture2D* source, AVFrame* destination, DXGI_MODE_RO
     winrt::check_hresult(video->CreateVideoProcessorInputView(source, enumerator.get(), &input, input_view.put()));
     D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC output{};
     output.ViewDimension = D3D11_VPOV_DIMENSION_TEXTURE2D;
-    auto texture = reinterpret_cast<ID3D11Texture2D*>(destination->data[0]);
     Com<ID3D11VideoProcessorOutputView> output_view;
-    winrt::check_hresult(video->CreateVideoProcessorOutputView(texture, enumerator.get(), &output, output_view.put()));
+    winrt::check_hresult(video->CreateVideoProcessorOutputView(
+        destination, enumerator.get(), &output, output_view.put()));
     D3D11_VIDEO_PROCESSOR_STREAM stream{};
     stream.Enable = TRUE; stream.pInputSurface = input_view.get();
     winrt::check_hresult(context->VideoProcessorBlt(processor.get(), output_view.get(), 0, 1, &stream));

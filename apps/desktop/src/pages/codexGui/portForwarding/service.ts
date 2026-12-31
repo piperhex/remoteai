@@ -17,7 +17,7 @@ export type { ForwardingClient, ForwardingEntry } from '../../../../../../shared
 export class PortForwardingService extends SharedService {
   constructor(client: ForwardingClient | null, saved: PortMapping[] = [],
     validateTarget?: (target: Omit<PortMapping, 'id'>, id?: string) => void, consumer?: () => MappingConsumer | undefined) {
-    super(client, saved, { createId: () => randomUUID(), validateTarget, consumer,
+    super(client, saved, { createId: () => randomUUID(), validateTarget, consumer, resumeOnDisconnect: true,
       createTunnel: (connection, options) => {
         const tunnel = protocolTunnel(options.protocol, {
           tcp: () => isHostedWebApp ? new HostedMappingTunnel(connection, options)

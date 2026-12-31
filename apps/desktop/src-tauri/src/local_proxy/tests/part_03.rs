@@ -190,6 +190,7 @@ fn proxy_diagnostic_entry_redacts_response_body_content() {
         model_api_formats: Default::default(),
         image_input_models: Vec::new(),
         image_input_models_configured: false,
+        image_upload_enabled: None,
         context_window: None,
         model_selection_controlled_by_codex: false,
         fast_mode_enabled: false,
@@ -249,6 +250,7 @@ fn proxy_diagnostic_entry_redacts_non_responses_body_content() {
         model_api_formats: Default::default(),
         image_input_models: Vec::new(),
         image_input_models_configured: false,
+        image_upload_enabled: None,
         context_window: None,
         model_selection_controlled_by_codex: false,
         fast_mode_enabled: false,
@@ -435,7 +437,7 @@ fn effective_request_speed_uses_override_then_request_then_standard_default() {
 #[test]
 fn proxy_speed_stays_explicit_through_toggles_restarts_and_openai_login() {
     let _guard = GUI_SPEED_TEST_LOCK.lock().unwrap();
-    set_proxy_service_tier(ProxyServiceTier::default());
+    external_speed::select(ExternalProxySpeed::NORMAL);
     assert_proxy_speed_matches_forwarded_requests("default");
     assert!(!update_proxy_service_tier_for_openai_auth(Some(
         "oauth-account"
@@ -449,7 +451,7 @@ fn proxy_speed_stays_explicit_through_toggles_restarts_and_openai_login() {
     assert_proxy_speed_matches_forwarded_requests("default");
 
     assert!(set_proxy_service_tier_by_name("priority"));
-    set_proxy_service_tier(ProxyServiceTier::default());
+    external_speed::select(ExternalProxySpeed::NORMAL);
     assert_proxy_speed_matches_forwarded_requests("default");
 
     assert!(set_proxy_service_tier_by_name("priority"));

@@ -87,9 +87,9 @@ pub(crate) async fn computer_use_action(
             #[cfg(windows)]
             {
                 if matches!(action, ComputerUseAction::EnableAdministrator) {
-                    super::administrator::request(&root, &home)?;
+                    super::administrator::request(Some(&app), &root, &home)?;
                 } else if matches!(action, ComputerUseAction::GrantAdministrator) {
-                    super::administrator::enable(&root, &home)?;
+                    super::administrator::enable(Some(&app), &root, &home)?;
                 } else {
                     super::administrator::revoke(&root, &home)?;
                 }

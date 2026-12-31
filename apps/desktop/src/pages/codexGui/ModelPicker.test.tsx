@@ -3,6 +3,7 @@ import { act, useEffect, useSyncExternalStore } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { invoke } from "../../api/backend";
+import { updates } from "../../remoteChat/toolFeed.fixture";
 import { GuiController } from "./controller";
 import { ModelPicker } from "./ModelPicker";
 import { useUsageStatus } from "./useUsageStatus";
@@ -11,6 +12,9 @@ import type { Model } from "../../../../../shared/conversation/types";
 vi.mock("../../api/backend", () => ({ invoke: vi.fn(), isDesktopApp: false,
   isHostedWebApp: false, canManageCodexConnection: true }));
 vi.mock('../../../../../shared/platform/localBackend', async () => await import('../../api/backend'));
+vi.mock("../../api/guiToolUpdates", async () => ({
+  watchLocalGuiTool: (await import("../../remoteChat/toolFeed.fixture")).updates.watch,
+}));
 const models: Model[] = ["kimi-k3", "deepseek-v3"].map((model) => ({
   id: model, model, displayName: model, isDefault: true, defaultReasoningEffort: "high",
   supportedReasoningEfforts: [{ reasoningEffort: "high", description: "" }],
@@ -46,9 +50,8 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it("updates an open menu and accepts selections while usage polling waits for a response", async () => {
-  const finish: ((value: unknown) => void)[] = [];
-  vi.mocked(invoke).mockReset().mockImplementation(() => new Promise((resolve) => finish.push(resolve)));
+it("updates an open menu and accepts selections before the first usage snapshot", async () => {
+  vi.mocked(invoke).mockReset();
   await act(async () => root.render(<Fixture catalog={[models[0]]} />));
   expect(container.querySelector("button")?.textContent).toBe("kimi-k3高");
   await act(async () => container.querySelector<HTMLButtonElement>("button")!.click());
@@ -66,10 +69,10 @@ it("updates an open menu and accepts selections while usage polling waits for a 
     menu.querySelector<HTMLButtonElement>("button")!.click();
   });
   expect(controller.getSnapshot().settings.model).toBe("deepseek-v3");
-  expect(vi.mocked(invoke).mock.calls.filter(([command]) => command === 'codex_gui_usage_summary')).toHaveLength(1);
-  await act(async () => finish.forEach((resolve) => resolve({
+  expect(vi.mocked(invoke).mock.calls.filter(([command]) => command === 'codex_gui_usage_summary')).toHaveLength(0);
+  await act(async () => updates.push("usageSummary", {
     totalTokens: 123, estimatedCostUsd: 0.1, running: true,
-  })));
+  }));
   expect(container.textContent).toContain("123");
   expect(controller.getSnapshot().settings.model).toBe("deepseek-v3");
 });

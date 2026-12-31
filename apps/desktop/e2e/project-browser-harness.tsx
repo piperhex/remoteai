@@ -6,6 +6,7 @@ import { DetailsWorkspace } from '../../../shared/conversation/DetailsWorkspace'
 import { LocalProjectBrowser } from '../src/pages/codexGui/LocalProjectBrowser';
 import { ProjectBrowserButton } from '../../../shared/project-browser/views/ProjectBrowserButton';
 import { ChatTools } from '../../web/src/chat/ChatTools';
+import { FilesPage } from '../../web/src/discovery/FilesPage';
 import { createGuiToolsClient } from '../../../shared/remote-chat/guiTools';
 import type { ProjectBrowserRequest } from '../../../shared/project-browser/protocol';
 import { guiApi } from '../../../shared/conversation/api';
@@ -21,6 +22,7 @@ import { ChatDetailsWorkspace } from '../../../shared/remote-chat/views/ChatDeta
 import '../src/styles.css';
 import 'antd/dist/reset.css';
 import { previewBrowserRequest, setPreviewFiles, previewReads } from './browser-preview-fixture';
+import { explorerRequest } from './project-explorer-fixture';
 import { cmapPdf } from './cmap-pdf-fixture';
 import { DEFAULT_CHAT_POLICY, setChatPolicy, setChatConnectionMode } from '../../../shared/remote-chat/policy';
 import { ApplicationTypography } from '../../../shared/appearance/ApplicationTypography';
@@ -35,6 +37,7 @@ if (params.has('cmapPdf')) setPreviewFiles({ 'cmap.pdf': btoa(String.fromCharCod
 if (params.has('largeDirectory')) seedLargeDirectory(10_001);
 if (params.has('largeText')) seedLargeText(params.has('atThreshold'));
 function fixtureRequest<T>(request: object): Promise<T> {
+  if ('operation' in request && request.operation === 'projectDirectories') return explorerRequest<T>(request);
   const operation = (request as ProjectBrowserRequest).operation;
   if (params.has('treeService') && (operation === 'projectFiles' || operation === 'projectEntryAction')) {
     const tree = window as unknown as { projectTreeService: (request: object) => Promise<{ data: T; error?: string }> };
@@ -82,6 +85,14 @@ function App() {
   const [connected, setConnected] = useState(true);
   const [project, setProject] = useState(params.get('cwd') ?? browserRoot);
   const Workspace = mode === 'web' || mode === 'mobile' ? ChatDetailsWorkspace : DetailsWorkspace;
+  if (mode === 'mobileFiles') return <ApplicationTypography><ConfigProvider theme={{
+    token: { colorPrimary: DEFAULT_THEME_COLOR }, algorithm: isDark ? theme.darkAlgorithm : theme.defaultAlgorithm,
+  }}><div style={{ height: '100dvh' }}>
+    <FilesPage ready client={client.projectBrowser} devices={[]} chooseDevice={() => {}}
+      onBack={() => {}} onReferenced={() => {}} load={async directory => directory
+        ? client.projectBrowser.list(browserRoot) : { directory: '', parent: null, truncated: false,
+          entries: [{ name: 'project', path: browserRoot, directory: true }] }} />
+  </div></ConfigProvider></ApplicationTypography>;
   if (mode === 'standalone') return <div style={{ height: '100dvh' }}>
     <ProjectBrowser client={client.projectBrowser} cwd={project} connected={connected} t={displayText}
       host={fixtureHost} onClose={() => {}} preferences={{ delay: 0, change: () => {} }} />

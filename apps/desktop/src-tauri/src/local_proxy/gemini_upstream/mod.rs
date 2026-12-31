@@ -120,15 +120,25 @@ pub(super) fn forward_managed(
     if super::is_anthropic_messages_endpoint(super::request_path(request.url)) {
         let input: Value = serde_json::from_slice(&request.body)
             .map_err(|_| "client.officialAccounts.invalidRequest")?;
-        let model = super::selected_provider_model(&input, request.provider);
-        let body = super::anthropic_to_responses(&input, &model);
+        let model = super::requested_model(&input).unwrap_or(&request.provider.model);
+        let mut body = super::anthropic_to_responses(&input, model);
+        // Do not apply the Codex model aliases or convert Claude's "max" into "xhigh".
+        body["model"] = Value::from(model);
+        if input.pointer("/thinking/type").and_then(Value::as_str) != Some("disabled") {
+            if let Some(effort) = input
+                .pointer("/output_config/effort")
+                .and_then(Value::as_str)
+            {
+                body["reasoning"]["effort"] = Value::from(effort);
+            }
+        }
         request.body =
             serde_json::to_vec(&body).map_err(|_| "client.officialAccounts.invalidRequest")?;
         let payload = forward_with_transport(request, Some(credentials))?;
         return super::convert_responses_payload(
             payload,
             input["stream"].as_bool().unwrap_or(false),
-            &model,
+            model,
         );
     }
     if !matches!(
@@ -154,12 +164,23 @@ fn forward_with_transport(
     if *method != Method::Post {
         return Err("Content generation requests must use POST".into());
     }
-    let input: Value = serde_json::from_slice(&body)
+    let mut input: Value = serde_json::from_slice(&body)
         .map_err(|error| RequestError::json(Stage::Request, &error).wire())?;
     if !input.is_object() {
         return Err("The request body must be a JSON object".into());
     }
     let model = super::selected_provider_model(&input, provider);
+    let (model, variant) = if credentials.is_some() {
+        crate::antigravity_accounts::models::resolve(provider, &input, model)?
+    } else {
+        (model, None)
+    };
+    if variant.is_some() {
+        // The ID already sets the budget. A second Gemini thinkingLevel can contradict it.
+        if let Some(reasoning) = input.get_mut("reasoning").and_then(Value::as_object_mut) {
+            reasoning.remove("effort");
+        }
+    }
     let mut context = Context {
         scope: continuation::Scope::new(provider, headers, &model),
         tools: super::build_codex_tool_context_from_request(&input),
@@ -198,7 +219,8 @@ fn forward_with_transport(
     super::provider_request_options::body(&mut body, provider);
     request_options::validate(&body).map_err(|error| error.to_string())?;
     let response = if let Some(credentials) = credentials {
-        antigravity::send(&body, credentials, &context)?
+        let wire_model = variant.as_deref().unwrap_or(&context.model);
+        antigravity::send(&body, credentials, wire_model, context.streaming)?
     } else {
         send(&body, headers, provider, &context)?
     };
@@ -220,7 +242,13 @@ fn send(
         .filter(|(name, _)| !name.eq_ignore_ascii_case("x-goog-api-key"))
         .cloned()
         .collect::<Vec<_>>();
-    super::send_with_timeout_retries(
+    let target = super::image_upload::ProviderRequest {
+        provider,
+        headers: &headers,
+        url: &endpoint,
+    };
+    target.send(
+        super::image_upload::Body::Gemini(body),
         || {
             let request = super::apply_forward_headers(client.post(&endpoint), &headers, true);
             let request = if provider.api_key.trim().is_empty() {
@@ -228,7 +256,7 @@ fn send(
             } else {
                 request.header("x-goog-api-key", provider.api_key.trim())
             };
-            super::provider_request_options::headers(request.json(body), provider)
+            super::provider_request_options::headers(request, provider)
         },
         "Content generation request failed",
     )

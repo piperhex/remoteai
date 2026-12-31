@@ -12,7 +12,7 @@ import { officeAssetsPlugin } from '../../../shared/file-preview/office/officeAs
 export default defineConfig({
   plugins: [react(), notesPlugin(), workbookPlugin(new URL('../../../packages/xlsx-viewer/', import.meta.url)),
     boardsPlugin(new URL('../../../packages/excalidraw/', import.meta.url)),
-    imageEditorPlugin(), pdfAssetsPlugin(), officeAssetsPlugin()],
+    imageEditorPlugin(), pdfAssetsPlugin(), officeAssetsPlugin(new URL('../../../packages/ppt/', import.meta.url))],
   css: { postcss: { plugins: [fontSizePlugin()] } },
   clearScreen: false,
   resolve: { alias: [workspaceI18nAlias], dedupe: ['react', 'react-dom', 'antd', 'antd-mobile', '@ant-design/cssinjs'] },
@@ -20,7 +20,11 @@ export default defineConfig({
   server: {
     // Cargo artifacts and test output are not frontend inputs. Avoid expensive
     // recursive watchers when browser fixtures run in a native build workspace.
-    watch: { ignored: ['**/src-tauri/target/**', '**/.codex-tmp/**', '**/.worktrees/**'] },
+    // Ignore temporary roots as well as their children. Reading a short-lived Windows junction can fail
+    // before the watcher gets a chance to apply the child filter.
+    watch: { ignored: [
+      '**/src-tauri/target/**', '**/src-tauri/.tmp*', '**/src-tauri/.tmp*/**', '**/.codex-tmp/**', '**/.worktrees/**',
+    ] },
     port: 1420,
     strictPort: true,
     host: "127.0.0.1",
@@ -30,6 +34,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         main: "index.html", quickMenu: "quick-menu.html", loungeTray: "lounge-tray.html", taskPet: "task-pet.html",
+        androidDisplay: "android-display.html",
       },
       output: {
         // Only these classic scripts run in sandboxed documents with an opaque origin.
@@ -37,7 +42,7 @@ export default defineConfig({
           if (originalFileNames.some(name => name.endsWith("/@remoteai/mind-elixir/runtime.js"))) {
             return "assets/mind-map/[name]-[hash].[ext]";
           }
-          if (names.some(name => name === "office-docx.js" || name === "office-pptx.js")) {
+          if (names.some(name => /^office-(docx|pptx|presentation)\.js$/.test(name))) {
             return "assets/office/[name]-[hash].[ext]";
           }
           return "assets/[name]-[hash].[ext]";

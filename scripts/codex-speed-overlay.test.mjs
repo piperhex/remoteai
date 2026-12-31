@@ -33,6 +33,34 @@ async function setup(page, dark = false) {
   }));
 }
 
+test("following the client hides the proxy control without interrupting usage or accepting a stale reply", async () => {
+  const wide = { width: 960, height: 300 };
+  const page = await browser.newPage({ viewport: wide });
+  try {
+    await setup(page);
+    const speed = page.locator("[data-speed-button]");
+    await speed.click();
+    await page.evaluate(expression("follow"));
+    await page.evaluate(() => window.__CODEX_SWITCH_SPEED_SELECTOR__.completeSelection("priority", true));
+    await expect(speed).toBeHidden();
+    await expect(page.locator("[data-today-tokens]")).toBeVisible();
+    await expect(page.locator("[data-today-tokens]")).toHaveText("1.2K");
+    assert.equal(await page.evaluate(() => window.__CODEX_SWITCH_SPEED_SELECTOR__.tier), "follow");
+    await page.screenshot({ path: ".codex-tmp/speed-overlay-follow.png", caret: "initial" });
+    await page.setViewportSize({ width: 640, height: 300 });
+    await expect(speed).toBeHidden();
+    await expect(page.locator("[data-today-tokens]")).toBeHidden();
+    await page.screenshot({ path: ".codex-tmp/speed-overlay-narrow.png", caret: "initial" });
+    await page.setViewportSize(wide);
+    await page.evaluate(expression("ultrafast"));
+    await expect(page.locator("[data-today-tokens]")).toBeVisible();
+    await expect(speed).toBeVisible();
+    await expect(speed).toHaveAttribute("data-speed", "ultrafast");
+    await page.screenshot({ path: ".codex-tmp/speed-overlay-ultrafast.png", caret: "initial" });
+    assert.deepEqual(await page.evaluate(() => window.speedCalls), ["priority"]);
+  } finally { await page.close(); }
+});
+
 test("keeps one usage and speed control when React moves the picker or stale overlays remain", async () => {
   const page = await browser.newPage();
   try {

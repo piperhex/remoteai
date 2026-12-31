@@ -8,6 +8,7 @@ import { applyThemeMode } from '../src/utils/themeMode';
 import { setGuiLanguage } from '../../../shared/localization/uiText';
 import { CliGuiProvider } from '../../../shared/cli-gui/context';
 import { EngineSelector } from '../../../shared/cli-gui/EngineSelector';
+import { DesktopUsageContext } from '../../../shared/chat/DesktopUsageContext';
 import type { CliTransport } from '../../../shared/cli-gui/types';
 import { RemoteAccountPicker } from '../../../shared/conversation/remote/RemoteAccountPicker';
 import { ChatDesktopAccountPicker } from '../../../shared/remote-chat/views/ChatDesktopAccountPicker';
@@ -17,7 +18,7 @@ import { ProxyAccountPicker } from '../src/pages/codexGui/ProxyAccountPicker';
 import { useGuiAccountSelection } from '../src/pages/codexGui/useGuiAccountSelection';
 import { invoke } from '../src/api/backend';
 import type { Account, Provider } from '../src/types';
-import { localAntigravityAccounts } from '../../../shared/accounts/antigravityAccounts';
+import { localAntigravityAccounts } from '../../../shared/accounts/localAntigravityAccounts';
 import 'antd/dist/reset.css';
 import '../src/styles.css';
 
@@ -55,6 +56,13 @@ function LocalPicker() {
 
 function Harness() {
   const [beats, setBeats] = useState(0);
+  const [rotating, setRotating] = useState(params.has('concurrent'));
+  const concurrent = rotating ? { selection: { kind: 'account' as const, id: 'official' },
+    disabledAccountIds: [], fallbackProviderId: 'backup' } : undefined;
+  const refresh = params.has('concurrent') ? () => {
+    if (params.has('staleUsage')) return;
+    void invoke<{ kind: string }>('codex_gui_account_selection').then(saved => setRotating(saved.kind === 'account'));
+  } : undefined;
   useEffect(() => {
     const timer = setInterval(() => setBeats(value => value + 1), 50);
     return () => clearInterval(timer);
@@ -64,6 +72,7 @@ function Harness() {
       : [dark ? theme.darkAlgorithm : theme.defaultAlgorithm, theme.compactAlgorithm],
     token: { colorPrimary: DEFAULT_THEME_COLOR, borderRadius: 6 } }}>
       <CliGuiProvider transport={transport}>
+        <DesktopUsageContext.Provider value={{ usage: null, visible: true, concurrent, refresh }}>
         <main className="unified-picker-workspace">
           <aside><h3>对话</h3><div className="unified-picker-space" /><EngineSelector />
             {mode === 'local' ? <LocalPicker /> : mode === 'web'
@@ -75,6 +84,7 @@ function Harness() {
           <section><h3>新建会话</h3><textarea aria-label="消息" placeholder="输入消息…" />
             <output hidden aria-label="刷新次数">{beats}</output></section>
         </main>
+        </DesktopUsageContext.Provider>
       </CliGuiProvider>
     </ConfigProvider>
   </ApplicationTypography>;

@@ -58,6 +58,7 @@ fn send_aggregate_attempt<R: Runtime>(
     request: &AggregateForwardRequest<'_>,
     lease: aggregate_scheduler::MemberLease,
 ) -> (Result<UpstreamPayload, String>, bool) {
+    let images = image_upload::ReplayGuard::enter();
     let (result, network) =
         failover_transport::capture(|| send_aggregate_member(app, request, lease.member_id()));
     if result
@@ -69,8 +70,13 @@ fn send_aggregate_attempt<R: Runtime>(
             false,
         );
     }
+    if network.is_some_and(|failure| !failure.replay_safe) {
+        // Preserve a nested attempt's safety decision for an upgraded downstream client.
+        failover_transport::record_ambiguous_send();
+    }
     let (outcome, retry) =
         aggregate_failure_decision(&request.target.config.failover_policy, &result, network);
+    let retry = retry && !result.as_ref().is_ok_and(|payload| images.accepted(payload));
     diagnostic_event(
         json!({ "event": "aggregate_attempt_failed", "providerId": lease.member_id(),
         "retryable": retry, "status": result.as_ref().ok().map(|payload| payload.status) }),

@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { draftText, localBackend, nativeShell } from './cli-gui-support';
+import { chooseFixtureProject, draftText, localBackend, nativeShell, showProjectControls } from './cli-gui-support';
 
 const evidence = resolve('../../.codex-tmp/cli-install-composer-evidence');
 for (const mode of ['local', 'remote', 'web']) {
@@ -41,9 +41,8 @@ for (const mode of ['local', 'remote', 'web']) {
       else await expect.poll(() => page.evaluate(() => (window as unknown as {
         cliModelRequests: { operation: string }[] }).cliModelRequests
         .filter(request => request.operation === 'modelsRefresh').length)).toBe(1);
-      await page.locator('.cli-gui-codex-content [data-project-bar] button[aria-haspopup="menu"]').first().click();
-      await page.getByRole('menuitemradio', { name: 'Remote AI', exact: true }).click();
-      const projectBar = page.locator('[data-project-bar]:visible');
+      await chooseFixtureProject(page);
+      const projectBar = await showProjectControls(page);
       await expect(projectBar.getByRole('button', { name: '打开 Git', exact: true })).toBeEnabled();
       await expect(projectBar.getByRole('button', { name: '文件浏览', exact: true })).toBeEnabled();
       await toolbar.getByRole('button', { name: '查看文件更改', exact: true }).click();

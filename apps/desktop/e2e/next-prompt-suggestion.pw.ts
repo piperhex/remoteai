@@ -1,7 +1,10 @@
+import { hostedEventsFixture } from '../scripts/hosted-ws-fixture.mjs';
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { testModels } from '../../../shared/conversation/testing/models';
+import { createRequire } from 'node:module';
 import type { Request, Thread } from '../../../shared/conversation/types';
 
+const { testModels }: typeof import('../../../shared/conversation/testing/models') =
+  createRequire(import.meta.url)('../../../shared/conversation/testing/models');
 const text = '按这个方案实现，完成后检查结果';
 const thread: Thread = { id: 'prediction-thread', name: '预测测试', cwd: '', preview: '', updatedAt: 1,
   turns: [{ id: 'completed-turn', status: 'completed', items: [
@@ -11,6 +14,7 @@ const thread: Thread = { id: 'prediction-thread', name: '预测测试', cwd: '',
 async function mockBackend(page: Page, wait?: Promise<void>) {
   const calls: Request[] = [];
   await page.route('https://fonts.googleapis.com/**', route => route.abort());
+  await hostedEventsFixture().route(page);
   await page.route('**/__codex_switch__/api/invoke', async route => {
     const { command, args = {} } = route.request().postDataJSON();
     let result: unknown = {};
@@ -20,7 +24,6 @@ async function mockBackend(page: Page, wait?: Promise<void>) {
     if (command === 'codex_gui_queue_save') result = args.snapshot;
     if (command === 'codex_gui_model_settings') result = { threadId: args.threadId ?? null,
       selection: { model: 'gpt-test', effort: 'high' }, revision: 0 };
-    if (command === 'codex_gui_events') result = { cursor: { streamId: 'test', sequence: 1 }, reset: false, events: [] };
     if (command === 'codex_gui_git') result = { cwd: '', branch: null, branches: [], changedFiles: 0, isWorktree: false };
     if (command === 'codex_gui_usage_summary') result = { totalTokens: 0, estimatedCostUsd: 0,
       primaryRemainingPercent: null, primaryRemainingAggregated: false, providerEstimatedCost: null };
@@ -29,6 +32,7 @@ async function mockBackend(page: Page, wait?: Promise<void>) {
       let data: unknown = { data: [], nextCursor: null };
       if (request.operation === 'models') data = { data: testModels, nextCursor: null };
       if (request.operation === 'list') data = { data: [thread], nextCursor: null };
+      if (request.operation === 'recoveryList') data = { batchId: '', candidates: [] };
       if (request.operation === 'read' || request.operation === 'resume') data = { thread };
       if (request.operation === 'goals') data = { goals: [] };
       if (request.operation === 'goalGet') data = { goal: null };
@@ -76,7 +80,7 @@ for (const dark of [false, true]) {
     await expect(ghost.locator('span')).toHaveText(text);
     await expect(editor).toHaveText('');
     await expect(page.getByRole('button', { name: '发送消息', exact: true })).toBeDisabled();
-    await expect(ghost).toHaveCSS('opacity', '0.45');
+    await expect(ghost).toHaveCSS('opacity', dark ? '0.65' : '0.45');
     await expect(ghost).toHaveCSS('pointer-events', 'none');
     expect((await ghost.boundingBox())!.width).toBeLessThanOrEqual(400);
     await expectPlaceholderLayout(editor, ghost);

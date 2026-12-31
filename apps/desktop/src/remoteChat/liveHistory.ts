@@ -1,4 +1,5 @@
 import type { GuiEvent, Thread } from '../../../../shared/conversation/types';
+import { ConnectionRetryHistory } from '../../../../shared/conversation/connectionRetryHistory';
 import { updateThread } from '../../../../shared/remote-chat/client/events';
 import { discardStaleRunningTurns, mergeHistory } from '../../../../shared/remote-chat/client/history';
 
@@ -7,8 +8,10 @@ const MAX_LIVE_THREADS = 16;
 /** app-server history can lag behind its notifications until a turn is written to disk. */
 export class LiveHistory {
   private readonly threads = new Map<string, Thread>();
+  private readonly retries = new ConnectionRetryHistory();
 
   receive(event: GuiEvent) {
+    this.retries.receive(event);
     if (['connection/closed', 'codex/disconnected'].includes(event.method)) {
       this.threads.clear();
       return;
@@ -35,7 +38,7 @@ export class LiveHistory {
 
   async read(threadId: string, read: () => Promise<{ thread: Thread }>): Promise<Thread> {
     const before = this.threads.get(threadId);
-    const { thread: snapshot } = await read();
+    const { thread: snapshot } = await this.retries.read(threadId, read);
     const live = this.threads.get(snapshot.id);
     if (!live) return snapshot;
     const empty = { ...snapshot, turns: [], tokenUsage: undefined };

@@ -1,3 +1,4 @@
+import { hostedEventsFixture } from '../scripts/hosted-ws-fixture.mjs';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
 const launcherFor = (page: Page) => page.locator('button[aria-controls="remote-ai-help"]');
@@ -30,12 +31,12 @@ async function expectWithinViewport(page: Page, element: Locator) {
 test.beforeEach(async ({ page }, info) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.route('https://fonts.googleapis.com/**', route => route.abort());
+  await hostedEventsFixture().route(page);
   await page.route('**/__codex_switch__/api/invoke', async route => {
     const { command } = route.request().postDataJSON() as { command: string };
     let result: unknown = [];
     if (command === 'remote_ai_help_status') result = { status: 'ready', accountRevision: 1 };
     if (command === 'remote_ai_help_questions') result = null;
-    if (command === 'codex_gui_events') result = { cursor: { streamId: 'test', sequence: 0 }, events: [] };
     await route.fulfill({ json: { ok: true, result } });
   });
   if (info.project.name === 'desktop') await page.addInitScript(() => {

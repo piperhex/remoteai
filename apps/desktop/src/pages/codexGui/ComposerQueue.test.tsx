@@ -61,6 +61,17 @@ afterEach(async () => {
   localStorage.clear();
 });
 
+it("restores a queued plan as a plan instead of an ordinary prompt", async () => {
+  await act(async () => {
+    controller.queue.enqueue("one", { text: "检查需求", images: [], skills: [], planMode: true });
+  });
+  const buttons = host.querySelectorAll<HTMLButtonElement>('[aria-label="编辑待发送消息"]');
+  await act(async () => buttons[1].click());
+  expect(editor().textContent).toBe("检查需求");
+  expect(host.querySelector('[data-composer-mode="plan"]')?.textContent).toBe("计划");
+  expect(queued()).toHaveLength(1);
+});
+
 it("switches the send button immediately and preserves the draft after an immediate send fails", async () => {
   await act(async () => {
     editor().textContent = "直接追加";

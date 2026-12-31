@@ -1,6 +1,6 @@
 //! Revision mutations validate the confirmation snapshot before invoking Git without a shell.
 use super::super::{command_options, output};
-use super::{changes, commit, commit_files, GitError, Result, SelectedFile};
+use super::{changes, commit, commit_files, integration, GitError, Result, SelectedFile};
 use serde::Deserialize;
 use std::{path::Path, process::Stdio};
 
@@ -83,6 +83,10 @@ pub(super) fn execute(root: &Path, request: &Request) -> Result<()> {
         Action::Reset { mode } => {
             if request.branch.is_none() {
                 return Err(GitError::DetachedReset);
+            }
+            if matches!(mode, ResetMode::Hard) {
+                integration::protect_tree(root, &request.commit)?;
+                check_snapshot(root, request)?;
             }
             vec!["reset", mode.argument(), &request.commit, "--"]
         }

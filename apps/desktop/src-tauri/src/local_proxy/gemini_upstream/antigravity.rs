@@ -1,29 +1,30 @@
 //! Antigravity carries GenerateContent inside a project-scoped envelope.
-use super::Context;
 use crate::antigravity_accounts::{Credentials, USER_AGENT};
 use serde_json::{json, Value};
 
 pub(super) fn send(
     body: &Value,
     credentials: &Credentials,
-    context: &Context,
+    model: &str,
+    streaming: bool,
 ) -> Result<crate::local_proxy::ReqwestResponse, String> {
-    send_to(body, credentials, context, credentials.endpoint())
+    send_to(body, credentials, model, streaming, credentials.endpoint())
 }
 
 fn send_to(
     body: &Value,
     credentials: &Credentials,
-    context: &Context,
+    model: &str,
+    streaming: bool,
     base: &str,
 ) -> Result<crate::local_proxy::ReqwestResponse, String> {
-    let action = if context.streaming {
+    let action = if streaming {
         "streamGenerateContent?alt=sse"
     } else {
         "generateContent"
     };
     let endpoint = format!("{base}/v1internal:{action}");
-    let payload = envelope(body, &context.model, &credentials.project);
+    let payload = envelope(body, model, &credentials.project);
     let client = super::super::http_client()?;
     // Do not forward incoming CLI authorization or API-key headers to Google.
     super::super::send_with_timeout_retries(

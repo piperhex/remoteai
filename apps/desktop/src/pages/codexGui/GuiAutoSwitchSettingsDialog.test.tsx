@@ -11,7 +11,7 @@ import { translate } from "../../i18n";
 import { isMessageQueueEnabled } from "../../../../../shared/chat/messageQueueSettings";
 import { TestUi } from '../../../scripts/testing/TestUi';
 
-vi.mock("../../api/backend", () => ({ invoke: vi.fn() }));
+vi.mock("../../api/backend", () => ({ invoke: vi.fn(), hasLocalBackend: true }));
 vi.mock('../../../../../shared/platform/localBackend', async () => await import('../../api/backend'));
 vi.mock("../../hooks/useLanguage", () => ({ useLanguage: () => ({
   t: (key: Parameters<typeof translate>[1]) => translate("zh", key),
@@ -72,7 +72,8 @@ afterEach(async () => {
 it("saves the message queue preference immediately and restores it when settings reopen", async () => {
   const messagesTab = () => [...document.querySelectorAll<HTMLElement>('[role="tab"]')]
     .find(element => element.textContent === "消息发送")!;
-  const toggle = () => document.querySelector<HTMLButtonElement>('[role="switch"][aria-describedby]')!;
+  vi.mocked(invoke).mockImplementation(async command => command === 'agent_hub_local_agents' ? false : defaults);
+  const toggle = () => [...document.querySelectorAll('label')].find(label => label.textContent === '待发送')!.control!;
   await render();
   await click(messagesTab());
   expect(toggle().getAttribute("aria-checked")).toBe("true");

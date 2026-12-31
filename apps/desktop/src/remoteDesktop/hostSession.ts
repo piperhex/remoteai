@@ -1,6 +1,7 @@
 import type { IceServer } from '../../../../shared/remote-chat/protocol';
 import type { DesktopResolution, DesktopSettings, DesktopSignal } from '../../../../shared/remote-desktop/protocol';
 import { NativeDesktopSession } from './nativeSession';
+import { watchLocalGuiTool } from '../api/guiToolUpdates';
 import type { ConnectionDiagnostic } from '../../../../shared/remote-chat/diagnostics';
 import type { DesktopCaptureSettings } from './displays';
 import type { DesktopSecurityChange } from '../../../../shared/remote-desktop/security';
@@ -11,7 +12,7 @@ export class HostSession {
   private stopped = false;
   constructor(private settings: DesktopCaptureSettings, private readonly iceServers: IceServer[], private expiresAt?: number,
     private readonly diagnostic?: ConnectionDiagnostic) {
-    this.session = new NativeDesktopSession(settings, iceServers, expiresAt, diagnostic);
+    this.session = new NativeDesktopSession(watchLocalGuiTool, settings, iceServers, expiresAt, diagnostic);
   }
   async open() { return this.offer(await this.session.open()); }
   private offer(offer: Awaited<ReturnType<NativeDesktopSession['open']>>) {

@@ -13,6 +13,9 @@ pub(super) fn filter(mut event: Value, viewed: &HashSet<String>) -> Option<Value
         return Some(event);
     }
     let method = event["method"].as_str().unwrap_or_default();
+    if method == "thread/sideChat" {
+        return None;
+    }
     if (method.starts_with("item/") && !matches!(method, "item/started" | "item/completed"))
         || matches!(
             method,
@@ -46,6 +49,7 @@ mod tests {
     fn background_content_never_reaches_the_renderer() {
         let viewed = HashSet::from(["open".into()]);
         for method in [
+            "thread/sideChat",
             "item/agentMessage/delta",
             "item/commandExecution/outputDelta",
             "turn/diff/updated",

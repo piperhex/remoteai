@@ -1,5 +1,6 @@
 use super::{
-    directory, message_context, message_transport, repository, GitError, Result, SelectedFile,
+    access::Checkouts, directory, message_context, message_transport, repository, GitError, Result,
+    SelectedFile,
 };
 use crate::codex_gui::account_selection::{self, GuiAccountSelection};
 use serde::Deserialize;
@@ -12,6 +13,7 @@ pub(crate) struct Request {
     pub(super) cwd: String,
     head: Option<String>,
     files: Vec<SelectedFile>,
+    selection: Option<super::staging::Selection>,
     language: Language,
 }
 
@@ -39,7 +41,12 @@ struct Prepared {
 
 fn prepare(app: &AppHandle, request: &Request) -> Result<Prepared> {
     let root = repository(&directory(&request.cwd)?)?;
-    let context = message_context::collect(&root, request.head.as_deref(), &request.files)?;
+    let context = match &request.selection {
+        Some(selection) => {
+            message_context::scoped(&root, request.head.as_deref(), &request.files, selection)?
+        }
+        None => message_context::collect(&root, request.head.as_deref(), &request.files)?,
+    };
     let snapshot = account_selection::snapshot(app).map_err(|_| GitError::MessageAccount)?;
     let paths = crate::storage::resolve_paths(app).map_err(|_| GitError::MessageAccount)?;
     let model = match snapshot.selection {
@@ -70,14 +77,15 @@ fn prepare(app: &AppHandle, request: &Request) -> Result<Prepared> {
 
 pub(super) async fn generate(
     app: AppHandle,
-    guard: Arc<RwLock<()>>,
+    guard: Arc<RwLock<Checkouts>>,
     request: Request,
 ) -> Result<String> {
     let worker_app = app.clone();
     let worker_guard = guard.clone();
     let (prepared, request) = tauri::async_runtime::spawn_blocking(move || {
         // Context generation reserves index.lock while staging into a temporary index.
-        let _guard = worker_guard.write().map_err(|_| GitError::Operation)?;
+        let guard = worker_guard.write().map_err(|_| GitError::Operation)?;
+        guard.check_cwd(&request.cwd)?;
         prepare(&worker_app, &request).map(|prepared| (prepared, request))
     })
     .await
@@ -95,7 +103,8 @@ pub(super) async fn generate(
     }), prepared.revision).await?;
     // No Git or account lock is held while the model is running. Recheck before returning even for Tab completion.
     tauri::async_runtime::spawn_blocking(move || {
-        let _guard = guard.read().map_err(|_| GitError::Operation)?;
+        let guard = guard.read().map_err(|_| GitError::Operation)?;
+        guard.check_cwd(&request.cwd)?;
         let root = repository(&directory(&request.cwd)?)?;
         message_context::validate(&root, request.head.as_deref(), &request.files)?;
         let current = account_selection::snapshot(&app).map_err(|_| GitError::MessageAccount)?;

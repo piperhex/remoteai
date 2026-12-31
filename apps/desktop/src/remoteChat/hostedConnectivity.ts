@@ -41,7 +41,8 @@ export function createHostedNativePath(options: NativePathOptions, parent: Hoste
   const path = new HostedPath(parent);
   const bridge: NativePathBridge = {
     open: (input, event) => path.open('remote_native_path_open',
-      { sessionId: input.sessionId, bulk: Boolean(input.bulkChannel) }, event, () => event({ type: 'closed' })),
+      { sessionId: input.sessionId, secondary: input.secondary, bulk: Boolean(input.bulkChannel) },
+      event, () => event({ type: 'closed' })),
     send: (_id, text) => path.request('remote_native_path_send', { request: { text } }),
     bulkSend: (_id, generation, records) => path.request('remote_native_bulk_send',
       { generation, data: encodeBase64(encodeNativeBulkBatch(records)) }),

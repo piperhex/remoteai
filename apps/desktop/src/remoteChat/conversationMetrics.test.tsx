@@ -2,6 +2,8 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { withGuiToolWatch } from '../../../../shared/remote-chat/toolUpdates';
+import { ToolFeed } from './toolFeed.fixture';
 import { useConversationMetrics, useConversationMetricsForThreads }
   from '../../../../shared/remote-chat/client/useConversationMetrics';
 import { formatConversationCost, formatConversationTps, formatConversationTtft, type ConversationMetrics,
@@ -23,21 +25,25 @@ function deferred() {
   return { promise, resolve };
 }
 
-it('shares the selected thread poll with the running list and retains other polls when the list changes', async () => {
-  const read = vi.fn<ReadConversationMetrics>().mockResolvedValue(metrics);
+it('shares one metrics subscription per device and thread, and releases only removed threads', async () => {
+  const feed = new ToolFeed();
+  const read = vi.fn<ReadConversationMetrics>();
+  withGuiToolWatch(read, feed.watch);
   function RunningList({ ids }: { ids: string[] }) {
     useConversationMetricsForThreads(read, ids);
     return null;
   }
   const show = (ids: string[]) => act(async () => root.render(<><Probe read={read} /><RunningList ids={ids} /></>));
   await show(['first', 'second']);
-  expect(read.mock.calls).toEqual([['first'], ['second']]);
+  expect(feed.watches.size).toBe(2);
+  await act(async () => feed.push('conversationMetrics', metrics, { threadId: 'first' }));
+  expect(result).toEqual(metrics);
   await show(['third', 'first', 'second']);
-  expect(read.mock.calls).toEqual([['first'], ['second'], ['third']]);
-  read.mockClear();
+  expect(feed.watches.size).toBe(3);
   await show(['third']);
   await act(async () => vi.advanceTimersByTimeAsync(2_000));
-  expect(read.mock.calls).toEqual([['first'], ['third']]);
+  expect([...feed.watches].map(item => item.body.threadId)).toEqual(['first', 'third']);
+  expect(read).not.toHaveBeenCalled();
 });
 beforeEach(() => {
   vi.useFakeTimers(); vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -77,12 +83,28 @@ it('does not overlap slow requests, including while briefly hiding and reopening
   expect(read).toHaveBeenCalledTimes(1);
   await act(async () => slow.resolve(metrics));
   await act(async () => vi.advanceTimersByTimeAsync(2_000));
-  expect(read).toHaveBeenCalledTimes(2);
+  expect(read).toHaveBeenCalledTimes(1);
   expect(result).toEqual(metrics);
   await act(async () => root.render(<Probe read={read} active={false} />));
   await act(async () => vi.advanceTimersByTimeAsync(6_000));
   expect(result).toBeNull();
-  expect(read).toHaveBeenCalledTimes(2);
+  expect(read).toHaveBeenCalledTimes(1);
+});
+
+it('retains equal samples while invalidating older reads, including when only cost changes', async () => {
+  const feed = new ToolFeed();
+  const pending = deferred();
+  const read = withGuiToolWatch(vi.fn(() => pending.promise), feed.watch);
+  const push = (sample: ConversationMetrics) => act(async () => feed.push('conversationMetrics', sample));
+  await act(async () => root.render(<Probe read={read} />));
+  await push(metrics);
+  const initial = result;
+  await act(async () => [...feed.watches][0].unavailable());
+  await push({ ...metrics });
+  await act(async () => pending.resolve({ ...metrics, totalOutputTokens: 0 }));
+  expect(result).toBe(initial);
+  await push({ ...metrics, estimatedCostUsd: 2 });
+  expect(result?.estimatedCostUsd).toBe(2);
 });
 
 it('keeps unsupported conversation metrics unavailable without starting a read', async () => {
@@ -125,9 +147,13 @@ it('clears stale speed on failure, recovers and does not query new or disconnect
   expect(read).not.toHaveBeenCalled();
   await act(async () => root.render(<Probe read={read} />));
   expect(result).toEqual(metrics);
-  await act(async () => vi.advanceTimersByTimeAsync(2_000));
+  const reconnect = async () => {
+    await act(async () => root.render(<Probe read={read} active={false} />));
+    await act(async () => root.render(<Probe read={read} />));
+  };
+  await reconnect();
   expect(result).toBeNull();
-  await act(async () => vi.advanceTimersByTimeAsync(2_000));
+  await reconnect();
   expect(result).toEqual(metrics);
   await act(async () => root.render(<Probe read={read} active={false} />));
   expect(result).toBeNull();

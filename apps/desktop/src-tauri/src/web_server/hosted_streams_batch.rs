@@ -11,17 +11,18 @@ const MAX_STREAMS: usize = 64;
 // New channels can join the next browser batch within this deadline without cancelling live reads.
 const WAIT: Duration = Duration::from_secs(1);
 static WAKE: (Mutex<u64>, Condvar) = (Mutex::new(0), Condvar::new());
+static PUSH: std::sync::OnceLock<tokio::sync::watch::Sender<()>> = std::sync::OnceLock::new();
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Reader {
+pub(in crate::web_server) struct Reader {
     id: String,
     token: String,
     cursor: u64,
 }
 
 #[derive(Serialize)]
-pub(super) struct Reply {
+pub(in crate::web_server) struct Reply {
     id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     poll: Option<Poll>,
@@ -30,10 +31,29 @@ pub(super) struct Reply {
 }
 
 pub(super) fn notify() {
+    if let Some(push) = PUSH.get() {
+        push.send_replace(());
+    }
     if let Ok(mut generation) = WAKE.0.lock() {
         *generation = generation.wrapping_add(1);
         WAKE.1.notify_all();
     }
+}
+
+pub(in crate::web_server) fn pushed() -> tokio::sync::watch::Receiver<()> {
+    PUSH.get_or_init(|| tokio::sync::watch::channel(()).0)
+        .subscribe()
+}
+
+/// Share ownership checks, bounded replay, acknowledgements and lease renewal with legacy HTTP.
+pub(in crate::web_server) fn push_batch(readers: &[Reader]) -> Result<Option<Vec<Reply>>, String> {
+    validate(readers)?;
+    let streams: Vec<_> = readers
+        .iter()
+        .map(|reader| registry::owned(&reader.id, &reader.token))
+        .collect();
+    let replies = collect(readers, &streams);
+    Ok(replies.iter().any(ready).then_some(replies))
 }
 
 pub(super) fn poll(readers: Vec<Reader>) -> Result<Vec<Reply>, String> {

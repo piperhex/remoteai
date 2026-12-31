@@ -2,7 +2,7 @@ use std::sync::atomic::Ordering;
 
 use serde_json::{json, Value};
 
-use super::{context_change::continuation_params, Client, GuiError, GuiEvent, Result};
+use super::{turn_continuation::continuation_params, Client, GuiError, GuiEvent, Result};
 use crate::local_proxy::gui_capacity_retry::deadline;
 
 pub(super) fn attach_deadline(event: &mut GuiEvent) {

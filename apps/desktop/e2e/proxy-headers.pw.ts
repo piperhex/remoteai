@@ -49,7 +49,7 @@ const redirected: ProxySessionHeaders = {
 };
 
 async function fixture(page: Page, host: Host) {
-  let polls = 0;
+  let snapshots = 0;
   let reads = 0;
   let received = false;
   let unavailable = true;
@@ -57,7 +57,7 @@ async function fixture(page: Page, host: Host) {
     if (command === 'list_error_logs') return { entries: [], total: 0, page: 1, hasMore: false, snapshotId: null };
     if (command === 'list_proxy_sessions') return [session];
     if (command === 'list_proxy_session_requests') {
-      polls++;
+      snapshots++;
       const response = received ? { statusCode: 200, statusText: 'OK', firstResponseTimeMs: 184 } : {};
       return [
         { ...base, ...response, id: 3, http: { ...http, headerRevision: received ? 4 : 1 } },
@@ -78,8 +78,8 @@ async function fixture(page: Page, host: Host) {
       return received ? details : { requestHeaders: clientFields, responseHeaders: [], upstream: [] };
     }
   }
-  await openDiagnostics(page, host, invoke);
-  return { polls: () => polls, reads: () => reads, receive: () => { received = true; } };
+  const push = await openDiagnostics(page, host, invoke);
+  return { snapshots: () => snapshots, reads: () => reads, receive: () => { received = true; return push(session.id); } };
 }
 
 async function showRedirectsAfterRetry(page: Page) {
@@ -101,7 +101,7 @@ for (const host of ['local', 'hosted-web'] as const) {
     await preferences(page, 14, false);
     const api = await fixture(page, host);
     api.receive();
-    await page.getByRole('tab', { name: '代理会话' }).click();
+    await page.getByText('代理日志', { exact: true }).click();
     await page.getByRole('button', { name: '查看详情' }).click();
     await page.getByRole('button', { name: '#3' }).click();
     const panel = page.locator('aside').filter({ hasText: 'Bearer demo-client-token' });
@@ -112,12 +112,16 @@ for (const host of ['local', 'hosted-web'] as const) {
     await groups.nth(2).click();
     await page.context().setOffline(true);
     const labels = new Set<string>();
+    const logLabels = new Set<string>();
     for (const language of ['en', 'ja', 'ru', 'zh']) {
       await page.evaluate(({ host, language }) => {
         const prefix = host === 'local' ? 'fixture-' : '';
         window.dispatchEvent(new CustomEvent(prefix + 'codex-switch:language-changed', { detail: language }));
       }, { host, language });
       await expect(page.locator('html')).toHaveAttribute('lang', new RegExp('^' + language));
+      const selected = page.locator('.topbar').getByRole('radio', { checked: true }).locator('..');
+      await expect(selected).not.toContainText('nav.proxySessions');
+      logLabels.add(await selected.innerText());
       await expect(panel).not.toContainText('providers.proxy.');
       await expect(panel.getByText('demo-api-key', { exact: true })).toBeVisible();
       labels.add((await groups.allTextContents()).slice(-2).join(' '));
@@ -125,13 +129,14 @@ for (const host of ['local', 'hosted-web'] as const) {
         animations: 'disabled', caret: 'initial' });
     }
     expect(labels.size).toBe(4);
+    expect(logLabels.size).toBe(4);
     expect(api.reads()).toBe(1);
   });
 }
 
 for (const host of ['local', 'remote', 'hosted-web'] as const) for (const dark of [false, true]) {
   const label = host + (dark ? '-dark-large' : '-light');
-  test(label + ' displays complete fields on demand while polling', async ({ page }, info) => {
+  test(label + ' displays complete fields on demand as snapshots arrive', async ({ page }, info) => {
     const capture = (state: string) => page.screenshot({ path: info.outputPath(`${label}-${state}.png`),
       animations: 'disabled', caret: 'initial' });
     const errors: string[] = [];
@@ -142,7 +147,7 @@ for (const host of ['local', 'remote', 'hosted-web'] as const) for (const dark o
     await page.setViewportSize(dark ? { width: 920, height: 820 } : { width: 1520, height: 1000 });
     await preferences(page, dark ? 18 : 14, dark);
     const api = await fixture(page, host);
-    await page.getByRole('tab', { name: '代理会话' }).click();
+    await page.getByText('代理日志', { exact: true }).click();
     await page.getByRole('button', { name: '查看详情' }).click();
     const panel = page.getByRole('complementary', { name: /请求详情/ });
     await expect(panel.getByRole('button', { name: '#3' })).toBeVisible();
@@ -157,7 +162,7 @@ for (const host of ['local', 'remote', 'hosted-web'] as const) for (const dark o
     else expect(rowSize).toBe('12px');
     await expect(panel.locator('summary')).toHaveCount(2);
     await capture('pending');
-    api.receive();
+    await api.receive();
     await expect(panel.getByText('200 OK', { exact: true })).toBeVisible({ timeout: 10_000 });
     await expect(panel.locator('summary')).toHaveCount(5);
     await expect(panel.locator('dt').filter({ hasText: /^Set-Cookie$/ })).toHaveCount(2);
@@ -176,8 +181,9 @@ for (const host of ['local', 'remote', 'hosted-web'] as const) for (const dark o
     await page.evaluate(() => window.getSelection()?.removeAllRanges());
     await expect.poll(() => scroll.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
     await capture('upstream');
-    const previous = api.polls();
-    await expect.poll(api.polls).toBeGreaterThan(previous);
+    const previous = api.snapshots();
+    await api.receive();
+    expect(api.snapshots()).toBe(previous + 1);
     expect(api.reads()).toBe(2);
     await panel.getByRole('button', { name: '#2' }).click();
     await expect(panel.getByText(/这条旧记录/)).toBeVisible();

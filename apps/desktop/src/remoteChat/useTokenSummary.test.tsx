@@ -26,14 +26,16 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); vi.useRealTimers(); });
 
-it('keeps refresh single-flight and stops polling while inactive', async () => {
+it('keeps manual refresh single-flight and never schedules another data read', async () => {
   let resolve!: (value: TokenSummary) => void;
   const read = vi.fn<ReadTokenSummary>(() => new Promise((done) => { resolve = done; }));
   await act(async () => root.render(<Harness read={read} />));
   await act(async () => { value.refresh(); value.refresh(); await vi.advanceTimersByTimeAsync(120000); });
   expect(read).toHaveBeenCalledTimes(1);
   await act(async () => resolve(snapshot()));
-  await act(async () => vi.advanceTimersByTimeAsync(1000));
+  await act(async () => vi.advanceTimersByTimeAsync(120000));
+  expect(read).toHaveBeenCalledTimes(1);
+  await act(async () => value.refresh());
   expect(read).toHaveBeenCalledTimes(2);
   await act(async () => root.render(<Harness read={read} active={false} />));
   await act(async () => { resolve(snapshot()); await vi.advanceTimersByTimeAsync(120000); });

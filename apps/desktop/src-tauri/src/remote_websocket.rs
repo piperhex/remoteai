@@ -12,15 +12,31 @@ use url::Url;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const ADDRESS_ATTEMPT_TIMEOUT: Duration = Duration::from_secs(3);
 
-pub(crate) fn connect_remote_websocket(
-    websocket_url: &str,
-) -> Result<
-    (
-        WebSocket<MaybeTlsStream<TcpStream>>,
-        tungstenite::handshake::client::Response,
-    ),
-    String,
-> {
+type Connection = (
+    WebSocket<MaybeTlsStream<TcpStream>>,
+    tungstenite::handshake::client::Response,
+);
+
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum DialError {
+    #[error("{0}")]
+    Connection(String),
+    #[error("WebSocket handshake failed: HTTP error: {0}")]
+    Http(tungstenite::http::StatusCode),
+}
+
+impl From<String> for DialError {
+    fn from(message: String) -> Self {
+        Self::Connection(message)
+    }
+}
+
+pub(crate) fn connect_remote_websocket(websocket_url: &str) -> Result<Connection, String> {
+    connect_with_status(websocket_url).map_err(|error| error.to_string())
+}
+
+/// Keep HTTP status distinct so only legacy servers trigger compatibility bootstrapping.
+pub(crate) fn connect_with_status(websocket_url: &str) -> Result<Connection, DialError> {
     let target = Url::parse(websocket_url)
         .map_err(|error| format!("Invalid remote control WebSocket URL: {error}"))?;
     let proxy_target = proxy_lookup_url(&target)?;
@@ -32,26 +48,16 @@ pub(crate) fn connect_remote_websocket(
         );
     };
     if proxy_url.scheme() != "http" {
-        return Err(
+        return Err(DialError::Connection(
             "Remote control requires an HTTP system proxy; HTTPS proxy endpoints are not supported"
                 .to_string(),
-        );
+        ));
     }
     let stream = connect_http_proxy_tunnel(&target, &proxy_url)?;
     handshake(websocket_url, stream, target.scheme() == "wss")
 }
 
-fn handshake(
-    url: &str,
-    stream: TcpStream,
-    secure: bool,
-) -> Result<
-    (
-        WebSocket<MaybeTlsStream<TcpStream>>,
-        tungstenite::handshake::client::Response,
-    ),
-    String,
-> {
+fn handshake(url: &str, stream: TcpStream, secure: bool) -> Result<Connection, DialError> {
     stream
         .set_write_timeout(Some(CONNECT_TIMEOUT))
         .map_err(|error| format!("Could not configure WebSocket write timeout: {error}"))?;
@@ -60,7 +66,12 @@ fn handshake(
     } else {
         client(url, MaybeTlsStream::Plain(stream))
     };
-    result.map_err(|error| format!("WebSocket handshake failed: {error}"))
+    result.map_err(|error| match error {
+        tungstenite::HandshakeError::Failure(tungstenite::Error::Http(response)) => {
+            DialError::Http(response.status())
+        }
+        error => DialError::Connection(format!("WebSocket handshake failed: {error}")),
+    })
 }
 
 fn direct_stream(target: &Url) -> Result<TcpStream, String> {

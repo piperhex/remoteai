@@ -23,7 +23,13 @@ pub(super) fn commit_login<R: Runtime>(
             device_id: Some(read_or_create_installation_state(app)?.device_id),
             ..CloudCredentials::default()
         };
-        if let Some(user) = tokens.user {
+        // Older login responses can omit the user. Never bind a new token (or its
+        // push subscriptions) to the previous owner's profile or sync cursor.
+        let user = tokens.user.filter(|user| !user.id.trim().is_empty());
+        if user.is_none() || user.as_ref().map(|user| &user.id) != settings.cloud_user_id.as_ref() {
+            clear_cloud_profile(&mut settings);
+        }
+        if let Some(user) = user {
             settings.cloud_user_id = Some(user.id);
             settings.cloud_user_email = Some(user.email);
         }

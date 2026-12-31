@@ -5,10 +5,12 @@ import { Installer } from "../../../shared/conversation/Installer";
 import { useCliInstaller } from "../src/pages/codexGui/useCliInstaller";
 import { CliUpdateIcon } from "../../../shared/conversation/CliUpdateIcon";
 import { invoke } from "../src/api/backend";
+import { watchLocalGuiTool } from "../src/api/guiToolUpdates";
 import { createGuiToolsClient } from "../../../shared/remote-chat/guiTools";
 import { useRemoteCliInstaller } from "../../../shared/remote-chat/useRemoteCliInstaller";
 
-const remoteClient = createGuiToolsClient(<T,>() => invoke<T>("codex_gui_cli_status"));
+const remoteClient = createGuiToolsClient(<T,>() => invoke<T>("codex_gui_cli_status"),
+  undefined, undefined, undefined, watchLocalGuiTool);
 function RemoteUpdateIndicator({ active }: { active: boolean }) {
   const installer = useRemoteCliInstaller(remoteClient, active);
   return <Button aria-label="远程 CLI 更新"

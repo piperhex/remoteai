@@ -14,7 +14,7 @@ export function installTouch(root: ShadowRoot) {
     cancel();
     const origin = event.target;
     if (!(origin instanceof Element) || !event.isPrimary) return;
-    if (origin.closest('.xg-field,.xg-obj,.xg-popup,button:not(.xst-tab)')) return;
+    if (origin.closest('.xg-field,.xg-obj,.xg-popup,.xg-row-divider,button:not(.xst-tab)')) return;
     const grid = origin.closest('.xg-view');
     if (!grid && !origin.closest('.xst-tab')) return;
     if (grid && (origin.closest('[data-handle="fill"]') || pointing(root))) {

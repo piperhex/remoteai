@@ -34,6 +34,26 @@ impl Drop for Session {
     }
 }
 
+#[tokio::test]
+async fn push_notifies_owners_and_stops_replaying_frames_after_a_browser_ack() {
+    let session = Session::new();
+    let mut pushes = pushed();
+    assert!(push_batch(&[session.reader(0)]).unwrap().is_none());
+    session.push(json!("first"));
+    assert!(pushes.has_changed().unwrap());
+    pushes.borrow_and_update();
+    let replies = push_batch(&[session.reader(0)]).unwrap().unwrap();
+    let events = &replies[0].poll.as_ref().unwrap().events;
+    assert_eq!(events[0].sequence, 1);
+    assert_eq!(events[0].payload, Some(json!("first")));
+    assert!(push_batch(&[session.reader(1)]).unwrap().is_none());
+    session.push(json!("second"));
+    let replies = push_batch(&[session.reader(1)]).unwrap().unwrap();
+    let events = &replies[0].poll.as_ref().unwrap().events;
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].sequence, 2);
+}
+
 #[test]
 fn multiplexes_more_than_six_channels_and_wakes_for_the_last_reader() {
     let sessions: Vec<_> = (0..8).map(|_| Session::new()).collect();

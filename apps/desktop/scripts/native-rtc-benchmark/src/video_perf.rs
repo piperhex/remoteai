@@ -27,8 +27,18 @@ use webrtc::{
     track::track_local::track_local_static_sample::TrackLocalStaticSample,
 };
 
+#[path = "video_adaptive.rs"]
+mod adaptive;
+#[path = "video_delay.rs"]
+mod delay;
+#[path = "../../../src-tauri/src/remote_desktop/stream/feedback.rs"]
+mod feedback;
+#[path = "../../../src-tauri/src/remote_desktop/stream/video_profile.rs"]
+mod model;
 #[path = "../../../src-tauri/src/remote_desktop/stream/pacing.rs"]
 mod pacing;
+#[path = "../../../src-tauri/src/remote_desktop/stream/rate_control.rs"]
+mod rate_control;
 
 const FRAMES: usize = 360;
 const BITRATE: u32 = 8_000_000;
@@ -145,7 +155,12 @@ async fn connect(host: &RTCPeerConnection, viewer: &Peer, relay: bool) -> String
     key
 }
 
-async fn track(host: &RTCPeerConnection) -> Arc<TrackLocalStaticSample> {
+struct Track {
+    video: Arc<TrackLocalStaticSample>,
+    reports: tokio::sync::watch::Receiver<feedback::Feedback>,
+}
+
+async fn track(host: &Host) -> Track {
     let video = Arc::new(TrackLocalStaticSample::new(
         RTCRtpCodecCapability {
             mime_type: "video/H264".into(),
@@ -157,12 +172,16 @@ async fn track(host: &RTCPeerConnection) -> Arc<TrackLocalStaticSample> {
         "video".into(),
         "pattern".into(),
     ));
-    let sender = host.add_track(video.clone()).await.unwrap();
-    tokio::spawn(async move { while sender.read_rtcp().await.is_ok() {} });
-    video
+    let sender = host.rtc.add_track(video.clone()).await.unwrap();
+    let ssrc = sender.get_parameters().await.encodings[0].ssrc;
+    let reports = feedback::listen(sender, ssrc, host.pacer.clone());
+    Track { video, reports }
 }
 
-async fn transmit(host: &Host, video: &TrackLocalStaticSample, origin: Instant) -> Duration {
+async fn transmit(host: &Host, track: &Track, origin: Instant) -> (Duration, usize) {
+    if let Ok(scenario) = env::var("RTC_ADAPTIVE") {
+        return adaptive::transmit(host, track, origin, &scenario).await;
+    }
     let mut previous = origin;
     for index in 0..FRAMES {
         if index > 0 {
@@ -176,33 +195,43 @@ async fn transmit(host: &Host, video: &TrackLocalStaticSample, origin: Instant) 
         let now = Instant::now();
         let key = index % 120 == 0;
         let size = (BITRATE as usize / 8 / 60) * if key { 6 } else { 1 };
-        let mut data = vec![55; size];
-        data[..5].copy_from_slice(&[0, 0, 0, 1, if key { 0x65 } else { 0x41 }]);
-        let sent = origin.elapsed().as_micros() as u64;
-        data[5] = 0x80;
-        data[6..22].copy_from_slice(format!("{sent:016}").as_bytes());
         host.pacer.set_rate(BITRATE, size);
-        for sample in [
-            Sample {
-                duration: now - previous,
-                ..Default::default()
-            },
-            Sample {
-                data: Bytes::from(data),
-                ..Default::default()
-            },
-        ] {
-            video.write_sample(&sample).await.unwrap();
-        }
+        write(&track.video, origin, now - previous, (size, key)).await;
         previous = now;
     }
-    origin.elapsed()
+    (origin.elapsed(), FRAMES)
+}
+
+async fn write(
+    video: &TrackLocalStaticSample,
+    origin: Instant,
+    duration: Duration,
+    (size, key): (usize, bool),
+) {
+    let mut data = vec![55; size];
+    data[..5].copy_from_slice(&[0, 0, 0, 1, if key { 0x65 } else { 0x41 }]);
+    let sent = origin.elapsed().as_micros() as u64;
+    data[5] = 0x80;
+    data[6..22].copy_from_slice(format!("{sent:016}").as_bytes());
+    for sample in [
+        Sample {
+            duration,
+            ..Default::default()
+        },
+        Sample {
+            data: Bytes::from(data),
+            ..Default::default()
+        },
+    ] {
+        video.write_sample(&sample).await.unwrap();
+    }
 }
 
 #[derive(Default)]
 struct Metrics {
     latencies: Vec<u64>,
     times: Vec<u64>,
+    sent_at: Vec<u64>,
     controls: Vec<u64>,
 }
 
@@ -218,6 +247,7 @@ fn read_batch(mut batch: &[u8], origin: Instant, metrics: &mut Metrics) {
         let now = origin.elapsed().as_micros() as u64;
         metrics.latencies.push(now - sent);
         metrics.times.push(now);
+        metrics.sent_at.push(sent);
         batch = &batch[8 + header + bytes..];
     }
 }
@@ -242,7 +272,27 @@ async fn collect(viewer: &Peer, key: &str, origin: Instant, metrics: &mut Metric
     }
 }
 
-fn report(metrics: &mut Metrics, elapsed: Duration) {
+fn report(metrics: &mut Metrics, elapsed: Duration, sent: usize) {
+    if env::var("RTC_ADAPTIVE").as_deref() == Ok("scroll") {
+        // Measure adjacent deliveries within the same moving second. The 3 s
+        // pauses and one-shot still refreshes belong only in the full gaps.
+        let mut longest = 0;
+        let mut stalls = 0;
+        for (tx, rx) in metrics.sent_at.windows(2).zip(metrics.times.windows(2)) {
+            let first = Duration::from_micros(tx[0]);
+            if adaptive::scroll_active(first)
+                && first.as_secs() == Duration::from_micros(tx[1]).as_secs()
+            {
+                let gap = rx[1] - rx[0];
+                longest = longest.max(gap);
+                stalls += usize::from(gap > 250_000);
+            }
+        }
+        println!(
+            "ACTIVE max_ms={:.1} gaps250={stalls}",
+            longest as f64 / 1000.
+        );
+    }
     let mut times = vec![0];
     times.append(&mut metrics.times);
     times.push(
@@ -260,7 +310,7 @@ fn report(metrics: &mut Metrics, elapsed: Duration) {
     let received = metrics.latencies.len();
     assert!(received > 0 && !metrics.controls.is_empty());
     println!(
-        "frames={received}/{FRAMES} elapsed={:.2}s fps={:.1} p95_ms={:.1} \
+        "frames={received}/{sent} elapsed={:.2}s fps={:.1} p95_ms={:.1} \
         gap_max_ms={:.1} gaps250={} echo={} rtt95_ms={:.1}",
         elapsed.as_secs_f64(),
         received as f64 / elapsed.as_secs_f64(),
@@ -292,8 +342,10 @@ fn loopback_servers() -> Vec<IceServer> {
 async fn run() {
     let servers = loopback_servers();
     let relay = !servers.is_empty();
-    let host = sender(&servers, env::var_os("UNPACED_TEST").is_none()).await;
-    let video = track(&host.rtc).await;
+    let mut host_servers = servers.clone();
+    let delay = delay::install(&mut host_servers).await;
+    let host = sender(&host_servers, env::var_os("UNPACED_TEST").is_none()).await;
+    let video = track(&host).await;
     let control = host
         .rtc
         .create_data_channel("remote-desktop-controls", None)
@@ -313,15 +365,16 @@ async fn run() {
     measure(&host, &viewer, (&video, &control), &key).await;
     viewer.close().await;
     host.rtc.close().await.unwrap();
+    if let Some(task) = delay {
+        task.abort();
+        assert!(task.await.unwrap_err().is_cancelled());
+    }
 }
 
 async fn measure(
     host: &Host,
     viewer: &Peer,
-    (video, control): (
-        &TrackLocalStaticSample,
-        &Arc<webrtc::data_channel::RTCDataChannel>,
-    ),
+    (video, control): (&Track, &Arc<webrtc::data_channel::RTCDataChannel>),
     key: &str,
 ) {
     let control = control.clone();
@@ -345,7 +398,7 @@ async fn measure(
         }
     });
     let mut metrics = Metrics::default();
-    let elapsed = tokio::select! {
+    let (elapsed, sent) = tokio::select! {
         duration = async { let elapsed = transmit(host, video, origin).await; sleep(TAIL).await; elapsed } => duration,
         _ = collect(viewer, key, origin, &mut metrics) => unreachable!()
     };
@@ -353,7 +406,7 @@ async fn measure(
     while let Ok(value) = rx.try_recv() {
         metrics.controls.push(value);
     }
-    report(&mut metrics, elapsed);
+    report(&mut metrics, elapsed, sent);
     let mut delivery = pacing::Delivery::default();
     delivery.merge(host.pacer.take_sample());
     println!("delivery={delivery:?} inbound={}", viewer.media.stats());

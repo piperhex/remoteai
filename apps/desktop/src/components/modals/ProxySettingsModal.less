@@ -1,0 +1,114 @@
+@import (reference) "../../../../../shared/chat/threadScrollbar.less";
+
+.proxy-settings-modal .ant-modal-content {
+  display: flex;
+  flex-direction: column;
+  height: 80vh;
+  padding: 0;
+  overflow: hidden;
+}
+
+.proxy-settings-modal .ant-modal-header {
+  flex: 0 0 auto;
+  padding: 20px 24px 0;
+}
+
+.proxy-settings-modal .ant-modal-content .ant-modal-body {
+  .thread-scrollbar(var(--muted));
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.proxy-settings-content {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+  padding: 0 24px 20px;
+  overflow-wrap: anywhere;
+}
+
+.proxy-settings-section {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.proxy-settings-section + .proxy-settings-section {
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.proxy-settings-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.proxy-settings-section h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.proxy-settings-section p,
+.proxy-settings-notice {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.proxy-settings-endpoints {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 24em), 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.proxy-settings-endpoints li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--green-soft);
+}
+
+.proxy-settings-endpoints li > div {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.proxy-settings-endpoints small {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.proxy-settings-endpoints code {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.proxy-settings-endpoints .ant-btn {
+  flex: 0 0 auto;
+}
+
+.proxy-settings-key-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.proxy-settings-key-actions .ant-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}

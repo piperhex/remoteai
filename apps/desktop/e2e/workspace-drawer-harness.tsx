@@ -1,13 +1,18 @@
 import { ApplicationTypography } from '../../../shared/appearance/ApplicationTypography';
 import { repositoryFixture } from './git-repositories-fixture';
 import { largeGitFixture } from './git-large-fixture';
-import { useContext, useState } from 'react';
+import { workflowFixture } from './git-workflows-fixture';
+import { gitReferenceFiles } from './git-staging-fixture';
+import { useContext, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ConfigProvider, theme } from 'antd';
+import { SideChatWorkspace } from '../../../shared/conversation/sideChat/SideChatWorkspace';
+import { sideChatFixture } from './workspace-side-chat-fixture';
 import { DetailsWorkspace } from '../../../shared/conversation/DetailsWorkspace';
 import { DetailsContext } from '../../../shared/conversation/detailsContext';
 import { ConversationChangesButton } from '../../../shared/conversation/ConversationChangesButton';
 import { GuiToolbox } from '../../../shared/conversation/GuiToolbox';
+import { WorkspacePicker } from '../../../shared/conversation/WorkspacePicker';
 import { filePreviewApi } from '../../../shared/file-preview/workspace/api';
 import { useThemeMode } from '../src/hooks/useThemeMode';
 import { ChatDetailsWorkspace } from '../../../shared/remote-chat/views/ChatDetailsWorkspace';
@@ -39,6 +44,16 @@ const client = createGuiToolsClient(<T,>(request: object) => browserRequest<T>(r
 if (params.has('toolLifecycle')) client.desktop.open = () => new Promise(() => undefined);
 client.git = params.has('submodules') ? repositoryFixture(browserRoot) : createAsyncGitFixture();
 if (params.has('largeGit')) client.git = largeGitFixture();
+if (params.has('gitReference')) {
+  client.git = createAsyncGitFixture(gitReferenceFiles(params.has('longPicker')));
+  void client.git.action({
+    cwd: browserRoot, action: 'switch', target: 'refs/heads/develop', head: null, branch: 'main',
+  });
+}
+if (params.has('workflows')) {
+  workflowFixture(client.git);
+  client.projectBrowser.timeline = client.git.timeline;
+}
 if (params.has('font')) localStorage.setItem('codex-switch:global-font-size', params.get('font')!);
 let gitReads = 0;
 const readChanges = client.git.changes;
@@ -67,14 +82,34 @@ const remoteFiles: FilePreviewContext = {
 if (mode === 'web') setWebThemeMode(dark ? 'dark' : 'light');
 else document.documentElement.dataset.theme = dark ? 'dark' : 'light';
 document.body.style.minWidth = '0';
-localStorage.setItem('codex-switch:language', 'zh');
+localStorage.setItem('codex-switch:language', params.get('lang') ?? 'zh');
 
 function Tools({ cwd, onProjectChange }: { cwd: string; onProjectChange: (cwd: string) => void }) {
   const details = useContext(DetailsContext)!;
   const workspace = useContext(WorkspaceDrawerContext)!;
   const [review, setReview] = useState(false);
+  const [connected, setConnected] = useState(true);
+  useEffect(() => {
+    const update = (event: Event) => setConnected((event as CustomEvent<boolean>).detail);
+    window.addEventListener('fixture-git-connected', update);
+    return () => window.removeEventListener('fixture-git-connected', update);
+  }, []);
   return <div style={{ padding: 20, display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>
-    <span>对话</span><ConversationChangesButton value={params.has('changes') ? changes : undefined} />
+    {params.has('treePicker') && <WorkspacePicker key={cwd} cwd={cwd} disabled={false}
+      remote={mode !== 'local'} onBusyChange={() => undefined} onChange={value => {
+        document.body.dataset.worktree = value; onProjectChange(value);
+      }}
+      request={async request => ({
+        cwd, branch: 'main', changedFiles: 0, branches: [], isWorktree: false,
+        worktrees: request.operation === 'status' && request.includeWorktrees
+          ? Array.from({ length: params.has('manyTrees') ? 28 : 2 }, (_, i) => ({
+            path: 'C:/project.worktrees/attempt-' + i, branch: 'task/attempt-' + i, dirty: false, current: false,
+            head: 'a'.repeat(40), primary: false, locked: false, prunable: false,
+          })) : undefined,
+      })} />}
+    <span>对话</span>
+    {params.has('sideChat') && <textarea aria-label="主聊天草稿" defaultValue="还没发送的主聊天内容" />}
+    <ConversationChangesButton value={params.has('changes') ? changes : undefined} />
     <select aria-label="Project" value={cwd} onChange={event => onProjectChange(event.target.value)}>
       <option value={browserRoot}>Project A</option><option value={`${browserRoot}/other`}>Project B</option>
     </select>
@@ -82,8 +117,8 @@ function Tools({ cwd, onProjectChange }: { cwd: string; onProjectChange: (cwd: s
       path: 'C:/project/README.md', threadId: 'thread',
     }); }}>打开预览</button>
     <ProjectBrowserButton client={client.projectBrowser} cwd={cwd} connected active desktopStyle />
-    {mode === 'web' ? <ChatTools client={client} cwd={cwd} connected active />
-      : <GuiToolbox git={client.git} cwd={cwd} connected active trigger="git" />}
+    {mode === 'web' ? <ChatTools client={client} cwd={cwd} connected={connected} active />
+      : <GuiToolbox git={client.git} cwd={cwd} connected={connected} active trigger="git" />}
     <ChatTerminal client={client.terminal} cwd={cwd} active connected />
     <button onClick={() => { setReview(true); workspace.tabs.open('review'); }}>打开任务验收</button>
     {review && <AdaptiveSheet open title="任务验收" tabId="review" presentation="drawer" onClose={() => setReview(false)}>
@@ -94,14 +129,19 @@ function Tools({ cwd, onProjectChange }: { cwd: string; onProjectChange: (cwd: s
 function App() {
   useThemeMode(dark ? 'dark' : 'light');
   const [cwd, setCwd] = useState(browserRoot);
-  const tools = <ChatTerminalLayout><div style={{ flex: 1, minHeight: 0 }}>
+  const tools = <ChatTerminalLayout>
+    {params.has('sideChat') && <SideChatWorkspace parentId={params.has('draft') ? null : cwd}
+      client={sideChatFixture} connected settings={{ model: 'fixture', effort: 'medium' }} />}
+    <div style={{ flex: 1, minHeight: 0 }}>
     <Tools cwd={cwd} onProjectChange={setCwd} /></div></ChatTerminalLayout>;
   const content = mode === 'local' ? <DetailsWorkspace selected={cwd} active contentClassName="chat-diff-layout">
     {tools}</DetailsWorkspace>
     : <ChatFileContext.Provider value={remoteFiles}>
       <ChatDetailsWorkspace selected={cwd} active enabled={!params.has('toolLifecycle')}>{tools}</ChatDetailsWorkspace>
     </ChatFileContext.Provider>;
-  const useTypography = params.has('submodules') || params.has('largeGit') || params.has('toolLifecycle');
+  const useTypography = params.has('sideChat') || params.has('submodules') || params.has('largeGit')
+    || params.has('toolLifecycle')
+    || params.has('workflows');
   if (useTypography) return <ConfigProvider theme={{ algorithm: [
     dark ? theme.darkAlgorithm : theme.defaultAlgorithm, ...(mode === 'web' ? [] : [theme.compactAlgorithm]),
   ] }}><ApplicationTypography><div style={{ height: '100dvh' }}>{content}</div></ApplicationTypography></ConfigProvider>;

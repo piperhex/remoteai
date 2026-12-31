@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App, ConfigProvider, theme } from 'antd';
 import { CodexGuiPage } from '../src/pages/CodexGuiPage';
@@ -7,11 +7,17 @@ import { accountThreads, poolAccounts, poolProviders, poolSettings, poolSnapshot
 import { RemoteGuiSettingsDialog } from '../src/pages/codexGui/remote/RemoteGuiSettingsDialog';
 import { ConnectedChat } from '../../../shared/remote-chat/views/ConnectedChat';
 import { RemoteGuiSidebar } from '../src/pages/codexGui/remote/RemoteGuiSidebar';
+import { RemoteFileEnvironment } from '../src/pages/codexGui/remote/RemoteFileEnvironment';
+import { RemoteUserMessage } from '../src/pages/codexGui/remote/RemoteUserMessage';
+import { explorerRequest } from './project-explorer-fixture';
+import type { CliRequest } from '../../../shared/cli-gui/types';
 import { ChatController } from '../../../shared/remote-chat/client/controller';
 import { ApplicationTypography } from '../../../shared/appearance/ApplicationTypography';
 import { saveGlobalFontSize } from '../../../shared/appearance/fontSize';
 import { setInterfaceLanguage } from '../../../shared/localization/interfaceLanguage';
 import { translate, type Translate } from '../src/i18n';
+import { mainSideChatThread, sideChatFixture, sideChatModels } from './workspace-side-chat-fixture';
+import type { SideChatRequest } from '../../../shared/conversation/sideChat/protocol';
 import { createCliGuiFixture, sidebarCodexThread, cliGitStatus } from './cli-gui-fixture';
 import { demoTaskReview } from './demo-task-review';
 import { RemoteAccountPicker } from '../../../shared/conversation/remote/RemoteAccountPicker';
@@ -22,10 +28,12 @@ import styles from '../../../shared/conversation/styles.module.less';
 import { RemoteGuiTools } from '../../../shared/conversation/remote/RemoteGuiTools';
 import { RemoteGuiProject } from '../../../shared/conversation/remote/RemoteGuiProject';
 import { useRemoteCliInstaller } from '../../../shared/conversation/remote/useRemoteCliInstaller';
-import { getGuiController } from '../src/pages/codexGui/session';
+import { getGuiController, retainGuiSession } from '../src/pages/codexGui/session';
+import { guiComposer } from '../src/pages/codexGui/composerBridge';
 import { guiToolRequest } from '../src/remoteChat/guiTools';
 import { isDesktopApp } from '../src/api/backend';
 import { readDroppedFiles, subscribeFileDrop } from '../src/pages/codexGui/fileDrop';
+import { readClipboardImages } from '../src/pages/codexGui/clipboardImages';
 import { runningFixtureMetrics, runningFixtureThreads, runningFixtureSidebar } from './running-conversations-fixture';
 import type { GuiEvent } from '../../../shared/conversation/types';
 import { SIDEBAR_EVENT } from '../../../shared/remote-chat/sidebar';
@@ -49,32 +57,77 @@ const nativeFileDrop = mode === 'remote' && isDesktopApp
 const dark = params.has('dark');
 if (params.has('skin')) saveGuiSkin({ mode: 'custom', themeId: 'layout-fixture', overlayOpacity: 0.35 });
 await (mode === 'web' ? import('../../web/src/styles.css') : import('../src/styles.css'));
+if (mode === 'web') await import('../../web/src/chat/desktopScrollbars.less');
 (mode === 'web' ? setThemeMode : applyThemeMode)(dark ? 'dark' : 'light');
 setInterfaceLanguage('zh');
 saveGlobalFontSize(params.has('maximum') ? 24 : params.has('large') ? 20 : 14);
 const fixture = createCliGuiFixture(!params.has('missing'), { manualInstall: params.has('progress') });
+if (params.has('antigravitySlider')) {
+  const { sample, sampleProvider } = await import('../../../shared/accounts/testing/antigravityAccount');
+  const provider = sampleProvider(sample);
+  fixture.accounts.read = async () => ({ running: true, selection: { kind: 'provider', id: provider.id },
+    choices: [{ kind: 'provider', id: provider.id, name: provider.name, detail: provider.model, available: true }] });
+}
+const scopedComposer = mode !== 'local' && params.has('inheritedAccess');
+if (scopedComposer) {
+  const release = retainGuiSession();
+  window.addEventListener('pagehide', release, { once: true });
+  await getGuiController().connect();
+}
 const concurrent = params.has('concurrent');
+if (params.has('sideChat')) fixture.codexThreads.splice(0, fixture.codexThreads.length, mainSideChatThread);
 let accountSettings = poolSettings;
 if (concurrent) {
   fixture.accounts.read = poolSnapshot;
   fixture.codexThreads.splice(0, fixture.codexThreads.length, ...accountThreads);
 }
 const modelRequests: unknown[] = [];
+const contextCapacities = new Map<string, number | null>();
 const runningThreads = params.has('running')
   ? runningFixtureThreads().slice(0, params.has('agents') ? 2 : undefined) : null;
 let runningEvent: (event: GuiEvent) => void = () => {};
 saveProject({ path: 'F:/projects/remoteai', name: 'Remote AI' });
 const controller = new ChatController(events => ({ start() {
+  if (params.has('sideChat')) sideChatFixture.subscribe(events.event);
+  if (params.has('deliveryNotice')) Object.assign(window, { reportDeliveryIssue: (error: string) => {
+    const threadId = controller.snapshot().selected?.id;
+    if (!threadId) throw new Error('Select a conversation before reporting a delivery issue');
+    events.delivery?.({ threadId, requestId: 'test-send', phase: 'unknown' });
+    events.error(error);
+  } });
+  Object.assign(window, { reconnectGui: () => {
+    events.mode('offline');
+    requestAnimationFrame(() => { events.mode('relay'); events.ready(); });
+  } });
   runningEvent = events.event; events.mode('direct'); events.ready();
 }, stop() {},
   request: async <T,>(method: string, value?: unknown): Promise<T> => {
     const body = value as (DemoHistoryRequest & { threadId?: string; archived?: boolean }) | undefined;
-    if (method === 'connect') return (params.has('agents')
-      ? { ...basicChatHandshake, runningAgentsV1: true } : basicChatHandshake) as T;
+    if (params.has('sideChat') && method === 'connect') {
+      return { ...basicChatHandshake, sideChatV1: true, sideChatInputsV1: !params.has('legacySide'),
+        sideChatAccessV1: !params.has('legacySide') && !params.has('legacyAccess') } as T;
+    }
+    if (params.has('sideChat') && body?.operation === 'dictation') {
+      const request = value as { action: string; data?: string };
+      if (request.action === 'prepare') return { sessionId: 'test-side-voice' } as T;
+      if (request.action === 'transcribe' && request.data) return { text: '  帮我看看这个改动。  ' } as T;
+      if (request.action !== 'cancel') throw new Error('Expected recorded audio');
+      return {} as T;
+    }
+    if (body?.operation === 'cliGui') return fixture.transport.request<T>((body as { request: CliRequest }).request);
+    if (body?.operation === 'sideChat') return sideChatFixture.request<T>(body as SideChatRequest);
+    if (body?.operation === 'guiProjects') return [{ cwd: 'F:/projects/remoteai', label: 'Remote AI' }] as T;
+    if (body && ['projectDirectories', 'projectEntryAction', 'guiProjectSelect'].includes(body.operation ?? '')) {
+      return explorerRequest<T>(body);
+    }
+    if (method === 'connect') return { ...basicChatHandshake,
+      ...(!params.has('legacyPlan') && { planModeV1: true }),
+      ...(params.has('agents') && { runningAgentsV1: true, guiToolWatchV1: true }),
+    } as T;
     if (params.has('cliVersions') && body?.operation?.startsWith('guiCli')) {
       return await guiToolRequest({ ...body }) as T;
     }
-    if (body?.operation === 'runningAgents') {
+    if (params.has('agents') && ['runningAgents', 'guiToolWatch', 'guiToolUnwatch'].includes(body?.operation ?? '')) {
       return fetch('/__running_agents__', { method: 'POST', body: JSON.stringify(body) }).then(r => r.json());
     }
     if (params.has('historyFixture') && ['list', 'read', 'resume', 'syncHistory'].includes(body?.operation ?? '')) {
@@ -85,10 +138,17 @@ const controller = new ChatController(events => ({ start() {
       }
       return body?.operation === 'syncHistory' ? { ...historyDelta(data.thread, body.known), page: data.page } as T : data;
     }
-    if (body?.operation === 'contextSettingsRead') {
-      const thread = fixture.codexThreads.find(item => item.id === body.threadId);
+    if (body?.operation === 'contextSettingsRead' || body?.operation === 'contextSettingsWrite') {
+      const thread = (runningThreads ?? fixture.codexThreads).find(item => item.id === body.threadId);
       if (!thread) throw new Error('Unknown Codex thread');
-      return { capacity: thread.id === sidebarCodexThread.id ? 64000 : 128000 } as T;
+      if (body.operation === 'contextSettingsWrite') {
+        const { settings } = body as { settings: { capacity: number | null } };
+        contextCapacities.set(thread.id, settings.capacity);
+        return { ...settings, update: 'nextTurn' } as T;
+      }
+      const capacity = contextCapacities.has(thread.id) ? contextCapacities.get(thread.id)
+        : thread.id === sidebarCodexThread.id ? 64000 : 128000;
+      return { capacity, appliesNextTurn: true } as T;
     }
     if (concurrent && body?.operation === 'usageSummary') return poolUsage(body.threadId, accountSettings) as T;
     if (body?.operation === 'usageSummary') return { totalTokens: 125000, estimatedCostUsd: 4.5,
@@ -102,11 +162,16 @@ const controller = new ChatController(events => ({ start() {
     }
     if (body?.operation === 'guiGitChanges') return { root: 'F:/projects/remoteai', branch: 'main',
       head: null, files: [] } as T;
-    if (body?.operation === 'queueRead') return { revision: 0, threads: {} } as T;
+    if (body?.operation === 'queueRead' || (!runningThreads && body?.operation === 'queueEnqueue')) {
+      // This host completes each turn immediately, so follow-ups drain the queue on arrival.
+      if (body.operation === 'queueEnqueue') fixture.codex({ ...body, operation: 'send' });
+      return { revision: fixture.codexPrompts.length, threads: {} } as T;
+    }
     if (body?.operation === 'list') return {
       data: runningThreads ? (body.archived ? [] : runningThreads.slice(0, 3)) : fixture.codexThreads,
       sidebar: runningThreads ? runningFixtureSidebar(runningThreads) : undefined, nextCursor: null } as T;
-    if (body && !runningThreads && ['read', 'resume', 'start', 'send'].includes(body.operation ?? '')) {
+    if (body && !runningThreads
+      && ['read', 'resume', 'start', 'send', 'goalGet', 'goalSet', 'goalClear'].includes(body.operation ?? '')) {
       return fixture.codex(body) as T;
     }
     if (body?.operation === 'read' || body?.operation === 'resume') return {
@@ -116,16 +181,23 @@ const controller = new ChatController(events => ({ start() {
         ?? fixture.codexThreads.find(thread => thread.id === body.threadId) ?? sidebarCodexThread, body) as T;
     if (body?.operation === 'models' || body?.operation === 'modelsRefresh') {
       modelRequests.push(body);
-      return { data: fixture.models() } as T;
+      if (scopedComposer) {
+        const composer = await guiComposer.read(body.threadId ?? null);
+        return { data: composer.models, composer } as T;
+      }
+      const models = fixture.models();
+      return { data: params.has('sideChat') ? sideChatModels(models, params.has('sideCatalog')) : models } as T;
+    }
+    if (scopedComposer && body?.operation === 'composerSet') {
+      return await guiComposer.update((body as { settings?: unknown }).settings, body.threadId ?? null) as T;
     }
     return { data: [], nextCursor: null } as T;
   },
 }));
 controller.pagedTurnReviews = true;
 controller.deferProcessDetails = params.has('deferProcesses');
-controller.cliGui.request = fixture.transport.request;
-controller.cliGui.subscribe = fixture.transport.subscribe;
-controller.cliGui.subscribeAccountChange = fixture.transport.subscribeAccountChange;
+fixture.transport.subscribe(change => runningEvent({ method: 'cliGui/changed', params: change ?? {} }));
+fixture.transport.subscribeAccountChange?.(() => runningEvent({ method: 'guiAccounts/selectionChanged', params: {} }));
 Object.assign(controller.guiAccounts, fixture.accounts);
 if (concurrent) {
   controller.guiTools.settings.accounts = async () => ({ accounts: poolAccounts, providers: poolProviders });
@@ -133,8 +205,6 @@ if (concurrent) {
     read: async () => accountSettings, write: async settings => (accountSettings = settings),
   };
 }
-controller.guiTools.projects.list = async () => [{ cwd: 'F:/projects/remoteai', label: 'Remote AI' }];
-controller.guiTools.projects.select = async ({ cwd }) => ({ cwd, label: 'Remote AI' });
 if (!params.has('cliVersions')) controller.guiTools.status = async () => ({
   version: '0.150.0', installing: params.has('codex-progress'),
   release: params.has('codex-progress') ? { version: '0.151.0', size: 32 * 1024 * 1024 } : undefined,
@@ -144,6 +214,12 @@ controller.guiTools.workspace = async request => cliGitStatus(request.cwd);
 fixture.accounts.subscribe(() => { void controller.refreshModels(); });
 const device = { deviceId: 'pc', name: 'Office PC', platform: 'Windows', online: true };
 const t: Translate = (key, values) => translate('zh', key, values);
+
+function RemoteFiles({ children, ready, threadId }: { children: ReactNode; ready: boolean; threadId?: string }) {
+  if (mode !== 'remote') return children;
+  return <RemoteFileEnvironment controller={controller} ready={ready} threadId={threadId ?? null}
+    deviceId={device.deviceId}>{children}</RemoteFileEnvironment>;
+}
 
 function Harness({ active: foreground = true }: { active?: boolean }) {
   const [page, setPage] = useState<DashboardPage>('codexGui');
@@ -178,12 +254,16 @@ function Harness({ active: foreground = true }: { active?: boolean }) {
         display: active ? undefined : 'none', ...skinStyle }}>
       {mode === 'local' ? <CodexGuiPage active={active} accountPicker={accounts} providers={[]} aggregateApis={[]}
         plugins={{ authenticated: false, onLogin() {}, notify() {}, t }} />
-        : <ConnectedChat chat={{ state, controller, foreground: true }} device={device} devices={[device]}
+        : <RemoteFiles ready={state.ready} threadId={state.selected?.id}>
+        <ConnectedChat chat={{ state, controller, foreground: true }} device={device} devices={[device]}
           active={active} scope={`cli-test-${mode}`} email="test@example.test" chooseDevice={() => {}}
           cliVersion={params.has('cliVersions') ? installer.version : '0.150.0'}
           accountPicker={concurrent && mode === 'web' ? undefined : accounts}
           scrollableComposer={mode === 'remote'}
+          renderUserMessage={mode === 'remote' ? props => <RemoteUserMessage {...props}
+            controller={controller} state={state} active={active} /> : undefined}
           nativeFileDrop={nativeFileDrop}
+          readClipboardImages={nativeFileDrop && params.has('sideChat') ? readClipboardImages : undefined}
           headerActions={mode === 'web' && !desktop
             ? <WebChatTools client={controller.guiTools} active connected={state.ready}
               cwd={state.selected?.cwd ?? state.draftProject?.cwd ?? ''} deviceName={device.name} />
@@ -193,7 +273,9 @@ function Harness({ active: foreground = true }: { active?: boolean }) {
             loading: false, error: '', refresh() {}, login() {}, choose() {},
           }} />}
           renderSidebar={mode === 'remote' ? actions => <RemoteGuiSidebar state={state} controller={controller}
-            actions={actions} accountPicker={accounts} focusMode={{ focused: false, onToggleFocus() {} }} /> : undefined} />}
+            actions={actions} accountPicker={accounts}
+            focusMode={{ focused: false, onToggleFocus() {} }} /> : undefined} />
+        </RemoteFiles>}
     </main>
   </App></ConfigProvider></ApplicationTypography>;
 }
@@ -206,6 +288,7 @@ function MobilePages() {
   </div>;
 }
 if (mode !== 'local') controller.start();
+else if (params.has('deliveryNotice')) Object.assign(window, { reportDeliveryIssue: getGuiController().report });
 if (mode !== 'local') Object.assign(window, { emitRemoteGuiEvent: runningEvent });
 if (params.has('historyFixture')) Object.assign(window, { historyPending: () => controller.snapshot().historyLoading });
 Object.assign(window, { cliFixture: fixture, cliModelRequests: modelRequests, setCliLanguage: setInterfaceLanguage });

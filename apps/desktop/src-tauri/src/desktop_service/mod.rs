@@ -17,7 +17,9 @@ mod supervisor;
 mod upgrade;
 pub(crate) use commands::*;
 pub(crate) use setup::setup_gui;
+pub(crate) use setup::UPDATE_TIMEOUT;
 pub(crate) use startup::start;
+pub(crate) use upgrade::update_installed;
 
 pub(crate) const NAME: &str = "CodexSwitchRemoteDesktop";
 #[derive(Debug, thiserror::Error)]
@@ -56,7 +58,7 @@ pub(crate) fn run_helper() -> bool {
         Some("--update-desktop-service") => args
             .get(2)
             .ok_or(ServiceError::Invalid)
-            .and_then(|version| upgrade::run(version)),
+            .and_then(|version| update_installed(version)),
         _ => return false,
     };
     if let Err(error) = result {

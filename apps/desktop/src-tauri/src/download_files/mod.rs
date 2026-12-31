@@ -1,9 +1,12 @@
 //! Desktop download destination: persistent files, native verification and direct OS handoff.
+#[cfg(windows)]
+mod browser;
 mod disk;
 pub(crate) mod hosted;
 mod manifest;
 mod model;
 mod preview;
+pub(crate) mod push;
 pub(crate) use preview::preview_path;
 mod receiver;
 #[cfg(test)]
@@ -16,6 +19,8 @@ mod storage;
 mod tests;
 mod transfer;
 pub(crate) mod write;
+#[cfg(windows)]
+pub(crate) use model::{valid_name, MAX_FILE_BYTES};
 use model::{DownloadError, Result, Task};
 use serde::{Deserialize, Serialize};
 pub(crate) use storage::DownloadFileState;
@@ -128,7 +133,12 @@ fn root(app: &tauri::AppHandle) -> Result<std::path::PathBuf> {
         .join("downloads"))
 }
 fn perform(app: &tauri::AppHandle, request: DownloadFileAction) -> Result<Reply> {
-    perform_owned(app, request, None)
+    let changes = push::changes(&request);
+    let reply = perform_owned(app, request, None)?;
+    if changes {
+        push::changed(app);
+    }
+    Ok(reply)
 }
 fn perform_owned(
     app: &tauri::AppHandle,
@@ -150,7 +160,14 @@ fn perform_owned(
         DownloadFileAction::Session { client, operation } => {
             sessions::perform(&state, &root, &client, operation)
         }
-        DownloadFileAction::List => Ok(Reply::Tasks(state.list(&root)?)),
+        DownloadFileAction::List => {
+            #[cfg(windows)]
+            return state
+                .list_with(&root, |item| browser::restore(app, item))
+                .map(Reply::Tasks);
+            #[cfg(not(windows))]
+            Ok(Reply::Tasks(state.list(&root)?))
+        }
         DownloadFileAction::Icon { id } => icon(app, &id),
         DownloadFileAction::Remove { id } => {
             state.remove(&root, &id)?;

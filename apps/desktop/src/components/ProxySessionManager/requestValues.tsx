@@ -40,6 +40,13 @@ export function FirstResponseTime({ request, t }: RequestProps) {
   </span>;
 }
 
+export function FirstTokenTime({ request, t }: RequestProps) {
+  const value = request.firstTokenTimeMs;
+  if (value != null) return <span title={`${value} ms`}>{formatResponseTime(value, 2)}</span>;
+  if (pending(request)) return <span className={styles.pending}>{t("providers.proxy.sessionsRequestPending")}</span>;
+  return <span className={styles.muted}>—</span>;
+}
+
 export function ResponseTime({ request, t }: RequestProps) {
   if (request.interrupted) {
     return <span className={styles.muted}>{t("providers.proxy.sessionsRequestInterrupted")}</span>;

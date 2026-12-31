@@ -40,6 +40,28 @@ it('shares the initial computer request and reuses roots until explicitly refres
   expect(state.loading).toBe(false);
 });
 
+it('shows the created folder even when the previous search and hidden-file filter excluded it', async () => {
+  const entry = { name: '.app', path: 'C:/Projects/.app', directory: true };
+  load = vi.fn(async directory => directory ? { ...listing(directory), entries: [entry] } : listing());
+  await render('C:/Projects');
+  await act(async () => { state.setHidden(false); state.setQuery('old'); });
+  expect(state.entries).toEqual([]);
+  await act(async () => state.selectCreatedFolder(entry.path));
+  expect(state.selection).toEqual(entry);
+  expect(state.query).toBe('');
+});
+
+it('opens the new project itself if it falls outside the truncated parent list', async () => {
+  const project = 'C:/Projects/New';
+  load = vi.fn(async directory => ({ ...listing(directory), truncated: directory === 'C:/Projects' }));
+  await render('C:/Projects');
+  await act(async () => state.selectCreatedFolder(project));
+  expect(state.directory).toBe(project);
+  expect(state.result?.directory).toBe(project);
+  expect(state.canBack).toBe(true);
+  expect(state.loading).toBe(false);
+});
+
 it('ends stalled computer loading, allows retry and ignores the timed-out reply', async () => {
   let finish!: (value: ProjectDirectoriesResponse) => void;
   vi.mocked(load).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));

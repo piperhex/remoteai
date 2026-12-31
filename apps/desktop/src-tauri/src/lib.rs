@@ -5,6 +5,7 @@ mod aggregate_api;
 mod aggregate_failover;
 mod aggregate_scheduler;
 mod aggregate_sync;
+mod android_display;
 mod antigravity_accounts;
 mod antigravity_provider;
 mod auth;
@@ -55,12 +56,14 @@ mod file_icons;
 mod floating_bubble;
 mod grok_provider;
 mod gui_terminal;
+mod gui_tool_watch;
 #[cfg(windows)]
 mod installer_lifecycle;
 mod keyboard_shortcuts;
 mod launch_options;
 mod local_proxy;
 mod main_window;
+mod model_fingerprint;
 mod models;
 mod native_rtc;
 mod network_proxy;
@@ -98,11 +101,14 @@ mod task_pet;
 mod third_party_apps;
 mod totp_qr;
 mod update_peers;
+mod usage_subscription;
 mod web_server;
 mod web_session_login;
 mod webview_windows;
 #[cfg(target_os = "windows")]
 mod windows_client_processes;
+#[cfg(windows)]
+mod windows_icon;
 #[cfg(target_os = "windows")]
 mod windows_plugin_host;
 #[cfg(all(test, windows))]
@@ -115,6 +121,9 @@ use tauri::Manager;
 use tauri_plugin_deep_link::DeepLinkExt;
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    if codex_gui::git::tool::answer_ssh_prompt() {
+        return;
+    }
     if desktop_open::invalid_shell_launch(std::env::args_os()) {
         return;
     }
@@ -215,16 +224,24 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_deep_link::init())
         .manage(AppState::default())
+        .manage(model_fingerprint::Registry::default())
         .manage(storage_cleanup::State::default())
         .manage(local_proxy::history_cleanup::State::default())
         .manage(native_rtc::State::default())
+        .manage(remoteai_android_display::Manager::default())
+        .manage(android_display::workspaces::Registry::default())
         .manage(remote_chat::crypto::State::default())
         .manage(remote_chat::conversation_tools::State::default())
+        .manage(remote_command::agent_hub::Actions::default())
+        .manage(remote_command::cua::Host::default())
         .manage(conversation_hub::synchronization::native::State::default())
         .manage(coze::CozeState::default())
         .manage(codex_gui::GuiState::default())
+        .manage(std::sync::Arc::new(gui_tool_watch::Registry::default()))
+        .manage(std::sync::Arc::new(usage_subscription::Registry::default()))
         .manage(cli_gui::CliGuiState::default())
         .manage(provider_browser::automation::State::default())
+        .manage(provider_browser::media::TrayState::default())
         .manage(provider_browser::mappings::State::default())
         .manage(browser_home::State::default())
         .manage(codex_gui::dropped_files::DroppedFilesState::default())
@@ -259,15 +276,22 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(move |app| {
             provider_browser::user_agents::observe_session(app.handle());
-            if let Some(config) = app.config().app.windows.iter().find(|w| w.label == "main") {
-                let main = webview_windows::main_builder(app.handle(), config)?;
-                provider_browser::tab_windows::with_tab_windows(app.handle(), main).build()?;
-            }
             #[cfg(windows)]
             app.manage(system_tray::quick_menu::QuickMenuState::default());
             #[cfg(windows)]
             installer_lifecycle::setup(app.handle())?;
             codex_home::initialize_paths(app.handle())?;
+            // Register the local Home before the first webview can request administrator access.
+            #[cfg(windows)]
+            let startup_consent = if launch_options.headless {
+                None
+            } else {
+                computer_use::administrator::startup::begin(app.handle())
+            };
+            if let Some(config) = app.config().app.windows.iter().find(|w| w.label == "main") {
+                let main = webview_windows::main_builder(app.handle(), config)?;
+                provider_browser::tab_windows::with_tab_windows(app.handle(), main).build()?;
+            }
             storage::migrate_app_settings_for_version(app.handle())?;
             let settings = storage::read_app_settings(app.handle())?;
             client_integration::setup(app.handle())?;
@@ -341,6 +365,7 @@ pub fn run() {
             }
             codex_gui::scheduled_tasks::start(app.handle());
             update_peers::setup(app.handle())?;
+            cloud::start_client_updates(app.handle())?;
             remote_control::start(app.handle().clone());
             remote_command::start(app.handle().clone());
             cloud::start_official_usage_reporting(app.handle().clone());
@@ -348,7 +373,7 @@ pub fn run() {
                 computer_use::start(app.handle().clone());
                 remote_chat::start(app.handle().clone());
                 #[cfg(windows)]
-                desktop_service::start(app.handle());
+                desktop_service::start(app.handle(), startup_consent);
             }
             Ok(())
         })
@@ -369,10 +394,16 @@ pub fn run() {
                     main_window::remember_and_save(window);
                     if main_window::close_to_tray(window) {
                         api.prevent_close();
-                        let _ = window.hide();
+                        match window.hide() {
+                            Ok(()) => provider_browser::media::sync_tray(window, true),
+                            Err(error) => eprintln!("Failed to hide main window: {error}"),
+                        }
                     } else {
                         window.app_handle().exit(0);
                     }
+                }
+                if matches!(event, tauri::WindowEvent::Focused(true)) {
+                    provider_browser::media::sync_tray(window, false);
                 }
             }
             if window.label() == local_proxy::TOKEN_USAGE_WINDOW_LABEL
@@ -400,6 +431,7 @@ pub fn run() {
             keyboard_shortcuts::get_keyboard_shortcuts,
             keyboard_shortcuts::set_keyboard_shortcut,
             download_files::download_file_action,
+            download_files::push::set_download_watch,
             download_files::write::download_file_write,
             coze::commands::coze_status,
             coze::commands::coze_install,
@@ -408,6 +440,8 @@ pub fn run() {
             update_peers::commands::download_shared_app_update,
             update_peers::commands::install_shared_app_update,
             remote_desktop::remote_desktop_open,
+            #[cfg(any(windows, target_os = "macos"))]
+            remote_desktop::stream::tablet::tablet_display,
             remote_desktop::remote_desktop_renew,
             #[cfg(windows)]
             desktop_service::remote_desktop_service_status,
@@ -489,6 +523,9 @@ pub fn run() {
             local_proxy::gui_system_prompts::codex_gui_set_system_prompt_settings,
             gui_terminal::workspace::agent_hub_terminal,
             port_manager::list_port_owners,
+            android_display::android_display,
+            android_display::android_display_read,
+            android_display::workspaces::android_workspace,
             port_manager::end_port_process,
             gui_terminal::workspace::agent_hub_peer_terminal,
             gui_terminal::codex_gui_terminal_open,
@@ -549,6 +586,7 @@ pub fn run() {
             cloud::codex_gui_devices,
             cloud::cloud_device_action,
             cloud::sync_port_mappings,
+            cloud::webhooks::cloud_webhooks,
             cloud::cloud_ssh_profiles,
             cloud::cloud_mailbox,
             cloud::cloud_mind_map,
@@ -697,6 +735,8 @@ pub fn run() {
             conversation_hub::synchronization::native::codex_conversation_sync_native_start,
             conversation_hub::synchronization::native::bridge::codex_conversation_sync_native_bridge,
             conversation_hub::synchronization::native::codex_conversation_sync_native_poll,
+            conversation_hub::synchronization::native::progress::codex_conversation_sync_native_watch,
+            conversation_hub::synchronization::native::progress::codex_conversation_sync_native_confirm,
             conversation_hub::synchronization::native::codex_conversation_sync_native_close,
             conversation_hub::measure_codex_thread_tokens,
             conversation_hub::discard_codex_threads,
@@ -736,6 +776,7 @@ pub fn run() {
             providers::list_providers,
             providers::save_provider,
             provider_connectivity::test_provider_connectivity,
+            model_fingerprint::model_fingerprint_request,
             antigravity_provider::fetch_antigravity_models,
             claude_code_provider::fetch_claude_code_models,
             grok_provider::fetch_grok_models,
@@ -771,6 +812,12 @@ pub fn run() {
             local_proxy::set_official_model_context_window,
             local_proxy::set_upstream_429_retry_timeout,
             local_proxy::transport_settings::set_proxy_transport,
+            local_proxy::official_image_settings::proxy_image_reuse,
+            local_proxy::official_image_settings::set_proxy_image_reuse,
+            local_proxy::websocket_settings::proxy_websockets,
+            local_proxy::websocket_settings::set_proxy_websockets,
+            local_proxy::websocket_settings::agent_hub_websocket_idle_minutes,
+            local_proxy::websocket_settings::set_agent_hub_websocket_idle_minutes,
             local_proxy::sse_idle_timeout::set_sse_idle_timeout,
             local_proxy::response_header_timeout::set_response_header_timeout,
             local_proxy::list_proxy_sessions,
@@ -845,6 +892,10 @@ pub fn run() {
             oauth::start_login,
             web_session_login::start_web_session_login,
             cloud::get_cloud_auth_state,
+            cloud::get_cloud_client_updates,
+            cloud::set_cloud_screen_power_watch,
+            gui_tool_watch::set_gui_tool_watch,
+            usage_subscription::set_usage_subscription,
             cloud::get_saved_cloud_login,
             cloud::fetch_cloud_announcement,
             cloud::fetch_browser_extension_market,
@@ -889,6 +940,14 @@ pub fn run() {
             computer_use::commands::computer_use_request_permission,
             remote_command::commands::remote_command_status,
             remote_command::commands::remote_command_action,
+            remote_command::agent_hub::agent_hub_local_agents,
+            remote_command::agent_hub::agent_hub_run_command,
+            remote_command::agent_hub::agent_hub_stage_command,
+            remote_command::agent_hub::agent_hub_discard_command,
+            remote_command::project::agent_project_identity,
+            remote_command::project::agent_project_tool,
+            remote_command::cua::host::remote_cua_tool,
+            remote_command::cua::host::remote_cua_close,
             skills_market::upload_market_skill,
             skills_market::install_market_skill,
             skills_market::remove_market_skill,
@@ -923,6 +982,8 @@ pub fn run() {
                     return;
                 }
                 codex_gui::shutdown(app);
+                codex_gui::web::stop_observers(app);
+                cloud::stop_client_updates(app);
                 floating_bubble::shutdown(app);
                 web_server::shutdown();
                 // Window move/resize events keep this cache current. Reading the

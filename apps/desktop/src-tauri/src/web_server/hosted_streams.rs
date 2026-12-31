@@ -21,6 +21,7 @@ mod registry;
 #[cfg(test)]
 #[path = "hosted_streams_tests.rs"]
 mod tests;
+pub(super) use batch::{push_batch, pushed, Reader, Reply};
 pub(super) use http::{handle, PATH};
 pub(super) use registry::shutdown;
 
@@ -279,6 +280,17 @@ pub(super) fn attach_remote_child(
     args: &Value,
     child: &Arc<HostedStream>,
 ) -> Result<String, String> {
+    attach_child(args, child, "remote")
+}
+
+pub(super) fn attach_ssh_monitor(
+    args: &Value,
+    child: &Arc<HostedStream>,
+) -> Result<String, String> {
+    attach_child(args, child, "ssh")
+}
+
+fn attach_child(args: &Value, child: &Arc<HostedStream>, resource: &str) -> Result<String, String> {
     let parent = &args["parent"];
     let parent = registry::owned(
         parent["id"].as_str().ok_or(CLOSED)?,
@@ -287,7 +299,7 @@ pub(super) fn attach_remote_child(
     if Arc::ptr_eq(&parent, child) {
         return Err(CLOSED.into());
     }
-    let owner = parent.resource_id("remote")?;
+    let owner = parent.resource_id(resource)?;
     let mut buffer = parent.buffer.lock().map_err(|_| CLOSED)?;
     buffer.children.retain(|child| {
         child.upgrade().is_some_and(|child| {

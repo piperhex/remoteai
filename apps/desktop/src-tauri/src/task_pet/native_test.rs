@@ -2,7 +2,7 @@ use super::*;
 use std::{path::Path, process::Command, time::Duration};
 use tauri::{Emitter, Listener};
 
-/// Exercise WebView2 creation, the frontend-ready handshake and teardown using the real pet page.
+/// Exercise the real WebView2 pet page, including a one-minute reminder and its 30-second collapse.
 #[test]
 #[ignore = "requires the desktop Vite server on port 1420 and a Windows desktop session"]
 fn optional_window_lifecycle() {
@@ -75,10 +75,13 @@ async fn exercise(app: &AppHandle) -> Result<(), &'static str> {
     }
     resize_task_pet_window(pet.clone(), true, Some(250), Some(true)).await?;
     assert_window_dimensions(&pet, Some(250), true)?;
-    verify_empty_panel_region(app, &pet).await?;
-    verify_click(app, &main, &pet).await?;
+    // Complete direct size checks before the first state event mounts the pet. From then on
+    // the renderer applies its saved size whenever panels change or the canvas moves.
     resize_task_pet_window(pet.clone(), false, Some(100), Some(false)).await?;
     assert_window_dimensions(&pet, Some(100), false)?;
+    verify_empty_panel_region(app, &pet).await?;
+    verify_click(app, &main, &pet).await?;
+    verify_reminder_preview(app, &pet).await?;
     set_task_pet_open(main.clone(), false, None, None).await?;
     if app.get_webview_window(LABEL).is_some() {
         return Err("pet window was not released");
@@ -126,7 +129,65 @@ async fn verify_empty_panel_region(
         .await
         .map_err(|_| "panel measurement timed out")?
         .map_err(|_| "missing panel measurement")?;
-    let [x, inside, outside] = serde_json::from_str::<[i32; 3]>(&points).map_err(window_error)?;
+    verify_panel_region(pet, &points).await?;
+    pet.eval("document.querySelector('.companion-pet-panel header button').click()")
+        .map_err(window_error)
+}
+
+async fn verify_reminder_preview(app: &AppHandle, pet: &WebviewWindow) -> Result<(), &'static str> {
+    let (send, measured) = tokio::sync::oneshot::channel();
+    app.once("pet-test-preview", move |event| {
+        let _closed = send.send(event.payload().to_owned());
+    });
+    pet.eval(r#"(() => {
+      const key = 'remoteai:companion-pet-reminder';
+      const previous = [key, key + '-delivery'].map(k => [k, localStorage.getItem(k)]);
+      const save = message => {
+        localStorage.setItem(key, JSON.stringify({enabled:true, minutes:1, message}));
+        window.dispatchEvent(new StorageEvent('storage', {key}));
+      };
+      const original = '0123456789'.repeat(6);
+      const pet = document.querySelector('.companion-pet');
+      const watch = new MutationObserver(() => {
+        const bell = pet.querySelector('.companion-pet-reminder-bell');
+        if (!bell) return;
+        watch.disconnect();
+        save('edited');
+        bell.dispatchEvent(new PointerEvent('pointerover', {bubbles:true, pointerType:'mouse'}));
+        requestAnimationFrame(() => {
+          const panel = pet.querySelector('.companion-pet-reminder');
+          const text = panel?.querySelector('[role="status"]');
+          if (text?.textContent !== original) return;
+          panel.scrollTop = panel.scrollHeight;
+          const {left, width, bottom} = text.getBoundingClientRect();
+          const rect = panel.getBoundingClientRect();
+          const below = document.documentElement.dataset.petPanelBelow === 'true';
+          const points = [left + width / 2, bottom - 4, below ? rect.bottom + 16 : rect.top - 16];
+          window.__TAURI_INTERNALS__.invoke('plugin:event|emit', {
+            event:'pet-test-preview', payload:points.map(n => Math.round(n * devicePixelRatio))
+          });
+        });
+      });
+      watch.observe(pet, {childList:true});
+      save(original);
+      const restore = () => {
+        for (const [k,v] of previous) v === null ? localStorage.removeItem(k) : localStorage.setItem(k,v);
+      };
+      window.addEventListener('pagehide', restore, {once:true});
+      window.addEventListener('pet-test-restore', restore, {once:true});
+    })()"#).map_err(window_error)?;
+    let result = match tokio::time::timeout(Duration::from_secs(110), measured).await {
+        Ok(Ok(points)) => verify_panel_region(pet, &points).await,
+        Ok(Err(_)) => Err("missing reminder measurement"),
+        Err(_) => Err("reminder preview did not show the original message"),
+    };
+    pet.eval("window.dispatchEvent(new Event('pet-test-restore'))")
+        .map_err(window_error)?;
+    result
+}
+
+async fn verify_panel_region(pet: &WebviewWindow, points: &str) -> Result<(), &'static str> {
+    let [x, inside, outside] = serde_json::from_str::<[i32; 3]>(points).map_err(window_error)?;
     let hwnd = pet.hwnd().map_err(window_error)?.0 as isize;
     tokio::time::timeout(Duration::from_secs(5), async {
         while !panel_region_matches(hwnd, x, inside, outside) {
@@ -134,9 +195,7 @@ async fn verify_empty_panel_region(
         }
     })
     .await
-    .map_err(|_| "empty list or transparent space has the wrong native hit region")?;
-    pet.eval("document.querySelector('.companion-pet-panel header button').click()")
-        .map_err(window_error)
+    .map_err(|_| "panel or transparent space has the wrong native hit region")
 }
 
 fn panel_region_matches(hwnd: isize, x: i32, inside: i32, outside: i32) -> bool {

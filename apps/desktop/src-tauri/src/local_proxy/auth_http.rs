@@ -106,20 +106,27 @@ fn should_skip_header(name: &str, skip_auth: bool) -> bool {
             | LOCAL_PROXY_ACTOR_AUTHORIZATION_HEADER
             | crate::codex_config::LOCAL_PROXY_REQUEST_PURPOSE_HEADER
             | crate::codex_config::HELP_ACCOUNT_REVISION_HEADER
-    ) || (skip_auth
-        && matches!(
-            name,
-            "authorization"
-                | "x-api-key"
-                | "openai-api-key"
-                | "api-key"
-                | "chatgpt-account-id"
-                | "cookie"
-                | "cookie2"
-                | "set-cookie"
-                | "proxy-authorization"
-                | "originator"
-        ))
+    ) || (skip_auth && (name == "originator" || client_credential_header(name)))
+}
+
+// The native provider's login belongs to the client. Strip it before recording
+// a session, and strip the same fields on every upstream forwarding path.
+fn client_credential_header(name: &str) -> bool {
+    matches!(
+        name,
+        "authorization"
+            | "x-api-key"
+            | "openai-api-key"
+            | "api-key"
+            | "chatgpt-account-id"
+            | "x-openai-fedramp"
+            | LOCAL_PROXY_ACTOR_AUTHORIZATION_HEADER
+            | official_affinity::TURN_STATE
+            | "cookie"
+            | "cookie2"
+            | "set-cookie"
+            | "proxy-authorization"
+    )
 }
 
 fn http_client() -> Result<Client, String> {
@@ -321,7 +328,9 @@ fn official_url(endpoint: &str) -> String {
 }
 
 fn request_path(url: &str) -> &str {
-    let url = gui_routing::upstream_path(url).unwrap_or(url);
+    let url = gui_routing::upstream_path(url)
+        .or_else(|| official_login::path(url))
+        .unwrap_or(url);
     url.split_once('?').map_or(url, |(path, _)| path)
 }
 

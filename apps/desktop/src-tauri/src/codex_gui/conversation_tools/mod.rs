@@ -2,7 +2,9 @@
 #[cfg(all(test, windows))]
 pub(crate) mod browser_capture_smoke;
 mod browser_tools;
+mod destination_access;
 mod http;
+mod inheritance;
 mod journal;
 mod operations;
 mod protocol;
@@ -16,6 +18,7 @@ mod summaries;
 #[cfg(test)]
 mod tests;
 mod titles;
+pub(crate) mod webhook;
 
 use serde_json::{json, Value};
 use std::sync::Mutex;
@@ -25,6 +28,8 @@ use super::{connected, GuiState};
 
 #[derive(Debug, thiserror::Error)]
 pub(super) enum Error {
+    #[error("project_mismatch")]
+    ProjectMismatch,
     #[error("对话请求无效，请检查消息、项目目录和模型设置。")]
     Invalid,
     #[error("无法读取当前对话的模型设置，请指定模型和推理强度后重试。")]
@@ -90,6 +95,21 @@ pub(super) fn shutdown(app: &AppHandle) {
 }
 
 async fn execute(app: AppHandle, mut params: Value) -> Result<Value> {
+    if matches!(
+        params["name"].as_str(),
+        Some("gui_lounge_read" | "gui_lounge_send")
+    ) {
+        return Ok(super::discovery::lounge::execute(app, params).await);
+    }
+    if params["name"] == "gui_discovery_document" {
+        return Ok(super::discovery::execute(app, params).await);
+    }
+    if matches!(
+        params["name"].as_str(),
+        Some("gui_webhook_get_status" | "gui_webhook_set_status")
+    ) {
+        return Ok(super::discovery::webhooks::execute(app, params).await);
+    }
     if params["name"] == "gui_list_computers" {
         return remote::list(app, &params).await;
     }
@@ -111,7 +131,11 @@ async fn execute(app: AppHandle, mut params: Value) -> Result<Value> {
         return browser_tools::execute(app, params).await;
     }
     let destination = protocol::route(&mut params)?;
-    let tool = protocol::parse(&params)?;
+    let mut tool = protocol::parse(&params)?;
+    if let protocol::Tool::Mutate(protocol::Mutation::Create(args)) = &mut tool {
+        let client = connected(&app.state::<GuiState>()).await?;
+        args.inherited_access = inheritance::caller_access(&client, &params).await?;
+    }
     if let Some(device_id) = destination {
         return remote::call(app, device_id, &params, &tool).await;
     }

@@ -31,8 +31,7 @@ use crate::{
 };
 
 pub(crate) use codex_config::{
-    LOCAL_PROXY_ACTOR_AUTHORIZATION_HEADER, LOCAL_PROXY_BASE_URL, LOCAL_PROXY_HOST,
-    LOCAL_PROXY_PORT, LOCAL_PROXY_TOKEN,
+    LOCAL_PROXY_ACTOR_AUTHORIZATION_HEADER, LOCAL_PROXY_HOST, LOCAL_PROXY_PORT, LOCAL_PROXY_TOKEN,
 };
 pub(crate) const CODEX_SWITCH_CONTROL_MODEL: &str = "codex switch control";
 const LOCAL_PROXY_PROVIDER_NAME: &str = "Remote AI Local Proxy";
@@ -365,6 +364,8 @@ pub(crate) struct ProviderInput {
     pub(crate) image_input_models: Vec<String>,
     #[serde(default)]
     pub(crate) image_input_models_configured: Option<bool>,
+    #[serde(default)]
+    pub(crate) image_upload_enabled: Option<bool>,
     #[serde(default)]
     pub(crate) context_window: Option<u64>,
     #[serde(default)]

@@ -1,3 +1,5 @@
+@import '../../../../../shared/chat/threadScrollbar.less';
+
 .trigger { display: grid; place-items: center; flex-shrink: 0; width: 32px; height: 32px;
   border: 0; border-radius: 50%; padding: 0; color: var(--ink); background: transparent; cursor: pointer;
   &:hover:not(:disabled), &[aria-expanded='true'] { background: var(--line); }
@@ -5,7 +7,7 @@
 }
 .panel { box-sizing: border-box; width: min(400px, calc(100vw - 24px));
   max-height: min(420px, 65vh); padding: 7px;
-  overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+  overflow-y: auto; overscroll-behavior: contain; .thread-scrollbar(var(--muted));
   background: var(--panel, #fafbfc); color: var(--ink); }
 .heading { padding: 3px 9px 5px; color: var(--muted); font-size: 12px; }
 .heading:not(:first-child) { margin-top: 7px; }

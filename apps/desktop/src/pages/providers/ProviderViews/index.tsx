@@ -1,4 +1,5 @@
 import { ProviderActions } from './ProviderActions';
+import { FingerprintButton } from '../../../../../../shared/accounts/fingerprint';
 import { useState } from "react";
 import { useTableScrollHeight } from '../../../hooks/useTableScrollHeight';
 import type { Dispatch, SetStateAction } from "react";
@@ -238,7 +239,7 @@ function buildColumns(
     },
     {
       title: t("providers.table.actions"), key: "actions",
-      width: options.providers.some(hasMarketPage) ? 395 : 285, align: "right", fixed: "right",
+      width: options.providers.some(hasMarketPage) ? 425 : 315, align: "right", fixed: "right",
       render: (_, provider) => <ProviderActions provider={provider} options={options} />,
     },
   ];
@@ -409,6 +410,7 @@ function ProviderCard({ provider, options, tokenCostDisplay }: {
           <Button danger size="small" className="table-icon-button"
             aria-label={t("providers.tooltip.delete")} loading={waiting} icon={<Trash2 size={14} />} />
         </Popconfirm>
+        {provider.supportsFingerprint && <FingerprintButton source={{ kind: 'provider', id: provider.id }} />}
         <Button size="small" className="table-icon-button" aria-label={t("providers.tooltip.edit")}
           icon={<Pencil size={14} />} onClick={() => onEdit(provider)} />
       </div>

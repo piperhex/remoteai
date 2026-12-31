@@ -136,6 +136,43 @@ pub(super) fn hide_window(command: &mut Command) {
     let _ = command;
 }
 
+/// Store execution aliases cannot start under a restricted token. Ask only the GUI server
+/// to use an installed shell without hiding other WindowsApps commands from any projects.
+#[cfg(windows)]
+pub(super) fn sandbox_shell_fallback() -> Option<std::path::PathBuf> {
+    use std::{env, os::windows::fs::MetadataExt, path::PathBuf};
+    use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+
+    if env::var_os("CODEX_POWERSHELL_PATH").is_some() {
+        return None;
+    }
+    let aliases = PathBuf::from(env::var_os("LOCALAPPDATA")?).join(r"Microsoft\WindowsApps");
+    let mut saw_alias = false;
+    for dir in env::split_paths(&env::var_os("PATH")?) {
+        if !dir.is_absolute() || dir.as_os_str().to_string_lossy().starts_with(r"\\") {
+            continue;
+        }
+        let candidate = dir.join("pwsh.exe");
+        let Ok(file) = candidate.symlink_metadata() else {
+            continue;
+        };
+        if (dir == aliases || dir.parent() == Some(&aliases))
+            && file.len() == 0
+            && file.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+        {
+            saw_alias = true;
+        } else if candidate.is_file() {
+            return saw_alias.then_some(candidate);
+        }
+    }
+    if !saw_alias {
+        return None;
+    }
+    let system = PathBuf::from(env::var_os("SystemRoot")?)
+        .join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
+    system.is_file().then_some(system)
+}
+
 pub(super) fn hide_git_window(command: &mut std::process::Command) {
     #[cfg(windows)]
     {

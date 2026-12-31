@@ -57,6 +57,32 @@ pub(crate) fn browser_arguments(config: &tauri::Config) -> Option<&str> {
         .and_then(|window| window.additional_browser_args.as_deref())
 }
 
+/// Keep the source of a tab drag captured while its preview is over another window.
+#[cfg(windows)]
+pub(crate) fn set_drag_visibility<R: Runtime>(
+    window: &tauri::Window<R>,
+    visible: bool,
+) -> Result<(), ()> {
+    use windows_sys::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_CLOAK};
+
+    // Hiding the HWND releases mouse capture. Cloaking only removes it from the compositor.
+    let hwnd = window.hwnd().map_err(|_| ())?;
+    let cloak = i32::from(!visible);
+    // SAFETY: The window owns this HWND and DWM reads one BOOL before returning.
+    let result = unsafe {
+        DwmSetWindowAttribute(
+            hwnd.0,
+            DWMWA_CLOAK as u32,
+            (&raw const cloak).cast(),
+            std::mem::size_of_val(&cloak) as u32,
+        )
+    };
+    if result < 0 {
+        return Err(());
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::browser_arguments;

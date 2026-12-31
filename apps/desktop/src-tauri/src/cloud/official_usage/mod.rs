@@ -4,6 +4,7 @@ mod quota_cache;
 mod summary;
 mod tracking;
 pub(crate) use quota_cache::{cached_official_quota, EstimatedOfficialQuota};
+pub(super) use quota_cache::{save_quotas, QuotaCache};
 pub(crate) use summary::*;
 
 use super::*;

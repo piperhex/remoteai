@@ -1,7 +1,9 @@
 import { testBrowserLaunchOptions } from '../../../scripts/test-browser.mjs';
-import { checkAccountPhoneMenu, checkPickerCaret, scrollPicker, waitForPicker }
+import { testText } from '../../../scripts/i18n-fixture.mjs';
+import { checkProxySettings } from './proxy-websocket-checks';
+import { checkAccountPhoneMenu, checkHostPickerAlignment, checkPickerCaret, scrollPicker, waitForPicker }
   from '../../../shared/testing/phonePicker.mts';
-import { checkDeviceDisconnects, chooseHost } from './device-link-checks';
+import { checkDeviceDisconnects, checkRetainedPhone, chooseHost } from './device-link-checks';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { test, expect, type Page } from '@playwright/test';
@@ -121,6 +123,30 @@ for (const mode of ['light', 'dark'] as const) for (const blocked of [false, tru
 }
 
 const caretTest = test.extend({ launchOptions: testBrowserLaunchOptions({ args: ['--enable-caret-browsing'] }) });
+for (const remote of [false, true]) for (const dark of [false, true]) {
+  const font = dark ? 20 : 14;
+  caretTest(`WebSocket settings for ${remote ? 'remote' : 'local'} desktop ${font}`, async ({ context, page }) => {
+    test.slow();
+    const query = '&socket=' + encodeURIComponent(endpoint);
+    if (remote) {
+      const host = await context.newPage();
+      await host.goto('/e2e/chat-harness.html?role=desktop&demo&device=computer-one&blocked=false&title=Transport' + query);
+      await expect(host.locator('#status')).toHaveText('registered');
+      await page.bringToFront();
+    }
+    await page.setViewportSize(dark ? { width: remote ? 920 : 738, height: 780 } : { width: 1360, height: 900 });
+    await page.goto(`/e2e/remote-gui-harness.html?settings&font=${font}${dark ? '&dark' : ''}${query}`);
+    if (remote) {
+      await chooseHost(page, 'Office PC');
+      await page.getByRole('button', { name: 'Transport', exact: true }).click({ timeout: 25_000 });
+      await page.getByRole('textbox', { name: '聊天消息', exact: true }).fill('slow proxy settings');
+      await page.getByRole('button', { name: '发送消息', exact: true }).click();
+      await expect(page.getByRole('button', { name: '暂停生成' })).toBeVisible();
+    }
+    await checkProxySettings(page, remote, dark, font);
+  });
+}
+
 for (const mode of ['light', 'dark']) {
   caretTest(`device picker disconnects one retained computer at a time in ${mode}`, async ({ context, page }, info) => {
     test.slow();
@@ -157,6 +183,7 @@ caretTest.describe('device picker', () => {
       await trigger.click();
       const pixel = page.getByRole('menuitem', { name: '为 Pixel 9 选择操作电脑' });
       await waitForPicker(pixel);
+      await checkHostPickerAlignment(page.getByRole('menu', { name: '主机列表' }));
       await capture('devices');
       await scrollPicker(page, page.getByRole('menu', { name: '主机列表' }));
       await capture('last');
@@ -203,6 +230,8 @@ caretTest.describe('device picker', () => {
       await expect(page.getByText('电脑工作记录', { exact: true }).first()).toBeVisible({ timeout: 20_000 });
       await expect(title).toHaveCount(0);
       await expect(draft).toHaveValue('办公电脑草稿');
+      await checkRetainedPhone(page, info, 'Office PC');
+      await expect(draft).toHaveValue('办公电脑草稿');
       await checkAccountPhoneMenu(page, capture);
     });
   }
@@ -241,7 +270,7 @@ for (const dark of [false, true]) {
     });
 }
 
-test('remote PC clears the retry notice when the host resumes the same response', async ({ context, page }, info) => {
+test('remote PC keeps the recovered notice between reply fragments', async ({ context, page }, info) => {
   test.slow();
   const host = await context.newPage();
   await host.goto('/e2e/chat-harness.html?role=desktop&demo&device=computer-one&blocked=true'
@@ -271,9 +300,20 @@ test('remote PC clears the retry notice when the host resumes the same response'
     threadId: window.chatTest.demoState().threads[0].id, turnId: 'checking', itemId: 'partial',
     delta: '连接已恢复，正在继续检查。',
   } }));
-  await expect(chat.getByText('正在检查连接。连接已恢复，正在继续检查。', { exact: true })).toBeVisible();
-  await expect(notice).toHaveCount(0);
-  await expect(page.getByText('报错详情', { exact: true })).toHaveCount(0);
+  await expect(notice).toHaveCount(1);
+  await expect(notice).toContainText('现已恢复');
+  await expect(notice).not.toContainText('正在重试');
+  const details = chat.getByRole('dialog', { name: '报错详情' });
+  await expect(details).toContainText('Upstream connection interrupted');
+  await details.getByRole('button', { name: '关闭', exact: true }).click();
+  await expect(details).toBeHidden();
+  const before = chat.locator('[data-message-id="partial"]');
+  const after = chat.locator('[data-message-id^="partial:after-error"]');
+  await expect(before).toHaveText('正在检查连接。');
+  await expect(after).toHaveText('连接已恢复，正在继续检查。');
+  const marker = (await notice.boundingBox())!;
+  expect((await before.boundingBox())!.y).toBeLessThan(marker.y);
+  expect((await after.boundingBox())!.y).toBeGreaterThan(marker.y);
   await page.screenshot({ path: info.outputPath('pc-remote-resumed.png') });
 });
 
@@ -294,6 +334,46 @@ for (const width of [1280, 800]) {
       await checkRemoteAccountPrompt(page, info, 'remote', expect);
     });
 }
+
+test('remote desktop keeps speed with each conversation over relay', async ({ context, page }) => {
+  test.setTimeout(90_000);
+  const host = await context.newPage();
+  await host.goto('/e2e/chat-harness.html?role=desktop&demo&device=computer-one&blocked=true&title=Office'
+    + `&socket=${encodeURIComponent(endpoint)}`);
+  await expect(host.locator('#status')).toHaveText('registered');
+  await host.evaluate(() => window.chatTest.setComposer({ scopedSpeed: true }));
+  await page.bringToFront();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(`/e2e/remote-gui-harness.html?socket=${encodeURIComponent(endpoint)}`);
+  await chooseHost(page, 'Office PC');
+  const select = (name: string) => page.getByRole('button', { name, exact: true }).click();
+  const trigger = page.getByRole('button', { name: /^模型与推理强度：/ });
+  const speed = page.locator('.request-speed-button:visible');
+  const check = async (mode: string, capture?: string) => {
+    await expect(speed).toBeEnabled();
+    await expect(speed).toHaveAttribute('data-speed', mode);
+    if (!capture) return;
+    await page.mouse.move(5, 5);
+    await page.screenshot({ path: `../../.codex-tmp/speed-remote-${capture}.png`,
+      animations: 'disabled', caret: 'initial' });
+  };
+  await select('Office');
+  await trigger.click(); await check('normal'); await speed.click(); await check('fast'); await trigger.click();
+  await select('新对话');
+  await trigger.click(); await check('normal'); await speed.click(); await check('fast');
+  await speed.click(); await check('ultrafast'); await trigger.click();
+  const input = page.getByRole('textbox', { name: '聊天消息', exact: true });
+  await input.fill('整理下周的工作安排');
+  await select('发送消息');
+  await expect(input).toHaveValue('');
+  const created = page.getByRole('region', { name: '最近' }).getByRole('button', { name: '手机新聊天', exact: true });
+  await expect(created).toBeVisible();
+  await trigger.click(); await check('ultrafast', 'b-ultrafast'); await trigger.click();
+  await select('Office');
+  await trigger.click(); await check('fast', 'a-fast'); await trigger.click();
+  await created.click();
+  await trigger.click(); await check('ultrafast');
+});
 
 test('remote desktop restarts model refresh during a pending relay request', async ({ context, page }) => {
   const host = await context.newPage();
@@ -644,7 +724,8 @@ for (const blocked of [false, true]) {
     await launcher.click();
     const desktop = page.getByRole('dialog', { name: '远程桌面', exact: true });
     await expect(desktop).toBeVisible();
-    await expect.poll(() => desktop.locator('video').evaluate(video => video.videoWidth), { timeout: 20_000 })
+    await expect.poll(() => desktop.locator('video').evaluate((video: HTMLVideoElement) => video.videoWidth),
+      { timeout: 20_000 })
       .toBeGreaterThan(0);
     await desktop.getByRole('button', { name: '显示桌面', exact: true }).click();
     await expect.poll(() => office.evaluate(() => window.desktopTest.inputs.at(-1)))
@@ -818,7 +899,9 @@ test('searches hosts beside the project picker and stays usable during slow disc
     await search.fill('office');
     await search.press('ArrowDown');
     await page.keyboard.press('Enter');
-    await expect(page.getByRole('region', { name: 'Codex GUI：Office PC' })).toBeVisible();
+    await expect(page.getByRole('region', {
+      name: testText('client.agentHub.workspace', { device: 'Office PC' }), exact: true,
+    })).toBeVisible();
     await expect(page.getByRole('button', { name: '发送消息', exact: true })).toBeDisabled();
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole('button', { name: '切换主机：Office PC', exact: true }).click();
@@ -956,7 +1039,9 @@ test('keeps the account panel and device dropdown compact and responsive during 
   await page.evaluate(() => window.remoteGuiFixture.releaseDirectory());
   await search.press('Escape');
   await chooseComputer(page, 'Office PC');
-  await expect(page.getByRole('region', { name: 'Codex GUI：Office PC' })).toBeVisible();
+  await expect(page.getByRole('region', {
+    name: testText('client.agentHub.workspace', { device: 'Office PC' }), exact: true,
+  })).toBeVisible();
   await expect(page.getByRole('alert')).toContainText('电脑的聊天连接尚未就绪');
   await expect(page.getByRole('button', { name: '发送消息', exact: true })
     .and(page.locator(':enabled'))).toHaveCount(0);

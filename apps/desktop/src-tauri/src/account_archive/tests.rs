@@ -66,6 +66,7 @@ mod tests {
                     context_window: None,
                     model_selection_controlled_by_codex: false,
                     fast_mode_enabled: false,
+                    image_upload_enabled: Some(true),
                     api_format: ProviderApiFormat::OpenaiResponses,
                     balance_script: None,
                     market_source: None,
@@ -126,11 +127,13 @@ mod tests {
             payload.providers[0].request_options
         );
         let profile = provider_payload_to_profile(&restored.providers[0]).unwrap();
+        assert_eq!(profile.image_upload_enabled, Some(true));
         let exported = provider_payload_from_profile(
             profile,
             restored.providers[0].last_modified_at.clone(),
             restored.providers[0].field_modified_at.clone(),
         );
+        assert_eq!(exported.image_upload_enabled, Some(true));
         assert_eq!(
             exported.request_options,
             payload.providers[0].request_options

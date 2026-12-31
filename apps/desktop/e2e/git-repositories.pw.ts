@@ -42,8 +42,9 @@ for (const mode of ['local', 'remote', 'web']) {
       await page.screenshot({ path: info.outputPath(`${mode}-unified-tree.png`), animations: 'disabled' });
       await page.getByRole('button', { name: '查看 packages/shared/src/app.ts', exact: true }).click();
       await expect(page.locator('body')).toHaveAttribute('data-git-diff-cwd', 'C:/project/packages/shared');
-      await page.getByRole('tab', { name: 'Git', exact: true }).click();
-      await page.getByRole('tab', { name: '提交记录', exact: true }).click();
+      await page.locator('.git-diff-modal .ant-modal-close').click();
+      await expect(childFile).toBeChecked();
+      await page.getByRole('tab', { name: '日志', exact: true }).click();
       const repository = page.getByRole('combobox', { name: 'Git 仓库', exact: true });
       await expect(repository).toHaveValue('C:/project');
       await expect(repository.locator('option[value="C:/project/apps/native"]')).toHaveJSProperty('disabled', true);
@@ -61,7 +62,7 @@ for (const mode of ['local', 'remote', 'web']) {
       await expect(repository).toHaveValue('C:/project/packages/shared');
       await repository.selectOption('C:/project');
       await expect(page.locator('.git-history .git-refs').filter({ hasText: 'packages/shared' })).toHaveCount(0);
-      await page.getByRole('tab', { name: /^改动/ }).click();
+      await page.getByRole('tab', { name: '提交', exact: true }).click();
       await expect(repository).toHaveCount(0);
       await page.getByRole('button', { name: '提交并推送', exact: true }).click();
       await expect(page.locator('body')).toHaveAttribute('data-git-submissions', JSON.stringify([
@@ -79,7 +80,7 @@ for (const mode of ['local', 'remote', 'web']) {
       await expect(tree.getByRole('treeitem')).toHaveCount(0);
       await expect(tree).toContainText('工作区没有未提交的改动。');
       await page.screenshot({ path: info.outputPath(`${mode}-clean-workspace.png`), animations: 'disabled' });
-      await page.getByRole('tab', { name: '提交记录', exact: true }).click();
+      await page.getByRole('tab', { name: '日志', exact: true }).click();
       await expect(repository.locator('option[value="C:/project/packages/shared"]')).toHaveCount(1);
     });
   }

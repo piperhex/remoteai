@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { scheduledTasksApi } from "./api";
 import type { ScheduledTask, TaskRequest } from "./types";
 
-const REFRESH_INTERVAL_MS = 10_000;
+import { watchLocalGuiTool } from "../../../api/guiToolUpdates";
 const LOAD_ERROR = "暂时无法加载定时任务，请稍后重试。";
 const SAVE_ERROR = "操作未完成，请稍后重试。";
 
@@ -41,9 +41,11 @@ export function useScheduledTasks(active: boolean) {
 
   useEffect(() => {
     if (!active) return;
-    void refresh();
-    const timer = window.setInterval(() => void refresh(), REFRESH_INTERVAL_MS);
-    return () => window.clearInterval(timer);
+    return watchLocalGuiTool<ScheduledTask[]>({ operation: "scheduledTasks" }, value => {
+      if (!mounted.current || writing.current) return;
+      revision.current++;
+      setTasks(value); setLoading(false); setError("");
+    }, () => void refresh());
   }, [active, refresh]);
 
   const mutate = useCallback(async (request: Exclude<TaskRequest, { operation: "list" }>) => {

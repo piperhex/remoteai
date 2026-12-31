@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ReportSshHost } from '../../../../../../shared/terminal/workspace/useSshHosts';
-import type { ReportPortHost } from '../../discovery/DesktopPorts';
+import type { ReportToolHost } from '../../discovery/ToolHost';
 import { ConfigProvider } from 'antd';
 import { ConnectedChat } from '../../../../../../shared/remote-chat/views/ConnectedChat';
 import { FocusModeButton, type GuiFocusMode } from '../../../../../../shared/conversation/FocusModeButton';
@@ -9,6 +9,7 @@ import { useChatTarget } from '../../../../../../shared/remote-chat/useChatTarge
 import { useRemoteDeviceConnection } from '../../../../../../shared/remote-chat/deviceConnections';
 import { chatStorageId } from '../../../../../../shared/remote-chat/devices';
 import { useRemoteGui } from './useRemoteGui';
+import { localProjectConnection } from '../../discovery/localAgentConnection';
 import type { GuiCloudIdentity, GuiComputer, GuiComputerNavigation } from '../../../../../../shared/conversation/remote/types';
 import { useDreamSkin } from '../useDreamSkin';
 import { RemoteGuiSidebar } from './RemoteGuiSidebar';
@@ -42,41 +43,49 @@ const TerminalPanel = lazy(() => import('../../../../../../shared/terminal/views
 const nativeFileDrop = { subscribe: subscribeFileDrop, readFiles: readDroppedFiles };
 
 export default function RemoteGuiWorkspace(props: {
-  acceptBrowserAnnotation?: boolean; selected?: boolean; disconnect?: () => void;
+  acceptReference?: boolean;
+  acceptBrowserAnnotation?: boolean; selected?: boolean; disconnect?: () => void; localAgent?: boolean;
   active: boolean; identity: GuiCloudIdentity; device: GuiComputer; computers: GuiComputerNavigation;
   privacyMode: boolean; focusMode: GuiFocusMode; windowControls?: ReactNode;
   onSshHost?: ReportSshHost;
-  onPortHost?: ReportPortHost;
+  onToolHost?: ReportToolHost;
   taskRequest?: ThreadNavigation;
 }) {
   const { active, identity, device, computers } = props;
   const [syncing, setSyncing] = useState(false);
   const target = useChatTarget(props.selected ?? active, computers.phone, device.deviceId);
   const { phone } = target;
-  const chat = useRemoteGui(identity, device.deviceId, active, target);
+  const chat = useRemoteGui(identity, device.deviceId, active, { ...target, localAgent: props.localAgent,
+    localConnection: device.deviceId === computers.localDevice?.deviceId ? localProjectConnection : undefined });
   useRemoteDeviceConnection({ hostId: device.deviceId, mode: chat.state.mode, target,
     disconnect: props.disconnect, chooseHost: () => computers.choose(device) });
   const [workspaceCwd, setWorkspaceCwd] = useState('');
   const installer = useRemoteCliInstaller(chat.controller.guiTools,
     active && (chat.state.mode === 'direct' || chat.state.mode === 'relay'));
   const scope = JSON.stringify([identity.baseUrl, identity.userId, device.deviceId]);
-  const { ready, portManagerSupported, connectionIssue } = chat.state;
+  const { ready, portManagerSupported, androidDisplaySupported, connectionIssue } = chat.state;
   useEffect(() => {
-    if (!props.selected || !props.onPortHost) return;
-    props.onPortHost({ scope, client: chat.controller.guiTools.ports, ready, portManagerSupported, connectionIssue });
-    return () => props.onPortHost?.();
-  }, [props.selected, props.onPortHost, scope, chat.controller, ready, portManagerSupported, connectionIssue]);
+    if (!props.onToolHost) return;
+    const { android, ports } = chat.controller.guiTools;
+    props.onToolHost({ scope, android, ports, ready, portManagerSupported, androidDisplaySupported, connectionIssue });
+    return () => props.onToolHost?.();
+  }, [props.onToolHost, scope, chat.controller, ready,
+    portManagerSupported, androidDisplaySupported, connectionIssue]);
   useDesktopDownloads({ identity, device, controller: chat.controller });
-  const terminal = useRemoteTerminalPanel({ client: chat.controller.guiTools.terminal, connected: chat.state.ready,
-    cwd: workspaceCwd });
-  const resolveLink = useTerminalLinkTunnels(chat.controller.guiTools.terminal);
-  const terminalApi = useMemo(() => remoteTerminalApi(chat.controller.guiTools.terminal, resolveLink),
-    [chat.controller, resolveLink]);
+  const project = chat.controller.projectClients.forWorkspace(workspaceCwd);
+  const client = project.tools.terminal;
+  const terminal = useRemoteTerminalPanel({ client, connected: chat.state.ready, cwd: project.cwd });
+  const resolveLink = useTerminalLinkTunnels(client);
+  const terminalApi = useMemo(() => remoteTerminalApi(client, resolveLink), [client, resolveLink]);
+  const host = chat.controller.guiTools.terminal;
+  const resolveHostLink = useTerminalLinkTunnels(host);
+  const hostApi = useMemo(() => remoteTerminalApi(host, resolveHostLink), [host, resolveHostLink]);
   useEffect(() => {
-    props.onSshHost?.(device.deviceId, { deviceId: device.deviceId, name: device.name, api: terminalApi, ready: chat.state.ready,
+    props.onSshHost?.(device.deviceId, { deviceId: device.deviceId, name: device.name, api: hostApi,
+      ready: chat.state.ready,
       error: chat.state.connectionIssue });
     return () => props.onSshHost?.(device.deviceId);
-  }, [terminalApi, device.deviceId, device.name, chat.state.ready, chat.state.connectionIssue, props.onSshHost]);
+  }, [hostApi, device.deviceId, device.name, chat.state.ready, chat.state.connectionIssue, props.onSshHost]);
   const skinStyle = useDreamSkin(active);
   const workspace = useRef<HTMLElement>(null);
   const popupContainer = useCallback(() => workspace.current ?? document.body, []);
@@ -93,8 +102,11 @@ export default function RemoteGuiWorkspace(props: {
     <RemotePetGate identity={identity} device={device} state={chat.state} controller={chat.controller} />
     <TerminalWorkspaceProvider panel={terminal}>
     <RemoteFileEnvironment controller={chat.controller} ready={chat.state.ready}
+      cwd={project.deviceId === undefined ? undefined : workspaceCwd}
       threadId={chat.state.selected?.id ?? null} deviceId={phone?.deviceId ?? device.deviceId}>
-    <ConnectedChat acceptBrowserAnnotation={props.acceptBrowserAnnotation} chat={chat} active={active} device={device} devices={computers.devices} email="" desktopDiffs
+    <ConnectedChat acceptBrowserAnnotation={props.acceptBrowserAnnotation}
+      acceptDownload={props.acceptReference && props.selected}
+      chat={chat} active={active} device={device} devices={computers.devices} email="" desktopDiffs
       requestedThread={props.taskRequest?.deviceId === device.deviceId ? props.taskRequest : undefined}
       workspacePage={syncing ? { title: uiText('client.workspaceSettings.conversationSync'),
         onClose: () => setSyncing(false),

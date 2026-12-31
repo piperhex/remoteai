@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createWorker } from './cli-gui-acp-process.mjs';
 
 const desktop = fileURLToPath(new URL('../', import.meta.url));
-const root = resolve(desktop, '../../.codex-tmp/cli-gui-accounts');
+const root = resolve(desktop, process.env.CLI_GUI_TEST_ROOT || '../../.codex-tmp/cli-gui-accounts');
 await mkdir(root, { recursive: true });
 const calls = [];
+let delayedTurn;
 const imageData = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=';
 const imageUrl = `data:image/png;base64,${imageData}`;
 const proxy = createServer(async (request, response) => {
@@ -24,6 +25,7 @@ const proxy = createServer(async (request, response) => {
   const body = JSON.parse(text); calls.push(body);
   if (request.url !== '/v1/messages') { response.writeHead(404).end(); return; }
   console.log('GUI model request', body.model, body.messages?.length);
+  if (delayedTurn && JSON.stringify(body.messages).includes(delayedTurn.prompt)) await delayedTurn.ready;
   response.writeHead(200, { 'content-type': 'text/event-stream' });
   const events = [
     { type: 'message_start', message: { id: 'msg_test', type: 'message', role: 'assistant', model: body.model,
@@ -57,6 +59,95 @@ async function waitForTurn(target, text) {
     await delay(1000);
   }
   throw new Error(`${target.engine} did not finish the handoff`);
+}
+
+async function verifyFirstClaudeTurn() {
+  const engine = 'claude';
+  const { id } = await request({ engine, action: 'create', cwd: root, model: 'remoteai-test-model', effort: 'high' });
+  const target = { engine, id };
+  const prompt = 'Initial ' + crypto.randomUUID();
+  const replacement = 'Revised while running ' + crypto.randomUUID();
+  let release;
+  const ready = new Promise(resolve => { release = resolve; });
+  delayedTurn = { prompt, ready };
+  const timeout = setTimeout(release, 45_000);
+  try {
+    await request({ ...target, action: 'send', text: prompt, messageId: crypto.randomUUID() });
+    for (let i = 0; i < 100 && !calls.some(call => JSON.stringify(call.messages).includes(prompt)); i++) {
+      await delay(250);
+    }
+    assert.ok(calls.some(call => JSON.stringify(call.messages).includes(prompt)));
+    await request({ ...target, action: 'setMode', mode: 'acceptEdits' });
+    const live = await request({ ...target, action: 'read' });
+    assert.equal(live.session.status, 'running');
+    assert.equal(live.session.currentMode, 'acceptEdits');
+    const targetMessageId = live.entries.find(item => item.role === 'user').messageId;
+    const result = await request({ ...target, action: 'editMessage', targetMessageId,
+      text: replacement, messageId: crypto.randomUUID(), images: [imageUrl] });
+    assert.ok(result.ok);
+  } finally {
+    clearTimeout(timeout);
+    delayedTurn = undefined;
+    release();
+  }
+  const history = await waitForTurn(target, replacement);
+  assert.equal(history.session.currentMode, 'acceptEdits');
+  const users = history.entries.filter(item => item.role === 'user');
+  assert.deepEqual(users.map(item => item.text), [replacement]);
+  assert.equal(await request({ ...target, action: 'image', source: users[0].images[0] }), imageUrl);
+  const active = calls.map(call => JSON.stringify(call.messages)).find(data => data.includes(replacement));
+  assert.ok(active);
+  assert.equal(active.includes(prompt), false, 'The replaced text must not reach Claude again');
+  assert.ok(active.includes(imageData), 'The new image must reach Claude');
+  const text = 'Edited first prompt ' + crypto.randomUUID();
+  const before = calls.length;
+  const targetMessageId = users[0].messageId;
+  const result = await request({ ...target, action: 'editMessage', targetMessageId, text,
+    messageId: crypto.randomUUID() });
+  assert.ok(result.ok);
+  const updated = await waitForTurn(target, text);
+  assert.equal(updated.session.currentMode, 'acceptEdits');
+  assert.deepEqual(updated.entries.filter(item => item.role === 'user').map(item => item.text), [text]);
+  const sent = calls.slice(before).map(call => JSON.stringify(call.messages)).find(data => data.includes(text));
+  assert.ok(sent && !sent.includes(prompt) && !sent.includes(replacement) && !sent.includes(imageData));
+  await request({ ...target, action: 'archive' });
+  console.log('Claude live mode change, in-flight edit with image and first message re-edit passed.');
+}
+
+async function verifyClaudeControls(id, history, attachments) {
+  const target = { engine: 'claude', id };
+  const users = history.entries.filter(item => item.role === 'user');
+  assert.equal(users.length, 2);
+  assert.ok(users[1].messageId);
+  await request({ ...target, action: 'setMode', mode: 'acceptEdits' });
+  assert.equal((await request({ ...target, action: 'read' })).session.currentMode, 'acceptEdits');
+  const edit = { ...target, action: 'editMessage', targetMessageId: users[1].messageId, attachments,
+    text: 'Replacement ' + crypto.randomUUID(), messageId: crypto.randomUUID() };
+  const before = calls.length;
+  await request(edit);
+  const updated = await waitForTurn(target, edit.text);
+  const prompts = updated.entries.filter(entry => entry.role === 'user');
+  assert.deepEqual(prompts.map(entry => entry.text), [users[0].text, edit.text]);
+  assert.deepEqual(prompts[1].attachments, attachments);
+  const sent = calls.slice(before).map(call => JSON.stringify(call.messages)).find(data => data.includes(edit.text));
+  assert.ok(sent && !sent.includes(users[1].text) && sent.includes(attachments[0].name));
+  assert.equal(await readFile(attachments[0].path, 'utf8'), 'Agent Hub local file verification.');
+  await worker.close(); worker = createWorker(workerOptions);
+  const restored = await request({ ...target, action: 'read' });
+  assert.equal(restored.session.currentMode, 'acceptEdits');
+  assert.deepEqual(restored.entries.filter(entry => entry.role === 'user').map(entry => entry.text),
+    [users[0].text, edit.text]);
+  assert.equal((await request({ ...target, action: 'catalog', cwd: restored.session.cwd })).currentMode, 'acceptEdits');
+  await request({ ...target, action: 'setMode', mode: 'default' });
+  assert.equal((await request({ ...target, action: 'read' })).session.currentMode, 'default');
+  const latest = restored.entries.filter(entry => entry.role === 'user').at(-1);
+  const text = 'Edited after restart ' + crypto.randomUUID();
+  await request({ ...target, action: 'editMessage', targetMessageId: latest.messageId, text,
+    messageId: crypto.randomUUID() });
+  const again = await waitForTurn(target, text);
+  const updatedTexts = again.entries.filter(entry => entry.role === 'user').map(entry => entry.text);
+  assert.deepEqual(updatedTexts, [users[0].text, text]);
+  console.log('Claude replacement, retained file, mode changes and re-edit after restart passed.');
 }
 
 async function verifySwitching() {
@@ -97,6 +188,28 @@ async function verifySwitching() {
   console.log('Official CLI context transfer, return to native session and restart continuity passed.');
 }
 
+async function openNewProject(engine) {
+  const cwd = resolve(root, engine + ' project ' + crypto.randomUUID());
+  await mkdir(cwd);
+  const query = { engine, action: 'syncList', archived: false, projects: true };
+  const initial = await request(query);
+  assert.equal(initial.kind, 'snapshot');
+  const session = await request({ engine, action: 'create', cwd, model: 'remoteai-test-model', effort: 'high' });
+  assert.equal(session.cwd, cwd);
+  return { session, verify: async () => {
+    const delta = await request({ ...query, checkpoint: initial.checkpoint });
+    assert.equal(delta.kind, 'changes');
+    const fresh = await request({ ...query, compact: true });
+    assert.equal(fresh.kind, 'snapshot');
+    for (const rows of [delta.upserts, fresh.entries]) {
+      const projects = rows.filter(row => row.kind === 'project' && row.key === 'project:' + cwd);
+      assert.equal(projects.length, 1, engine + ' must publish the new project exactly once');
+      assert.ok(rows.some(row => row.kind === 'session' && row.value.id === session.id && row.value.cwd === cwd));
+    }
+    console.log('New project visible in live and reconnected directories:', engine);
+  } };
+}
+
 try {
   for (const engine of ['claude', 'gemini']) {
     let status = await request({ engine, action: 'status' });
@@ -114,7 +227,8 @@ try {
     const catalog = await request({ engine, action: 'catalog', cwd: root });
     assert.equal(catalog.status, 'ready', JSON.stringify(catalog));
     assert.equal(catalog.models[0].id, 'remoteai-test-model');
-    const session = await request({ engine, action: 'create', cwd: root, model: 'remoteai-test-model', effort: 'high' });
+    if (engine === 'claude') await verifyFirstClaudeTurn();
+    const { session, verify } = await openNewProject(engine);
     const before = calls.length;
     const text = '';
     await request({ engine, action: 'send', id: session.id, text,
@@ -129,13 +243,14 @@ try {
     assert.ok(calls.length > before, `${engine} must use the GUI account route`);
     assert.ok(history.entries.some(entry => entry.text.includes('Remote AI account route verified.')), JSON.stringify(history));
     assert.equal(history.session.model, 'remoteai-test-model');
+    await verify();
     assert.ok(calls.slice(before).some(call => call.messages?.some(message => Array.isArray(message.content)
       && message.content.some(block => block.type === 'image' && block.source?.media_type === 'image/png'
         && block.source?.data === imageData))), `${engine} must deliver image bytes to the model route`);
     const source = history.entries.find(entry => entry.role === 'user' && entry.images?.length)?.images[0];
     assert.ok(source, `${engine} must retain image history`);
     assert.equal(await request({ engine, action: 'image', id: session.id, source }), imageUrl);
-    const note = resolve(root, 'fixture-' + engine + '.md');
+    const note = resolve(session.cwd, 'fixture-' + engine + '.md');
     await writeFile(note, 'Agent Hub local file verification.');
     const attachments = [{ kind: 'file', name: 'fixture-' + engine + '.md', path: note }];
     const queued = 'Queued ' + crypto.randomUUID();
@@ -144,6 +259,7 @@ try {
     const delivered = await waitForTurn({ engine, id: session.id }, queued);
     assert.deepEqual(delivered.entries.find(item => item.text === queued).attachments, attachments);
     assert.ok(calls.slice(before).some(call => JSON.stringify(call.messages).includes(attachments[0].name)));
+    if (engine === 'claude') await verifyClaudeControls(session.id, delivered, attachments);
     await request({ engine, action: 'archive', id: session.id });
     await worker.close(); worker = createWorker(workerOptions);
     const restored = await request({ engine, action: 'read', id: session.id });

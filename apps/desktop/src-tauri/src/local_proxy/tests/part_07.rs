@@ -61,6 +61,7 @@
             model_api_formats: Default::default(),
             image_input_models: Vec::new(),
             image_input_models_configured: false,
+            image_upload_enabled: None,
             context_window: None,
             model_selection_controlled_by_codex: false,
             fast_mode_enabled: false,

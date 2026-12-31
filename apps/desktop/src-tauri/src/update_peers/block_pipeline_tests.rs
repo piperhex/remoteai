@@ -129,6 +129,14 @@ async fn an_empty_swarm_discovers_a_new_source_without_restarting_download() {
         }
     });
     artifact.url = "http://127.0.0.1:9/unavailable".into();
+    let available = service.availability.clone();
+    let announced = artifact.id.clone();
+    let notify = tokio::spawn(async move {
+        while available.receiver_count() == 0 {
+            tokio::task::yield_now().await;
+        }
+        available.send_replace(Some(announced));
+    });
     let mut leases = Vec::new();
     let result = tokio::time::timeout(
         Duration::from_secs(25),
@@ -136,6 +144,7 @@ async fn an_empty_swarm_discovers_a_new_source_without_restarting_download() {
     )
     .await;
     drop(leases);
+    notify.await.unwrap();
     let seed_result = if serving.is_finished() {
         Some(serving.await.unwrap())
     } else {

@@ -5,7 +5,7 @@ import { MoreHorizontal } from 'lucide-react';
 import type { Account } from '../../types';
 import type { Translate } from '../../i18n';
 import { ClaudeAccountModal } from '../../../../../shared/accounts/ClaudeAccountModal';
-import { localClaudeAccounts } from '../../../../../shared/accounts/claudeAccounts';
+import { localClaudeAccounts } from '../../api/claudeLogin';
 
 export function ClaudeAccountActions({ account, busy, onSwitch, onDeactivate, onRefresh, onDelete, t }: {
   account: Account; busy: boolean; onSwitch: (id: string) => void; onDeactivate: (id: string) => void;

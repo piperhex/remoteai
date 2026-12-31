@@ -164,6 +164,9 @@ fn persist(app: &AppHandle, source: &Path, mut snapshot: Snapshot) -> Result<Sna
     snapshot.size = result?;
     snapshot.received = snapshot.size;
     snapshot.id = id;
+    if let Some(url) = snapshot.download_url.take() {
+        snapshot.can_copy_link = super::links::store(app, &snapshot.id, url).is_ok();
+    }
     snapshot.created_at = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()

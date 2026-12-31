@@ -21,7 +21,7 @@ const PLI_INTERVAL: Duration = Duration::from_millis(250);
 const MAX_RTT: Duration = Duration::from_secs(5);
 const NTP_TICKS: f64 = 65536.0;
 const LOW_DELAY: Duration = Duration::from_millis(75);
-const CURRENT_REPORT: Duration = Duration::from_millis(750);
+pub(super) const CURRENT_REPORT: Duration = Duration::from_millis(750);
 
 /// Timestamp each network measurement independently; keyframe requests do not refresh network evidence.
 #[derive(Clone, Copy)]

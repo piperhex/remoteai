@@ -4,8 +4,7 @@ use serde::Deserialize;
 use std::{sync::Arc, time::Duration};
 
 const RELEASE_API: &str = "https://api.github.com/repos/piperhex/remoteai-native/releases/latest";
-const POLL_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
-const IDLE_DELAY: Duration = Duration::from_secs(60);
+const ELIGIBILITY_CHECK: Duration = Duration::from_secs(15);
 
 #[derive(Deserialize)]
 struct Release {
@@ -39,33 +38,50 @@ pub(super) fn official_url(value: &str) -> bool {
     })
 }
 
-pub(super) async fn run(service: Arc<Service>) {
+pub(super) async fn run(
+    service: Arc<Service>,
+    mut releases: tokio::sync::watch::Receiver<Option<(String, String)>>,
+) {
     loop {
-        tokio::time::sleep(IDLE_DELAY).await;
-        // Stay out of active update downloads/uploads and do not fetch while signed out.
-        if service.broker.borrow().is_none()
-            || !service.policy.preferences().prepare_android
-            || !service.policy.allows_upload()
-            || service.downloads.available_permits() == 0
-            || service.uploads.available_permits() < super::MAX_UPLOADS
-        {
-            continue;
+        let pending = releases.borrow_and_update().clone();
+        if let Some((base, _)) = pending {
+            tokio::select! {
+                result = prepare(&service, &base) => {
+                    if let Err(error) = result {
+                        eprintln!("Android update sharing cache unavailable: {error}");
+                    }
+                }
+                changed = releases.changed() => {
+                    if changed.is_err() { return; }
+                    continue;
+                }
+            }
         }
-        if let Err(error) = cache_while_allowed(&service).await {
-            eprintln!("Android update sharing cache unavailable: {error}");
+        if releases.changed().await.is_err() {
+            return;
         }
-        tokio::time::sleep(POLL_INTERVAL).await;
     }
 }
 
-async fn cache_while_allowed(service: &Arc<Service>) -> Result<()> {
+fn eligible(service: &Service, base: &str) -> bool {
+    service.mirror_base.borrow().as_deref() == Some(base)
+        && service.broker.borrow().is_some()
+        && service.policy.preferences().prepare_android
+        && service.policy.allows_upload()
+}
+
+async fn prepare(service: &Arc<Service>, base: &str) -> Result<()> {
+    // Only inspect local availability until eligible. A new release is the sole network trigger.
+    while !eligible(service, base)
+        || service.downloads.available_permits() == 0
+        || service.uploads.available_permits() < super::MAX_UPLOADS
+    {
+        tokio::time::sleep(ELIGIBILITY_CHECK).await;
+    }
     tokio::select! {
         result = cache_latest(service) => result,
         _ = async {
-            while service.broker.borrow().is_some()
-                && service.policy.preferences().prepare_android
-                && service.policy.allows_upload()
-            {
+            while eligible(service, base) {
                 tokio::time::sleep(Duration::from_secs(1)).await;
             }
         } => Err(Error::Unavailable),

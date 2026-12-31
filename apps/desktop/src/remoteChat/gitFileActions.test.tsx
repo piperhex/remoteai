@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useRemoteGit, type RemoteGit } from '../../../../shared/remote-chat/useRemoteGit';
-import { createAsyncGitFixture } from '../../../../shared/remote-chat/testing/gitFixture';
+import { createAsyncGitFixture, deletionFixtureFiles } from '../../../../shared/remote-chat/testing/gitFixture';
 
 let client: ReturnType<typeof createAsyncGitFixture>;
 let panel: RemoteGit;
@@ -144,4 +144,51 @@ it('keeps folder versions and HEAD captured before a refresh and ignores an empt
   expect(client.fileAction).toHaveBeenCalledWith({ cwd: '/project', action: 'rollback', head, files });
   expect(panel.fileAction).not.toBeNull();
   expect(panel.error).toBe('文件已变化');
+});
+
+it('keeps the original effects and unstages only advertised additions in a single request', async () => {
+  const files = deletionFixtureFiles();
+  const next = { ...panel.changes!, files };
+  vi.spyOn(client, 'changes').mockResolvedValue(next);
+  await act(async () => panel.refresh());
+  await act(async () => panel.requestFileAction('delete', files));
+  expect(panel.fileAction?.deleteEffects).toEqual(new Map([
+    ['docs/guide.md', 'unstage'], ['docs/manual.md', 'keep'], ['draft.md', 'keep'],
+  ]));
+  await act(async () => panel.cancelFileAction());
+  expect(client.fileAction).not.toHaveBeenCalled();
+  await act(async () => panel.requestFileAction('delete', files));
+  vi.mocked(client.changes).mockResolvedValue({ ...next, files: [] });
+  await act(async () => panel.refresh());
+  expect(panel.fileAction?.deleteEffects?.get('docs/guide.md')).toBe('unstage');
+  await act(async () => panel.confirmFileAction());
+  expect(client.fileAction).toHaveBeenCalledExactlyOnceWith({
+    action: 'deleteAndUnstageAdded', cwd: '/project', head: next.head,
+    files: files.map(({ path, version }) => ({ path, version })),
+  });
+});
+
+it('preserves staging for additions on older hosts and edits after staging', async () => {
+  const [added, , edited] = deletionFixtureFiles();
+  const files = [{ ...added, unstageOnDelete: undefined }, edited];
+  vi.spyOn(client, 'changes').mockResolvedValue({ ...panel.changes!, files });
+  await act(async () => panel.refresh());
+  await act(async () => panel.requestFileAction('delete', files));
+  expect([...panel.fileAction!.deleteEffects!.values()]).toEqual(['keep', 'keep']);
+  await act(async () => panel.confirmFileAction());
+  expect(client.fileAction).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ action: 'delete' }));
+});
+
+it('does not retry an unconfirmed legacy delete after an ambiguous host failure', async () => {
+  const files = deletionFixtureFiles().slice(0, 1);
+  vi.spyOn(client, 'changes').mockResolvedValue({ ...panel.changes!, files });
+  vi.mocked(client.fileAction).mockRejectedValueOnce(new Error('Connection lost'));
+  await act(async () => panel.refresh());
+  await act(async () => panel.requestFileAction('delete', files));
+  await act(async () => panel.confirmFileAction());
+  expect(client.fileAction).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    action: 'deleteAndUnstageAdded',
+  }));
+  expect(panel.fileAction?.deleteEffects?.get(files[0].path)).toBe('unstage');
+  expect(panel.error).toBeTruthy();
 });

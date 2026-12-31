@@ -48,9 +48,9 @@ for (const width of [320, 390]) for (const theme of ['light', 'dark']) {
     test.setTimeout(120_000);
     await page.setViewportSize({ width, height: 844 });
     const relay = await setupLounge(page, true);
+    await page.addInitScript(value => localStorage.setItem('codex-switch.web.theme.v1', value), theme);
     await page.goto('http://127.0.0.1:1486/web/'); await relay.ready();
-    await page.evaluate(value => document.documentElement.dataset.theme = value, theme);
-    await page.locator('.mobile-tabbar').getByText('发现', { exact: true }).click();
+    await page.getByRole('tab', { name: '发现', exact: true }).click();
     await page.locator('.discovery-lounge').click();
     await page.getByRole('button', { name: '群聊', exact: true }).click();
     for (let index = 0; index < count; index++) relay.frame({ type: 'message', id: `timeline-${index}`,
@@ -64,7 +64,8 @@ for (const width of [320, 390]) for (const theme of ['light', 'dark']) {
     await search.clear();
     await expect(screen(page).getByText(messageText(319), { exact: true })).toBeInViewport();
     await expect(screen(page).locator('h1')).toHaveCSS('color', theme === 'dark' ? 'rgb(237, 242, 244)' : 'rgb(32, 43, 51)');
-    await page.screenshot({ path: `../../.codex-tmp/lounge-history/web-${width}-${theme}-latest.png` });
+    const shots = { animations: 'disabled', caret: 'initial' } as const;
+    await page.screenshot({ ...shots, path: `../../.codex-tmp/lounge-history/web-${width}-${theme}-latest.png` });
     expect(await screen(page).locator('.lounge-history-message').count()).toBeLessThan(25);
     await checkPreloadAnchor(page);
     // Every loaded page is chronological and exclusive; traverse beyond the bounded 150-record cache.
@@ -74,7 +75,7 @@ for (const width of [320, 390]) for (const theme of ['light', 'dark']) {
     }
     await expect(screen(page).getByText(messageText(0), { exact: true })).toBeInViewport();
     await expect(screen(page).locator('.lounge-history-date').first()).toBeVisible();
-    await page.screenshot({ path: `../../.codex-tmp/lounge-history/web-${width}-${theme}-oldest.png` });
+    await page.screenshot({ ...shots, path: `../../.codex-tmp/lounge-history/web-${width}-${theme}-oldest.png` });
     for (let attempt = 0; attempt < 12; attempt++) {
       await scrollEnd(page, 'newer');
       if (await screen(page).getByText(messageText(319), { exact: true }).isVisible()) break;
@@ -84,7 +85,7 @@ for (const width of [320, 390]) for (const theme of ['light', 'dark']) {
     await page.context().setOffline(true);
     await search.fill('记录 007'); await expect(screen(page).locator('.lounge-history-message')).toHaveCount(1);
     await expect(screen(page)).toContainText(messageText(7));
-    await page.screenshot({ path: `../../.codex-tmp/lounge-history/web-${width}-${theme}-search.png` });
+    await page.screenshot({ ...shots, path: `../../.codex-tmp/lounge-history/web-${width}-${theme}-search.png` });
     await screen(page).locator('.lounge-bubble').click({ button: 'right' });
     await expect(page.getByRole('menuitem', { name: '引用回复', exact: true })).toBeVisible();
     await page.locator('.lounge-mobile-menu-backdrop').click({ position: { x: 2, y: 2 } });
@@ -93,7 +94,7 @@ for (const width of [320, 390]) for (const theme of ['light', 'dark']) {
     const touch = { pointerType: 'touch', pointerId: 1, isPrimary: true, button: 0,
       clientX: bounds.x + bounds.width / 2, clientY: bounds.y + bounds.height / 2 };
     await bubble.dispatchEvent('pointerdown', touch);
-    await expect(page.getByRole('menuitem')).toHaveText(['复制', '引用回复']);
+    await expect(page.getByRole('menuitem')).toHaveText(['复制', '引用回复', '引用到 Agent Hub']);
     await bubble.dispatchEvent('pointerup', touch);
     await page.locator('.lounge-mobile-menu-backdrop').click({ position: { x: 2, y: 2 } });
     await screen(page).getByRole('button', { name: '返回聊天', exact: true }).click();
@@ -105,7 +106,7 @@ test('mobile private history preserves conversation scope and updates read recei
   await page.setViewportSize({ width: 390, height: 844 });
   const relay = await setupLounge(page, true);
   await page.goto('http://127.0.0.1:1486/web/'); await relay.ready();
-  await page.locator('.mobile-tabbar').getByText('发现', { exact: true }).click();
+  await page.getByRole('tab', { name: '发现', exact: true }).click();
   await page.locator('.discovery-lounge').click();
   relay.push('只在群聊显示'); relay.private('你好，下午一起讨论一下设计方案？');
   await page.getByRole('button', { name: '与 bob 私聊', exact: true }).click();
@@ -117,5 +118,7 @@ test('mobile private history preserves conversation scope and updates read recei
   relay.receipt(relay.sent[0].id, 'read');
   await expect(screen(page).getByRole('img', { name: '对方已阅读', exact: true })).toBeVisible();
   await expect(screen(page)).not.toContainText('只在群聊显示');
-  await page.screenshot({ path: '../../.codex-tmp/lounge-history/web-390-light-private.png', animations: 'disabled' });
+  await page.screenshot({
+    path: '../../.codex-tmp/lounge-history/web-390-light-private.png', animations: 'disabled', caret: 'initial',
+  });
 });

@@ -4,6 +4,7 @@ import type { Provider } from '../../../types';
 import type { Language, Translate } from '../../../i18n';
 import { hasMarketPage } from '../../../../../../shared/provider-market/pageLink';
 import { marketText } from '../../../../../../shared/provider-market/i18n';
+import { FingerprintButton } from '../../../../../../shared/accounts/fingerprint';
 
 export function ProviderActions({ provider, options }: {
   provider: Provider;
@@ -55,6 +56,7 @@ export function ProviderActions({ provider, options }: {
           </Button>
         </Tooltip>
       )}
+      {provider.supportsFingerprint && <FingerprintButton source={{ kind: 'provider', id: provider.id }} />}
       <Button size="small" className="table-icon-button" icon={<Pencil size={14} />}
         aria-label={t("providers.tooltip.edit")} onClick={() => onEdit(provider)} />
       <Popconfirm title={t("providers.delete.title")} description={t("providers.delete.description")}

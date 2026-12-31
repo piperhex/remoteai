@@ -9,6 +9,8 @@ pub(super) struct SessionEpoch {
     pub(super) refresh: super::refresh_flight::RefreshFlight,
     pub(super) ssh_cache: super::ssh_profiles::cache::SessionCache,
     pub(super) mail_http: super::mailbox::MailHttp,
+    pub(super) quotas: Mutex<official_usage::QuotaCache>,
+    pub(super) rotations: Mutex<account_auth_sync::Pending>,
 }
 
 impl Default for SessionEpoch {
@@ -18,6 +20,8 @@ impl Default for SessionEpoch {
             refresh: Default::default(),
             ssh_cache: Default::default(),
             mail_http: Default::default(),
+            quotas: Default::default(),
+            rotations: Default::default(),
         }
     }
 }
@@ -36,6 +40,33 @@ pub(super) struct SessionSnapshot {
     pub(super) refresh_version: u64,
     base_url: Option<String>,
     user_id: Option<String>,
+}
+
+/// Bind incoming messages to the login that authenticated the control socket.
+/// A token refresh stays valid. Signing in again, even with the same account, drops old calls.
+#[derive(Clone)]
+pub(crate) struct HookSession(std::sync::Weak<SessionEpoch>);
+
+impl HookSession {
+    pub(super) fn capture(credentials: &CloudCredentials) -> Result<Self, String> {
+        credentials
+            .session
+            .as_ref()
+            .map(|session| Self(Arc::downgrade(&session.epoch)))
+            .ok_or_else(|| SessionError::Changed.to_string())
+    }
+
+    pub(crate) fn current<R: Runtime>(&self, app: &tauri::AppHandle<R>) -> bool {
+        self.current_epoch(app).is_some()
+    }
+
+    pub(super) fn current_epoch<R: Runtime>(
+        &self,
+        app: &tauri::AppHandle<R>,
+    ) -> Option<Arc<SessionEpoch>> {
+        let current = epoch(app).ok()?;
+        self.0.ptr_eq(&Arc::downgrade(&current)).then_some(current)
+    }
 }
 
 /// Login attempts supersede older attempts without cancelling the current login.
@@ -58,7 +89,7 @@ fn lifecycle<R: Runtime>(app: &tauri::AppHandle<R>) -> tauri::State<'_, Lifecycl
     app.state::<Lifecycle>()
 }
 
-fn epoch<R: Runtime>(app: &tauri::AppHandle<R>) -> Result<Arc<SessionEpoch>, String> {
+pub(super) fn epoch<R: Runtime>(app: &tauri::AppHandle<R>) -> Result<Arc<SessionEpoch>, String> {
     lifecycle(app)
         .epoch
         .lock()
@@ -80,6 +111,7 @@ pub(super) fn expire_cloud_epoch<R: Runtime>(app: &tauri::AppHandle<R>) -> Resul
         .epoch
         .lock()
         .map_err(|_| SessionError::Unavailable.to_string())? = Arc::default();
+    client_updates::invalidate(app);
     if let Some(listener) = app.try_state::<BrowserSessionChanged>() {
         (listener.0)();
     }

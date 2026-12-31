@@ -189,7 +189,7 @@ export function useProviderManager(
   t: Translate,
   cloudSync?: ProviderCloudSync,
 ) {
-  const { providers, aggregateApis, localProxy, loading, load, setLocalProxy } = useProviderData(notify);
+  const { providers, aggregateApis, localProxy, loading, load, setLocalProxy, refreshAggregateApis } = useProviderData(notify);
   const [busyProviderId, setBusyProviderId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [proxyBusy, setProxyBusy] = useState(false);
@@ -766,7 +766,7 @@ export function useProviderManager(
   return {
     providers,
     aggregateApis,
-    refreshAggregateApis: load,
+    refreshAggregateApis,
     localProxy,
     loading,
     busyProviderId,

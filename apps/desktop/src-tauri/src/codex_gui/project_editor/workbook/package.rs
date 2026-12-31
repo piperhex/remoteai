@@ -1,5 +1,7 @@
 use super::*;
-use roxmltree::{Document, Node, ParsingOptions};
+use office::part;
+pub(super) use office::xml;
+use roxmltree::Node;
 use std::collections::HashSet;
 
 pub(super) const MAIN: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
@@ -10,57 +12,8 @@ const BOOK: &str = "xl/workbook.xml";
 const BOOK_TYPE: &str =
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml";
 
-pub(super) fn xml(source: &str) -> Result<Document<'_>> {
-    // A legacy encoding can be pure ASCII before an edit. Inserting UTF-8 text would silently change its meaning.
-    if let Some(rest) = source
-        .trim_start_matches('\u{feff}')
-        .strip_prefix("<?xml")
-        .filter(|rest| rest.starts_with(char::is_whitespace))
-    {
-        let declaration = rest.split_once("?>").ok_or(GuiError::FileRead)?.0;
-        if let Some((_, encoding)) = declaration.split_once("encoding") {
-            let value = encoding
-                .trim_start()
-                .strip_prefix('=')
-                .ok_or(GuiError::FileRead)?
-                .trim_start();
-            let quote = value
-                .chars()
-                .next()
-                .filter(|c| matches!(c, '\'' | '"'))
-                .ok_or(GuiError::FileRead)?;
-            let name = value[1..].split_once(quote).ok_or(GuiError::FileRead)?.0;
-            if !name.eq_ignore_ascii_case("utf-8") {
-                return Err(GuiError::FileRead);
-            }
-        }
-    }
-    Document::parse_with_options(
-        source,
-        ParsingOptions {
-            nodes_limit: 160_000,
-            ..Default::default()
-        },
-    )
-    .map_err(|_| GuiError::FileRead)
-}
 pub(super) fn named(node: Node<'_, '_>, name: &str) -> bool {
     node.has_tag_name((MAIN, name))
-}
-pub(super) fn part(archive: &mut Archive<'_>, name: &str) -> Result<String> {
-    let zipped = archive.by_name(name).map_err(|_| GuiError::FileRead)?;
-    if zipped.size() > MAX_PART {
-        return Err(GuiError::FileTooLarge);
-    }
-    let mut value = String::new();
-    zipped
-        .take(MAX_PART + 1)
-        .read_to_string(&mut value)
-        .map_err(|_| GuiError::FileRead)?;
-    if value.len() as u64 > MAX_PART {
-        return Err(GuiError::FileTooLarge);
-    }
-    Ok(value)
 }
 
 struct Link {

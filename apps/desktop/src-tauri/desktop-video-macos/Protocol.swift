@@ -1,23 +1,40 @@
+import CoreVideo
 import Foundation
 
 enum DesktopVideoError: Error {
-    case invalidArguments, unavailableDisplay, encoding, invalidPacket
+    case invalidArguments, unavailableDisplay, screenPermission, unavailableHEVC, encoding, invalidPacket
 }
 
 struct CaptureOptions {
+    enum Tablet: String {
+        case avc = "--tablet-avc"
+        case hevc = "--tablet-hevc"
+    }
     let display: UInt32
     let width: Int
     let height: Int
     let fps: Int
     let bitrate: Int
+    let tablet: Tablet?
+    var hevc: Bool { tablet == .hevc }
+    var pixelFormat: OSType {
+        // Capture the encoder's native YUV format to avoid converting a full RGB tablet frame.
+        tablet == nil ? kCVPixelFormatType_32BGRA : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+    }
+    var bitrates: ClosedRange<Int> { Self.bitrates(tablet) }
+    private static func bitrates(_ tablet: Tablet?) -> ClosedRange<Int> {
+        200_000...(tablet == nil ? 32_000_000 : 64_000_000)
+    }
 
     init(arguments: [String]) throws {
-        guard arguments.count == 5, let display = UInt32(arguments[0]),
+        let tablet = arguments.last.flatMap(Tablet.init(rawValue:))
+        guard arguments.count == 5 || (arguments.count == 6 && tablet != nil),
+              let display = UInt32(arguments[0]),
               let width = Int(arguments[1]), let height = Int(arguments[2]),
               let fps = Int(arguments[3]), let bitrate = Int(arguments[4]),
-              (2...2560).contains(width), (2...16384).contains(height),
-              width % 2 == 0, height % 2 == 0, (1...144).contains(fps),
-              (200_000...32_000_000).contains(bitrate) else {
+              Self.supports(width: width, height: height, tablet: tablet),
+              width % 2 == 0, height % 2 == 0, ((tablet == nil ? 1 : 24)...144).contains(fps),
+              Self.bitrates(tablet).contains(bitrate) else {
             throw DesktopVideoError.invalidArguments
         }
         self.display = display
@@ -25,6 +42,12 @@ struct CaptureOptions {
         self.height = height
         self.fps = fps
         self.bitrate = bitrate
+        self.tablet = tablet
+    }
+
+    private static func supports(width: Int, height: Int, tablet: Tablet?) -> Bool {
+        if tablet == nil { return (2...2560).contains(width) && (2...16384).contains(height) }
+        return (320...4096).contains(width) && (320...4096).contains(height) && width * height <= 4096 * 2304
     }
 }
 

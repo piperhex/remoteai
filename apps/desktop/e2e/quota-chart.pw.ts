@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("quota charts support polling and navigation in development mode", async ({ page }) => {
+test("quota charts refresh on demand and retain navigation in development mode", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.addInitScript(() => {
@@ -18,6 +18,9 @@ test("quota charts support polling and navigation in development mode", async ({
 
   const updated = page.getByText(/最近 \d+ 周 · 更新于/).first();
   const previousUpdate = await updated.textContent();
+  await page.waitForTimeout(2100);
+  await expect(updated).toHaveText(previousUpdate ?? "");
+  await page.getByRole("button", { name: "刷新", exact: true }).click();
   await expect(updated).not.toHaveText(previousUpdate ?? "");
   await page.getByText("剩余额度", { exact: true }).click();
   await expect(chart).toHaveAttribute("aria-label", /展示每次刷新的剩余额度/);
@@ -28,7 +31,7 @@ test("quota charts support polling and navigation in development mode", async ({
   await expect(chart.locator("canvas").first()).toBeVisible();
 
   await page.getByRole("button", { name: "账户管理", exact: true }).click();
-  await expect(page.getByRole("button", { name: "工具箱", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "ChatGPT工具", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "发现", exact: true }).click();
   await page.getByRole("button", { name: "Token 汇总", exact: true }).click();
   await expect(chart.locator("canvas").first()).toBeVisible();

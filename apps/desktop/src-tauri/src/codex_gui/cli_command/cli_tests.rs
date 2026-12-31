@@ -1,6 +1,8 @@
 //! Uses the installed CLI and local HTTP fixtures; no account or model credits are needed.
 mod fixture;
 mod paged_history;
+mod side_chat;
+mod webhook;
 
 use serde_json::{json, Value};
 use std::{path::Path, process::Stdio, time::Duration};
@@ -15,6 +17,14 @@ const TEST_NAME: &str = concat!(
     "real_cli_bypasses_proxy_for_models_and_repeated_turns"
 );
 const TIMEOUT: Duration = Duration::from_secs(30);
+
+#[cfg(windows)]
+pub(in crate::codex_gui) async fn local_model(home: &Path) -> impl Fn() -> Vec<Value> {
+    let cli = std::env::var_os("CODEX_GUI_TEST_CLI").unwrap();
+    let local = fixture::Server::local(model_catalog(Path::new(&cli)).await);
+    write_config(home, &local.url);
+    move || local.bodies.lock().unwrap().clone()
+}
 
 #[test]
 #[ignore = "Set CODEX_GUI_TEST_CLI to an installed Codex binary; local fixtures only"]
@@ -175,9 +185,8 @@ struct Client {
 
 impl Client {
     async fn start(executable: &Path, home: &Path) -> Self {
-        let mut command = super::new(executable);
+        let mut command = super::app_server(executable).await;
         command
-            .arg("app-server")
             .env("CODEX_HOME", home)
             .current_dir(home)
             .stdin(Stdio::piped())

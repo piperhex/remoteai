@@ -7,7 +7,7 @@ import type { GuiState, Settings, Thread, Turn } from "../../../../../shared/con
 interface RetrySendHost {
   getSnapshot: () => GuiState;
   patch: (patch: Partial<GuiState>) => void;
-  selection: (threadId: string) => Promise<Pick<Settings, "model" | "effort">>;
+  selection: (threadId: string) => Promise<Pick<Settings, "model" | "effort"> & Partial<Pick<Settings, "access">>>;
   catalogGuard: () => () => boolean;
   acceptTurn: (threadId: string, turn: Turn) => void;
   report: (error: unknown) => void;
@@ -18,12 +18,11 @@ interface RetrySendHost {
 export async function sendCapacityRetry(host: RetrySendHost, threadId: string, canSend: () => boolean) {
   if (!canSend()) return false;
   const state = host.getSnapshot();
-  const access = state.settings.access;
   const cwd = state.projectOverrides[threadId];
   const currentCatalog = host.catalogGuard();
   host.patch({ sending: true, pendingRequest: { threadId, startedAtMs: Date.now() } });
   try {
-    const { model, effort } = await host.selection(threadId);
+    const { model, effort, access = state.settings.access } = await host.selection(threadId);
     if (modelSelectionError(host.getSnapshot().models, { model, effort })) return false;
     if (!canSend() || !currentCatalog()) return false;
     const { thread } = await guiApi.request<{ thread: Thread }>({ operation: "resume", threadId, access, cwd });

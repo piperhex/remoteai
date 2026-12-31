@@ -46,7 +46,7 @@ pub(crate) struct MappingDocument {
     supports_link_protocol: Option<bool>,
 }
 
-fn valid_document(document: &MappingDocument) -> bool {
+pub(super) fn valid_document(document: &MappingDocument) -> bool {
     document.mappings.len() <= 8
         && document.mappings.iter().all(|entry| {
             valid_id(&entry.id)
@@ -84,7 +84,7 @@ fn valid_local_domain(domain: &str) -> bool {
         })
 }
 
-fn valid_id(value: &str) -> bool {
+pub(super) fn valid_id(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 128
         && value

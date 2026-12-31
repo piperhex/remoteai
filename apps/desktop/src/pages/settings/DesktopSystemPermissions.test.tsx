@@ -1,7 +1,5 @@
-import { resources as clientResources } from '@remoteai/i18n/client';
-const english: Readonly<Record<string, string>> = clientResources.en;
-const russianCopy: Readonly<Record<string, string>> = clientResources.ru;
 // @vitest-environment jsdom
+import { expectEnglishAndRussian } from '../../../scripts/testing/clientMessages';
 import { readFileSync } from 'node:fs';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -17,7 +15,6 @@ vi.mock('../../../../../shared/platform/localBackend', async () => await import(
 let root: Root;
 let container: HTMLDivElement;
 const han = /[一-鿿]/;
-const russian: Readonly<Record<string, string>> = russianCopy;
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -67,10 +64,5 @@ it('has English and Russian copy for every semantic key in the block and its hoo
     .flatMap(file => [...readFileSync(new URL(file, import.meta.url), 'utf8').matchAll(/["'](client\.[^"'\n]+)["']/g)])
     .map(match => match[1]);
   expect(sources.length).toBeGreaterThan(20);
-  for (const source of sources) {
-    expect(english[source], source).toBeTruthy();
-    expect(russian[source], source).toBeTruthy();
-    expect(english[source], source).not.toMatch(han);
-    expect(russian[source], source).not.toMatch(han);
-  }
+  for (const source of sources) expectEnglishAndRussian(source);
 });

@@ -29,6 +29,10 @@ pub(crate) struct Credentials {
 
 impl Credentials {
     pub(crate) fn endpoint(&self) -> &'static str {
+        #[cfg(test)]
+        if let Some(url) = super::tests::TEST_ENDPOINT.get() {
+            return url;
+        }
         if self.tier.starts_with("g1-pro-") || self.tier.starts_with("g1-ultra-") {
             DAILY_URL
         } else {
@@ -103,6 +107,7 @@ fn update_token(credentials: &mut Credentials, value: &Value) -> Result<()> {
 pub(super) fn exchange(
     code: &str,
     verifier: &str,
+    redirect: &str,
     oauth: &OAuthClient,
 ) -> Result<(String, String, Credentials)> {
     let value = token(
@@ -111,7 +116,7 @@ pub(super) fn exchange(
             ("grant_type", "authorization_code"),
             ("code", code),
             ("code_verifier", verifier),
-            ("redirect_uri", REDIRECT),
+            ("redirect_uri", redirect),
         ],
     )?;
     let mut credentials = Credentials {

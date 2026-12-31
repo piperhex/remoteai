@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import type { ChatLink } from '../../../../shared/remote-chat/link';
 import type { BulkOpen } from '../../../../shared/remote-chat/bulkControl';
+import type { BinaryChannel } from '../../../../shared/remote-chat/bulkTransport';
 import { bulkAssert } from '../../../../shared/remote-chat/bulkLimits';
 import { decodeNativeBulkBatch } from '../../../../shared/remote-chat/nativeBulkChannel';
 import { fileDownloadByteLimit } from '../../../../shared/remote-chat/policy';
@@ -14,7 +15,7 @@ interface NativeSent { usefulBytes: number; wireBytes: number }
 
 /** Rust reads, verifies and encrypts each bounded batch; plaintext never crosses the WebView bridge. */
 export class NativeBulkSender {
-  private outgoing = Promise.resolve();
+  private readonly outgoing = new Map<BinaryChannel | undefined, Promise<void>>();
   private closed = false;
   private constructor(private readonly options: SourceOptions) {}
 
@@ -32,8 +33,15 @@ export class NativeBulkSender {
     } finally { key.fill(0); }
   }
 
-  send(request: BatchRequest, consume: (records: readonly Uint8Array[]) => Promise<void>) {
-    const sent = this.outgoing.then(async () => {
+  // Rust allocates sequences under the file lock. Each ordered socket can drain independently.
+  private enqueue<T>(lane: BinaryChannel | undefined, send: () => Promise<T>) {
+    const sent = (this.outgoing.get(lane) ?? Promise.resolve()).then(send);
+    this.outgoing.set(lane, sent.then(() => undefined, () => { this.closed = true; }));
+    return sent;
+  }
+
+  send(request: BatchRequest, consume: (records: readonly Uint8Array[]) => Promise<void>, lane?: BinaryChannel) {
+    return this.enqueue(lane, async () => {
       bulkAssert(!this.closed, 'CANCELLED');
       const { open, manifestId, link } = this.options;
       const bytes = await invoke<ArrayBuffer>('codex_gui_file_bulk_sender_read', { request: {
@@ -46,13 +54,10 @@ export class NativeBulkSender {
       bulkAssert(records.length > 0, 'INVALID_RECORD');
       await consume(records);
     });
-    // Keep allocation of native nonces and transmission in the same order across both active blocks.
-    this.outgoing = sent.catch(() => { this.closed = true; });
-    return sent;
   }
 
-  sendDirect(request: BatchRequest, target: NativeTarget, beforeSend: () => void) {
-    const sent = this.outgoing.then(async () => {
+  sendDirect(request: BatchRequest, target: NativeTarget, beforeSend: () => void, lane?: BinaryChannel) {
+    return this.enqueue(lane, async () => {
       bulkAssert(!this.closed, 'CANCELLED'); beforeSend();
       const { open, manifestId, link } = this.options;
       const shared = link.bulk?.shared === true;
@@ -64,8 +69,6 @@ export class NativeBulkSender {
       bulkAssert(!this.closed, 'CANCELLED');
       return result;
     });
-    this.outgoing = sent.then(() => undefined).catch(() => { this.closed = true; });
-    return sent;
   }
 
   destroy() { this.closed = true; }

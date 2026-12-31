@@ -27,15 +27,23 @@ pub(in crate::cloud) fn upload_sync_records<R: Runtime>(
     let records = records.map_err(|error| error.to_string())?;
     sync_records(kind, records, |method, path, body| {
         let reading = method == Method::GET;
-        let response = cloud_request(
-            context.app,
-            context.client,
-            context.settings,
-            context.credentials,
-            method,
-            path,
-            body,
-        )?;
+        let mut request = |body| {
+            cloud_request(
+                context.app,
+                context.client,
+                context.settings,
+                context.credentials,
+                method.clone(),
+                path,
+                body,
+            )
+        };
+        let response = match body {
+            Some(payload) if kind == "providers" && method == Method::PUT => {
+                super::provider_compat::put(payload, |row| request(Some(row)))?
+            }
+            _ => request(body)?,
+        };
         // Write-only roles can still upload. A denied read is never a synchronization receipt.
         if reading && response.status() == StatusCode::FORBIDDEN {
             return Ok(None);
@@ -119,7 +127,7 @@ fn needs_upload(local: &Value, remote: &Value) -> bool {
         || fields.keys().any(|key| {
             // Match server omission rules. In particular an omitted contextWindow clears it.
             let included = match key.as_str() {
-                "privateDetails" | "requestOptions" => !local[key].is_null(),
+                "privateDetails" | "requestOptions" | "imageUploadEnabled" => !local[key].is_null(),
                 "balanceScript" | "marketSource" => local.get(key).is_some(),
                 _ => true,
             };
@@ -128,6 +136,9 @@ fn needs_upload(local: &Value, remote: &Value) -> bool {
 }
 
 fn newer_field(local: &Value, remote: &Value, field: &str) -> bool {
+    if field == "imageUploadEnabled" && remote.get(field).is_some_and(Value::is_null) {
+        return true;
+    }
     let version = |row: &Value| {
         row["fieldModifiedAt"][field]
             .as_str()

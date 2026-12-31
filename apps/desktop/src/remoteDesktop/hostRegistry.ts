@@ -34,16 +34,23 @@ interface ActiveDisplay {
 export type DesktopHostSessionFactory = (settings: DesktopCaptureSettings, ice: IceServer[], expiresAt?: number,
   diagnostic?: ConnectionDiagnostic) => DesktopHostSession;
 
+type TabletRequest = (request: unknown, validUntil: () => number) => Promise<unknown>;
+
 /** Owner and ICE configuration come only from the authenticated coordinator. */
 export class RemoteDesktopHostRegistry {
   constructor(private readonly createSession: DesktopHostSessionFactory) {}
   private peers = new Map<string, {
     ice: IceServer[]; expiresAt?: number; diagnostic?: ConnectionDiagnostic; media?: NativeMediaFactory;
+    tablet?: TabletRequest;
   }>();
   private active = new Map<string, ActiveDisplay>();
-  register(owner: string, iceServers: IceServer[], expiresAt?: number) {
-    const expiry = typeof expiresAt === 'number' && Number.isFinite(expiresAt) ? expiresAt : this.peers.get(owner)?.expiresAt;
-    this.peers.set(owner, { ...this.peers.get(owner), ice: iceServers, expiresAt: expiry });
+  register(owner: string, iceServers: IceServer[], expiresAt?: number, tablet?: TabletRequest) {
+    // Only peer-open grants access. ICE changes and renewals preserve the original peer identity.
+    const peer = this.peers.get(owner) ?? { ice: iceServers, tablet, expiresAt: undefined };
+    const expiry = typeof expiresAt === 'number' && Number.isFinite(expiresAt) ? expiresAt : peer.expiresAt;
+    peer.ice = iceServers;
+    peer.expiresAt = expiry;
+    this.peers.set(owner, peer);
     for (const active of this.active.values()) {
       if (active.owner === owner && expiry) {
         void active.session.renew?.(expiry).catch(() => active.session.close());
@@ -62,6 +69,11 @@ export class RemoteDesktopHostRegistry {
     const body = object(value);
     const peer = this.peers.get(owner);
     if (!peer) throw new Error('请先连接电脑。');
+    if (body.action === 'tabletV1') {
+      const validUntil = () => this.peers.get(owner) === peer ? peer.expiresAt ?? 0 : 0;
+      if (!peer.tablet || validUntil() <= Date.now()) throw new Error('client.tabletDisplay.denied');
+      return peer.tablet(body.request, validUntil);
+    }
     if (body.action === 'permissions') {
       if (peer.expiresAt !== undefined && peer.expiresAt <= Date.now()) throw new Error('桌面连接已结束。');
       return desktopPermissionStatus();

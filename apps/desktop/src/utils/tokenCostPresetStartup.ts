@@ -1,4 +1,5 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "../../../../shared/platform/localBackend";
+import { clientUpdateSnapshot } from "../../../../shared/realtime/topicStore";
 import {
   applyTokenCostPresets, reloadCachedTokenCostPresets, TOKEN_COST_CATALOG_STORAGE_KEY,
   TOKEN_COST_REFERENCE_MODEL_EVENT,
@@ -9,7 +10,9 @@ let startupRequest: Promise<void> | undefined;
 // Called outside React so StrictMode and component remounts never repeat the startup fetch.
 export function refreshTokenCostPresetsOnce(): Promise<void> {
   startupRequest ??= invoke<unknown>("fetch_cloud_token_cost_presets")
-    .then((document) => { applyTokenCostPresets(document); })
+    .then((document) => {
+      if (clientUpdateSnapshot('token-cost-presets') === undefined) applyTokenCostPresets(document);
+    })
     .catch(() => { /* Offline startup retains the last validated cache or bundled prices. */ });
   return startupRequest;
 }

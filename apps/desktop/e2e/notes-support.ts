@@ -8,6 +8,7 @@ export const entry = (page: Page) => page.getByRole('button', { name: '笔记', 
 export const frame = (page: Page) => page.frameLocator('.notes-editor');
 export const body = (page: Page) => frame(page).locator('.vditor-ir [contenteditable=true]').first();
 export const rows = (page: Page) => page.locator('.notes-row');
+export const noteMenuItems = ['引用到 Agent Hub', '重命名', '导入 Markdown', '导出 Markdown', '删除'];
 export const title = (page: Page) => page.locator('.notes-name');
 export const sync = (page: Page) => page.getByRole('button', { name: '同步笔记' }).last().click();
 export { closeLibraryFile as back } from './library-navigation';
@@ -20,7 +21,7 @@ export async function capture(page: Page, name: string, showCaret = false) {
   await page.screenshot({
     path: '../../.codex-tmp/notes/screenshots/' + name + '.png', animations: 'disabled',
     caret: showCaret ? 'initial' : 'hide',
-    style: showCaret ? '[contenteditable], textarea { caret-animation: manual; }' : undefined,
+    style: showCaret ? '[contenteditable], textarea, input { caret-animation: manual; }' : undefined,
   });
 }
 

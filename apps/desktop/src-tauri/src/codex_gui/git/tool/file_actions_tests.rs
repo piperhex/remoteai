@@ -86,17 +86,158 @@ fn delete_removes_the_file_without_committing_or_touching_staging() {
     repo.git(&["add", "one.txt"]);
     repo.write("two.txt", "keep\n");
     repo.write("new.txt", "new\n");
+    repo.write("legacy.txt", "only staged copy\n");
+    repo.git(&["add", "legacy.txt"]);
     let head = changes::head(&repo.0);
     let staged = output(&repo.0, &["diff", "--cached"]).unwrap();
-    apply(&repo, Action::Delete, &["one.txt", "new.txt"]);
+    apply(&repo, Action::Delete, &["one.txt", "new.txt", "legacy.txt"]);
     assert!(!repo.0.join("one.txt").exists());
     assert!(!repo.0.join("new.txt").exists());
+    assert!(!repo.0.join("legacy.txt").exists());
     assert_eq!(
         fs::read_to_string(repo.0.join("two.txt")).unwrap(),
         "keep\n"
     );
     assert_eq!(changes::head(&repo.0), head);
     assert_eq!(output(&repo.0, &["diff", "--cached"]).unwrap(), staged);
+}
+
+#[test]
+fn confirmed_delete_unstages_only_unchanged_additions_in_the_selection() {
+    for initial in [true, false] {
+        let repo = Repo::new(initial);
+        repo.write("新增 [1].txt", "identical\n");
+        repo.write("新增 1.txt", "unselected\n");
+        repo.write("edited.txt", "staged\n");
+        repo.git(&["add", "."]);
+        repo.write("edited.txt", "edited after staging\n");
+        repo.write("untracked.txt", "local only\n");
+        let state = changes::read(&repo.0).unwrap();
+        let files = serde_json::to_value(&state.files).unwrap();
+        for file in files.as_array().unwrap() {
+            assert_eq!(
+                file.get("unstageOnDelete").is_some(),
+                file["status"] == "A "
+            );
+        }
+        apply(
+            &repo,
+            Action::DeleteAndUnstageAdded,
+            &["新增 [1].txt", "edited.txt", "untracked.txt"],
+        );
+        for path in ["新增 [1].txt", "edited.txt", "untracked.txt"] {
+            assert!(!repo.0.join(path).exists());
+        }
+        assert!(repo.0.join("新增 1.txt").exists());
+        assert_eq!(output(&repo.0, &["show", ":edited.txt"]).unwrap(), "staged");
+        let next = changes::read(&repo.0).unwrap();
+        assert_eq!(next.head, state.head);
+        let statuses = next
+            .files
+            .iter()
+            .map(|file| (file.path.as_str(), file.status.as_str()))
+            .collect::<std::collections::BTreeMap<_, _>>();
+        assert_eq!(statuses.len(), 2);
+        assert_eq!(statuses["新增 1.txt"], "A ");
+        assert_eq!(statuses["edited.txt"], "AD");
+    }
+}
+
+#[test]
+fn mixed_delete_keeps_staged_edits_renames_and_unchecked_entries() {
+    let repo = Repo::new(true);
+    repo.write("one.txt", "staged modification\n");
+    repo.git(&["mv", "two.txt", "moved.txt"]);
+    repo.write("added.txt", "added\n");
+    repo.write("hidden.txt", "saved\n");
+    repo.git(&["add", "."]);
+    repo.git(&["update-index", "--assume-unchanged", "hidden.txt"]);
+    repo.write("hidden.txt", "different on disk\n");
+    let state = changes::read(&repo.0).unwrap();
+    let eligible = state
+        .files
+        .iter()
+        .filter(|file| file.unstage_on_delete)
+        .map(|file| file.path.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(eligible, ["added.txt"]);
+    let action = serde_json::from_str::<Action>(r#""deleteAndUnstageAdded""#).unwrap();
+    apply(
+        &repo,
+        action,
+        &["added.txt", "one.txt", "moved.txt", "hidden.txt"],
+    );
+    assert_eq!(
+        output(&repo.0, &["show", ":one.txt"]).unwrap(),
+        "staged modification"
+    );
+    assert_eq!(output(&repo.0, &["show", ":moved.txt"]).unwrap(), "two");
+    assert_eq!(output(&repo.0, &["show", ":hidden.txt"]).unwrap(), "saved");
+    assert!(output(&repo.0, &["ls-files", "--", "added.txt"])
+        .unwrap()
+        .is_empty());
+}
+
+#[test]
+fn staged_addition_edited_during_confirmation_rejects_the_whole_delete() {
+    let repo = Repo::new(true);
+    repo.write("first.txt", "first\n");
+    repo.write("second.txt", "second\n");
+    repo.git(&["add", "."]);
+    let (head, files) = selection(&repo, &["first.txt", "second.txt"]);
+    let index = fs::read(repo.0.join(".git/index")).unwrap();
+    repo.write("second.txt", "later edit\n");
+    let result = file_actions::execute(
+        &repo.0,
+        head.as_deref(),
+        Action::DeleteAndUnstageAdded,
+        &files,
+    );
+    assert!(matches!(result, Err(GitError::Changed)));
+    assert!(repo.0.join("first.txt").exists());
+    assert_eq!(
+        fs::read_to_string(repo.0.join("second.txt")).unwrap(),
+        "later edit\n"
+    );
+    assert_eq!(fs::read(repo.0.join(".git/index")).unwrap(), index);
+    assert!(!repo.0.join(".git/index.lock").exists());
+}
+
+#[test]
+fn previously_deleted_or_missing_additions_never_consume_another_selected_file() {
+    for skip_worktree in [false, true] {
+        let repo = Repo::new(true);
+        repo.write("first.txt", "keep this file\n");
+        repo.write("missing.txt", "only staged copy\n");
+        repo.git(&["add", "."]);
+        if skip_worktree {
+            repo.git(&["update-index", "--skip-worktree", "missing.txt"]);
+        }
+        fs::remove_file(repo.0.join("missing.txt")).unwrap();
+        let state = changes::read(&repo.0).unwrap();
+        let missing = state
+            .files
+            .iter()
+            .find(|f| f.path == "missing.txt")
+            .unwrap();
+        assert!(!missing.unstage_on_delete);
+        let (head, files) = selection(&repo, &["first.txt", "missing.txt"]);
+        let index = fs::read(repo.0.join(".git/index")).unwrap();
+        let result = file_actions::execute(
+            &repo.0,
+            head.as_deref(),
+            Action::DeleteAndUnstageAdded,
+            &files,
+        );
+        assert!(matches!(result, Err(GitError::Changed)));
+        assert!(repo.0.join("first.txt").exists());
+        assert!(!repo.0.join("missing.txt").exists());
+        assert_eq!(fs::read(repo.0.join(".git/index")).unwrap(), index);
+        assert_eq!(
+            output(&repo.0, &["show", ":missing.txt"]).unwrap(),
+            "only staged copy"
+        );
+    }
 }
 
 #[test]
@@ -143,6 +284,29 @@ fn rejects_unselected_recreated_rename_sources_and_external_paths() {
         version: "fake".into(),
     }];
     assert!(file_actions::execute(&repo.0, head.as_deref(), Action::Delete, &files).is_err());
+}
+
+#[test]
+fn rollback_never_expands_a_deleted_path_over_an_unselected_index_entry() {
+    let repo = Repo::new(true);
+    repo.git(&["rm", "one.txt"]);
+    fs::create_dir(repo.0.join("one.txt")).unwrap();
+    repo.write("one.txt/child", "staged only\n");
+    repo.git(&["add", "one.txt/child"]);
+    fs::remove_file(repo.0.join("one.txt/child")).unwrap();
+    fs::remove_dir(repo.0.join("one.txt")).unwrap();
+    let (head, selected) = selection(&repo, &["one.txt"]);
+    let before = output(&repo.0, &["ls-files", "--stage"]).unwrap();
+    assert!(matches!(
+        file_actions::execute(&repo.0, head.as_deref(), Action::Rollback, &selected),
+        Err(GitError::Changed)
+    ));
+    assert!(matches!(
+        super::commit::selected_paths(&changes::read(&repo.0).unwrap(), &selected),
+        Err(GitError::Changed)
+    ));
+    assert_eq!(output(&repo.0, &["ls-files", "--stage"]).unwrap(), before);
+    assert!(!repo.0.join("one.txt").exists());
 }
 
 #[test]

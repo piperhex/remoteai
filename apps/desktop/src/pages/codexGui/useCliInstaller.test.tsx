@@ -36,6 +36,19 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); vi.unstubAllGlobals(); });
 
+it("reconciles a missed version change once without another upstream check or download", async () => {
+  await act(async () => root.render(<Fixture />));
+  const restore = mocks.subscribe.mock.calls.find(([name]) => name === "codex-gui-cli-state")![2];
+  mocks.invoke.mockClear().mockResolvedValue({ version: "0.101.0", policy: { mode: "paused" }, release: null });
+  await act(async () => restore());
+  expect(installer.version).toBe("0.101.0");
+  expect(installer.policy?.mode).toBe("paused");
+  expect(mocks.invoke).toHaveBeenCalledExactlyOnceWith("codex_gui_cli_status");
+  await act(async () => root.render(<Fixture active={false} />));
+  await act(async () => restore());
+  expect(mocks.invoke).toHaveBeenCalledOnce();
+});
+
 it.each(["paused", "pinned"] as const)("honors %s before any automatic network request", async mode => {
   const version = "0.99.0";
   const policy = mode === "pinned" ? { mode, version } : { mode };

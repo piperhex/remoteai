@@ -2,7 +2,7 @@
 use super::super::{command_options, run};
 use super::actions::{self, Action, ActionRequest, Strategy};
 use super::update_backup::{self, Phase};
-use super::{changes, integration, GitError, Result};
+use super::{changes, file_actions, integration, workspace, GitError, Result};
 use std::{path::Path, process::Stdio};
 
 pub(super) fn preflight(root: &Path) -> Result<changes::Changes> {
@@ -68,6 +68,7 @@ fn advance_parent(root: &Path, target: &str, files: &[changes::Change]) -> Resul
             return Err(GitError::UpdateSubmodule);
         }
     }
+    integration::protect_tree(root, target)?;
     // With no local commits to replay, both strategies have the same fast-forward result.
     complete(
         root,
@@ -80,7 +81,7 @@ fn advance_parent(root: &Path, target: &str, files: &[changes::Change]) -> Resul
 
 fn supports_autostash(root: &Path, strategy: &Strategy) -> Result<bool> {
     let operation = match strategy {
-        Strategy::Merge => "merge",
+        Strategy::Merge | Strategy::FfOnly => "merge",
         Strategy::Rebase => "rebase",
     };
     // Capability detection is read-only; never retry a possibly executed integration with different flags.
@@ -109,12 +110,35 @@ pub(super) fn execute(
     let files: Vec<_> = state.files.iter().filter(|file| !file.submodule).collect();
     let native = supports_autostash(root, &request.strategy)?;
     if !files.is_empty() {
+        let paths: Vec<_> = files
+            .iter()
+            .flat_map(|file| std::iter::once(&file.path).chain(file.original_path.as_ref()))
+            .cloned()
+            .collect();
+        file_actions::validate_removed(root, &state.files, &paths)?;
         let unstaged_only = files.iter().all(|file| file.status.starts_with(' '));
         update_backup::save(root, native && unstaged_only)?;
+    }
+    // Stash includes ordinary untracked files but leaves ignored files in place. Check
+    // the destination after saving and restore any saved edits if integration is refused.
+    if let Err(error) = integration::protect_tree(root, target) {
+        finish(root)?;
+        return Err(error);
     }
     let flag = if native { "--autostash" } else { "" };
     let result = match (&request.action, &request.strategy) {
         (_, Strategy::Rebase) => actions::run(root, &command_args(&["rebase", flag, target])),
+        (_, Strategy::FfOnly) => actions::run(
+            root,
+            &command_args(&[
+                "merge",
+                "--ff-only",
+                "--no-squash",
+                "--no-edit",
+                flag,
+                target,
+            ]),
+        ),
         (Action::Update, _) => actions::update_merge(root, tracking, target, flag),
         _ => actions::run(root, &command_args(&["merge", "--no-edit", flag, target])),
     };
@@ -175,6 +199,8 @@ pub(super) fn finish(root: &Path) -> Result<()> {
         return backup.finish(root, true);
     }
     let stash = backup.stash.clone().ok_or(GitError::UpdateRestore)?;
+    // Keep the saved phase retryable when no writes were attempted.
+    workspace::protect_stash(root, &stash, true).map_err(|_| GitError::UpdateRestore)?;
     // Persist before applying: after a crash, never silently apply the same changes a second time.
     backup.phase = Phase::Applying;
     backup.write(root)?;

@@ -1,5 +1,10 @@
 // Only framework adapters are substituted. Filesystem, locking, hashing and save code are production source.
 
+// The editor's agent tools also use the project directory browser and path checks.
+mod project_entries;
+#[path = "../../../apps/desktop/src-tauri/src/codex_gui/project_files.rs"]
+mod project_files;
+
 pub mod error {
     #[derive(Debug, thiserror::Error)]
     pub enum GuiError {
@@ -21,12 +26,33 @@ pub mod error {
         InvalidRequest,
         #[error("ProjectFiles")]
         ProjectFiles,
+        #[error("ProjectEntry({0:?})")]
+        ProjectEntry(super::project_entries::Error),
     }
     pub type Result<T> = std::result::Result<T, GuiError>;
 }
 pub mod protocol {
     pub struct GuiResponse {
         pub data: serde_json::Value,
+    }
+
+    pub fn thread_params(_: String) -> super::error::Result<serde_json::Value> {
+        Err(super::error::GuiError::InvalidRequest)
+    }
+}
+
+// This local file harness has no thread server. Reject any attempt to resolve a remote thread.
+pub mod client {
+    pub struct Client;
+
+    impl Client {
+        pub async fn request(
+            &self,
+            _: &str,
+            _: serde_json::Value,
+        ) -> super::error::Result<serde_json::Value> {
+            Err(super::error::GuiError::InvalidRequest)
+        }
     }
 }
 pub mod platform {

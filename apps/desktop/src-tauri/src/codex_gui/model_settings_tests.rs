@@ -1,5 +1,54 @@
 use super::*;
 
+pub(in crate::codex_gui) fn save_thread_settings(
+    root: &Path,
+    thread: &str,
+    model: ModelSelection,
+    access: Option<AccessMode>,
+) {
+    save_settings(root, Some(thread.to_owned()), model, access).unwrap();
+}
+
+pub(in crate::codex_gui) fn read_thread_access(
+    root: &Path,
+    thread: &str,
+) -> Result<Option<AccessMode>> {
+    Ok(read(root, Some(thread.to_owned()))?.access)
+}
+
+pub(in crate::codex_gui) fn corrupt_thread_settings(root: &Path, thread: &str) {
+    fs::write(settings_path(root, Some(thread)).unwrap(), "{").unwrap();
+}
+
+fn save(
+    root: &Path,
+    id: Option<String>,
+    selection: ModelSelection,
+) -> Result<ModelSettingsSnapshot> {
+    save_settings(root, id, selection, None)
+}
+
+#[test]
+fn tool_access_survives_model_edits_and_never_overwrites_the_draft() {
+    let dir = tempfile::tempdir().unwrap();
+    let id = Some("child".to_owned());
+    let model = selection("model", Effort::High);
+    let full = Some(AccessMode::DangerFullAccess);
+    save_settings(dir.path(), id.clone(), model.clone(), full).unwrap();
+    assert_eq!(read(dir.path(), id.clone()).unwrap().access, full);
+    assert_eq!(
+        save(dir.path(), id.clone(), selection("other", Effort::Low))
+            .unwrap()
+            .access,
+        full
+    );
+    let restricted = Some(AccessMode::ReadOnly);
+    save_settings(dir.path(), id.clone(), model.clone(), restricted).unwrap();
+    assert_eq!(read(dir.path(), id).unwrap().access, restricted);
+    assert!(save_settings(dir.path(), None, model, full).is_err());
+    assert_eq!(read(dir.path(), None).unwrap().access, None);
+}
+
 fn root() -> PathBuf {
     let root = std::env::temp_dir().join(format!("gui-model-settings-{}", uuid::Uuid::new_v4()));
     fs::create_dir_all(&root).unwrap();

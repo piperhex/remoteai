@@ -1,6 +1,9 @@
 use super::super::super::pacing::Receipt;
 use super::*;
 
+#[path = "rate_control_relay_tests.rs"]
+mod relay;
+
 const RATE: u32 = 8_000_000;
 
 fn requested() -> Profile {

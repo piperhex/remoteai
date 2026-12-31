@@ -3,6 +3,11 @@ fn dispatch_gui_command(app: AppHandle, command: &str, args: Value) -> Result<Va
     use tauri::Manager;
 
     match command {
+        "android_display" => serialize(block_on(crate::android_display::dispatch(
+            app.state::<remoteai_android_display::Manager>().inner().clone(),
+            argument(&args, "request")?,
+            argument(&args, "remoteOwner")?,
+        ))),
         "list_port_owners" => serialize(block_on(crate::port_manager::list_port_owners())),
         "end_port_process" => serialize(block_on(crate::port_manager::end_port_process(
             argument(&args, "target")?,
@@ -37,15 +42,19 @@ fn dispatch_gui_command(app: AppHandle, command: &str, args: Value) -> Result<Va
             app, argument(&args, "snapshot")?,
         ))),
         "codex_gui_request_settings" => serialize(block_on(
-            crate::local_proxy::gui_runtime::codex_gui_request_settings(app),
+            crate::local_proxy::gui_runtime::codex_gui_request_settings(app, argument(&args, "threadId")?),
         )),
         "codex_gui_set_fast_mode" => {
             use crate::local_proxy::gui_speed::GuiRequestSpeed;
             let speed = if argument(&args, "enabled")? { GuiRequestSpeed::Fast } else { GuiRequestSpeed::Normal };
-            serialize(block_on(crate::local_proxy::gui_runtime::codex_gui_set_request_speed(app, speed)))
+            serialize(block_on(crate::local_proxy::gui_runtime::codex_gui_set_request_speed(
+                app, speed, argument(&args, "threadId")?,
+            )))
         }
         "codex_gui_set_request_speed" => serialize(block_on(
-            crate::local_proxy::gui_runtime::codex_gui_set_request_speed(app, argument(&args, "speed")?),
+            crate::local_proxy::gui_runtime::codex_gui_set_request_speed(
+                app, argument(&args, "speed")?, argument(&args, "threadId")?,
+            ),
         )),
         "codex_gui_context_settings" => serialize(block_on(
             codex_gui::context_settings::codex_gui_context_settings(app, argument(&args, "threadId")?),
@@ -71,7 +80,7 @@ fn dispatch_gui_command(app: AppHandle, command: &str, args: Value) -> Result<Va
         )),
         "codex_gui_set_model_settings" => serialize(block_on(
             codex_gui::model_settings::codex_gui_set_model_settings(
-                app, argument(&args, "threadId")?, argument(&args, "selection")?,
+                app, argument(&args, "threadId")?, argument(&args, "selection")?, argument(&args, "access")?,
             ),
         )),
         "agent_hub_p2p_settings" => serialize(block_on(crate::remote_chat::p2p::read(app))),
@@ -144,6 +153,12 @@ fn dispatch_gui_command(app: AppHandle, command: &str, args: Value) -> Result<Va
             &app, argument(&args, "cursor")?, argument(&args, "viewedThreads")?, argument(&args, "waitMs")?,
         )),
         "codex_gui_devices" => serialize(block_on(crate::cloud::codex_gui_devices(app))),
+        "agent_hub_local_agents" => serialize(block_on(crate::remote_command::agent_hub::setting(
+            app, argument(&args, "enabled")?,
+        ))),
+        "agent_hub_run_command" => serialize(block_on(crate::remote_command::agent_hub::run(
+            app, argument(&args, "request")?,
+        ))),
         "cloud_device_action" => serialize(block_on(crate::cloud::cloud_device_action(
             app, argument(&args, "identity")?, argument(&args, "deviceId")?, argument(&args, "action")?,
         ))),

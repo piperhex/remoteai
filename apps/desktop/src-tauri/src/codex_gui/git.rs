@@ -11,6 +11,7 @@ use tauri::{AppHandle, Manager, State};
 mod access;
 #[cfg(test)]
 mod access_tests;
+mod checkout;
 #[cfg(test)]
 #[path = "git_tests.rs"]
 mod tests;
@@ -18,6 +19,14 @@ pub(crate) mod tool;
 
 #[derive(Debug, thiserror::Error)]
 pub(super) enum GitError {
+    #[error("{0}")]
+    Staging(&'static str),
+    #[error("{0}")]
+    Sync(&'static str),
+    #[error("{0}")]
+    Timeline(&'static str),
+    #[error("{0}")]
+    Workspace(&'static str),
     #[error("暂时无法同步 Git 设置，请稍后重试。")]
     Settings,
     #[error("未能生成提交说明，请重试或手动填写。")]
@@ -117,9 +126,22 @@ pub(super) enum GitError {
 }
 pub(super) type Result<T> = std::result::Result<T, GitError>;
 
-/// Reads may overlap; mutations (including undo) exclude every reader and writer.
+/// Existing repositories share the mutation guard. New checkouts reserve their target.
 #[derive(Default)]
-pub(crate) struct GitState(pub(super) Arc<RwLock<()>>);
+pub(crate) struct GitState(
+    pub(super) Arc<RwLock<access::Checkouts>>,
+    Arc<tool::ProjectJobs>,
+);
+
+impl GitState {
+    pub(crate) async fn watch_project(
+        &self,
+        job: &str,
+        send: impl FnMut(&serde_json::Value) -> bool,
+    ) {
+        self.1.watch(job, send).await;
+    }
+}
 
 #[derive(Deserialize)]
 #[serde(
@@ -130,16 +152,58 @@ pub(crate) struct GitState(pub(super) Arc<RwLock<()>>);
 pub(crate) enum GitRequest {
     Status {
         cwd: String,
+        #[serde(default)]
+        include_worktrees: bool,
+        #[serde(default)]
+        include_remote_branches: bool,
     },
     Switch {
         cwd: String,
         branch: String,
         create: bool,
     },
+    SwitchRemote {
+        cwd: String,
+        reference: String,
+        local_branch: String,
+    },
+    Fetch {
+        cwd: String,
+    },
     CreateWorktree {
         cwd: String,
         branch: String,
     },
+}
+
+impl GitRequest {
+    fn cwd(&self) -> &str {
+        match self {
+            Self::Status { cwd, .. }
+            | Self::Switch { cwd, .. }
+            | Self::SwitchRemote { cwd, .. }
+            | Self::Fetch { cwd }
+            | Self::CreateWorktree { cwd, .. } => cwd,
+        }
+    }
+
+    fn guarded(self, lock: &RwLock<access::Checkouts>, storage: &Path) -> Result<GitStatus> {
+        let access = if matches!(self, Self::Status { .. }) {
+            access::Access::Read
+        } else {
+            access::Access::Write
+        };
+        let cwd = self.cwd().to_owned();
+        access::with_guard(lock, access, Some(&cwd), |active| {
+            if let (Some(checkouts), Self::CreateWorktree { .. }) = (active, &self) {
+                let path = storage
+                    .canonicalize()
+                    .unwrap_or_else(|_| storage.to_owned());
+                checkouts.check_destination(&path)?;
+            }
+            execute(self, storage)
+        })
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -148,8 +212,12 @@ pub(crate) struct GitStatus {
     cwd: String,
     branch: Option<String>,
     branches: Vec<Branch>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    remote_branches: Option<Vec<checkout::RemoteBranch>>,
     changed_files: usize,
     is_worktree: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    worktrees: Option<Vec<tool::WorktreeEntry>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -241,24 +309,24 @@ fn validate_branch(cwd: &Path, branch: &str) -> Result<()> {
 }
 
 fn status(cwd: &Path) -> Result<GitStatus> {
+    workspace_status(cwd, false)
+}
+
+fn workspace_status(cwd: &Path, include_remotes: bool) -> Result<GitStatus> {
     let root = repository(cwd)?;
-    let branch = output(&root, &["symbolic-ref", "--quiet", "--short", "HEAD"]).ok();
-    let refs = output(
-        &root,
-        &[
-            "for-each-ref",
-            "--format=%(refname:short)%09%(worktreepath)",
-            "refs/heads/",
-        ],
-    )?;
+    let branch = tool::current_branch(&root);
+    let refs = tool::list_branches(&root, branch.as_deref(), include_remotes)?;
+    let remote_branches = if include_remotes {
+        checkout::choices(&root, &refs, branch.as_deref())?
+    } else {
+        None
+    };
     let branches = refs
-        .lines()
-        .map(|line| {
-            let (name, path) = line.split_once('\t').unwrap_or((line, ""));
-            Branch {
-                name: name.to_owned(),
-                occupied: !path.is_empty() && branch.as_deref() != Some(name),
-            }
+        .into_iter()
+        .filter(|item| !item.remote)
+        .map(|item| Branch {
+            name: item.name,
+            occupied: item.occupied,
         })
         .collect();
     let changes = run(
@@ -277,8 +345,10 @@ fn status(cwd: &Path) -> Result<GitStatus> {
         cwd: execution_path(cwd),
         branch,
         branches,
+        remote_branches,
         changed_files: count_changes(&changes.stdout),
         is_worktree: git_dir != common,
+        worktrees: None,
     })
 }
 
@@ -301,14 +371,15 @@ fn count_changes(bytes: &[u8]) -> usize {
 }
 
 fn switch(cwd: &Path, branch: &str, create: bool) -> Result<()> {
-    repository(cwd)?;
-    validate_branch(cwd, branch)?;
+    let root = repository(cwd)?;
+    validate_branch(&root, branch)?;
+    tool::require_checkout_ready(&root)?;
     let args = if create {
-        vec!["switch", "-c", branch]
+        vec!["switch", "--no-overwrite-ignore", "-c", branch]
     } else {
-        vec!["switch", "--no-guess", branch]
+        vec!["switch", "--no-guess", "--no-overwrite-ignore", branch]
     };
-    if !run(cwd, &args)?.status.success() {
+    if !run(&root, &args)?.status.success() {
         return Err(GitError::Checkout);
     }
     Ok(())
@@ -337,7 +408,18 @@ fn create_worktree(cwd: &Path, storage: &Path, branch: &str) -> Result<PathBuf> 
 
 fn execute(request: GitRequest, storage: &Path) -> Result<GitStatus> {
     match request {
-        GitRequest::Status { cwd } => status(&directory(&cwd)?),
+        GitRequest::Status {
+            cwd,
+            include_worktrees,
+            include_remote_branches,
+        } => {
+            let cwd = directory(&cwd)?;
+            let mut info = workspace_status(&cwd, include_remote_branches)?;
+            if include_worktrees {
+                info.worktrees = Some(tool::worktree_entries(&repository(&cwd)?)?);
+            }
+            Ok(info)
+        }
         GitRequest::Switch {
             cwd,
             branch,
@@ -346,6 +428,20 @@ fn execute(request: GitRequest, storage: &Path) -> Result<GitStatus> {
             let cwd = directory(&cwd)?;
             switch(&cwd, &branch, create)?;
             status(&cwd)
+        }
+        GitRequest::SwitchRemote {
+            cwd,
+            reference,
+            local_branch,
+        } => {
+            let cwd = directory(&cwd)?;
+            checkout::switch_remote(&repository(&cwd)?, &reference, &local_branch)?;
+            status(&cwd)
+        }
+        GitRequest::Fetch { cwd } => {
+            let cwd = directory(&cwd)?;
+            tool::fetch(&repository(&cwd)?, None)?;
+            workspace_status(&cwd, true)
         }
         GitRequest::CreateWorktree { cwd, branch } => {
             let target = create_worktree(&directory(&cwd)?, storage, &branch)?;
@@ -361,7 +457,9 @@ pub(crate) async fn codex_gui_git(
     request: GitRequest,
 ) -> std::result::Result<GitStatus, String> {
     let workspace = match &request {
-        GitRequest::Switch { cwd, .. } => Some(workspace_change(&app, cwd.clone()).await?),
+        GitRequest::Switch { cwd, .. } | GitRequest::SwitchRemote { cwd, .. } => {
+            Some(workspace_change(&app, cwd.clone()).await?)
+        }
         _ => None,
     };
     let guard = state.0.clone();
@@ -372,12 +470,7 @@ pub(crate) async fn codex_gui_git(
             .app_data_dir()
             .map_err(|_| GitError::Directory)?
             .join("git-worktrees");
-        let access = if matches!(request, GitRequest::Status { .. }) {
-            access::Access::Read
-        } else {
-            access::Access::Write
-        };
-        access::with_guard(&guard, access, || execute(request, &storage))
+        request.guarded(&guard, &storage)
     })
     .await
     .map_err(|_| GitError::Operation.to_string())?

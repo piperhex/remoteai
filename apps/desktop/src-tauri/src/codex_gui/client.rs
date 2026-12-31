@@ -1,25 +1,29 @@
+mod agent_projects;
 mod capacity_retry;
 mod completion_notifications;
 mod computers;
+mod connection_retry;
 mod context_capacity;
-mod context_change;
 mod context_usage;
 mod conversation_awareness;
 mod coze;
 mod deletion;
 mod idle_threads;
+pub(in crate::codex_gui) use idle_threads::ToolTarget;
 mod interrupt;
 mod live_settings;
 mod model_context;
 mod plugin_refresh;
 mod predictions;
 #[cfg(all(test, windows))]
-mod reader_tests;
+pub(super) mod reader_tests;
 mod retry_schedule;
 mod running_agents;
+mod side_chat;
 mod startup;
 #[path = "title_service.rs"]
 mod title_service;
+mod turn_continuation;
 mod turn_review;
 mod workspace_activity;
 
@@ -66,6 +70,7 @@ pub(super) struct Client {
     pending: Mutex<Pending>,
     approvals: Mutex<HashMap<String, GuiEvent>>,
     active_turns: Mutex<HashMap<String, String>>,
+    side_chats: side_chat::SideChats,
     agent_cache: std::sync::Mutex<running_agents::Cache>,
     live_history: std::sync::Mutex<super::live_history::LiveHistory>,
     review_starts: Mutex<turn_review::PendingStarts>,
@@ -75,8 +80,10 @@ pub(super) struct Client {
     context_capacity: context_capacity::ContextCapacity,
     context_usage: Mutex<context_usage::UsageCache>,
     retry_schedules: retry_schedule::Schedules,
+    connection_retries: connection_retry::Retries,
     idle_threads: idle_threads::IdleThreads,
     plugin_revision: Mutex<Option<String>>,
+    project_loads: tokio::sync::RwLock<()>,
     next_id: AtomicU64,
     pub(super) alive: AtomicBool,
     events_enabled: AtomicBool,
@@ -104,9 +111,31 @@ impl Client {
 
     pub(super) async fn request(&self, method: &str, params: Value) -> Result<Value> {
         let _subscription = self.idle_threads.request_guard(method, &params).await;
+        self.request_subscribed(method, params, None).await
+    }
+
+    async fn request_subscribed(
+        &self,
+        method: &str,
+        params: Value,
+        target: Option<&ToolTarget<'_>>,
+    ) -> Result<Value> {
         let changed_thread = matches!(method, "thread/rollback" | "thread/revert")
             .then(|| params["threadId"].clone());
-        let mut result = self.request_internal(method, params).await?;
+        let project_thread = match method {
+            "thread/turns/list" | "thread/read" | "thread/resume" => {
+                params["threadId"].as_str().map(str::to_owned)
+            }
+            _ => None,
+        };
+        let mut result = self.request_internal(method, params, target).await?;
+        if project_thread.is_some() || matches!(method, "thread/fork" | "thread/rollback") {
+            super::agent_projects::display_changes(
+                &self.projectless_root,
+                project_thread.as_deref(),
+                &mut result,
+            );
+        }
         self.restore_context_usage(method, &mut result).await;
         super::conversation_context::display(&mut result);
         if let Some(thread_id) = changed_thread {
@@ -120,7 +149,15 @@ impl Client {
         Ok(result)
     }
 
-    async fn request_internal(&self, method: &str, mut params: Value) -> Result<Value> {
+    async fn request_internal(
+        &self,
+        method: &str,
+        mut params: Value,
+        target: Option<&ToolTarget<'_>>,
+    ) -> Result<Value> {
+        if let Some(result) = self.connection_retry_request(method, &params).await {
+            return result;
+        }
         if method == "thread/name/set" {
             let _guard = self.title_writes.lock().await;
             return self.request_raw(method, params).await;
@@ -144,21 +181,24 @@ impl Client {
         if matches!(method, "turn/start" | "turn/steer") {
             self.prepare_conversation_context(&mut params).await?;
         }
-        if method == "turn/start" {
+        if method == "turn/start"
+            && !params["threadId"]
+                .as_str()
+                .is_some_and(|id| super::agent_projects::bound(&self.projectless_root, id))
+        {
             self.refresh_plugins().await?;
         }
         if matches!(method, "thread/start" | "thread/fork") {
             return self.start_with_context(method, params).await;
         }
         if matches!(method, "thread/resume" | "turn/start") {
-            return self.request_with_context(method, params).await;
+            return self.request_with_context(method, params, target).await;
         }
         self.request_raw(method, params).await
     }
 
     async fn request_raw(&self, method: &str, params: Value) -> Result<Value> {
-        let workspace = self.request_workspace(method, &params).await?;
-        self.exchange(method, params, workspace).await
+        self.project_request(method, params).await
     }
 
     async fn exchange(
@@ -180,7 +220,12 @@ impl Client {
             workspace,
         )
         .await?;
-        if method == "turn/start" {
+        if method == "turn/start"
+            && !self.side_chats.contains(&params).await
+            && !params["threadId"]
+                .as_str()
+                .is_some_and(|thread| super::agent_projects::bound(&self.projectless_root, thread))
+        {
             self.begin_review(id, &params).await;
         }
         let (sender, receiver) = oneshot::channel();
@@ -189,6 +234,8 @@ impl Client {
             pending.retain(|_, sender| !sender.is_closed());
             pending.insert(id, sender);
         }
+        let steer =
+            crate::local_proxy::gui_runtime::PendingSteer::capture(&self.app, method, &params);
         if let Err(error) = self
             .write(json!({"id": id, "method": method, "params": params}))
             .await
@@ -207,6 +254,9 @@ impl Client {
         let result = result
             .map_err(|_| GuiError::Timeout)?
             .map_err(|_| GuiError::Disconnected)??;
+        if let Some(steer) = steer {
+            steer.accepted(&result);
+        }
         self.idle_threads.response(method, &params, &result).await;
         self.context_capacity
             .response(method, &params, &result)
@@ -231,7 +281,6 @@ impl Client {
             if method.starts_with("codex/event/") {
                 return;
             }
-            self.recovery.event(method, &value["params"]);
             self.workspaces
                 .event(&self.notification_session, method, &value["params"])
                 .await;
@@ -242,6 +291,10 @@ impl Client {
                 params: value["params"].clone(),
                 id: value.get("id").cloned(),
             };
+            if self.route_side_chat(&event).await {
+                return;
+            }
+            self.recovery.event(method, &value["params"]);
             capacity_retry::attach_deadline(&mut event);
             if method == "error" {
                 self.retry_schedules.attach(&mut event.params).await;
@@ -257,13 +310,24 @@ impl Client {
                 method,
                 &mut event.params,
             );
-            let submit_review = self.prepare_review(&event).await;
+            let project_event = matches!(
+                method,
+                "item/completed" | "turn/started" | "turn/completed" | "turn/diff/updated"
+            ) && event.params["threadId"]
+                .as_str()
+                .is_some_and(|id| super::agent_projects::bound(&self.projectless_root, id));
+            let submit_review = if project_event {
+                super::agent_projects::changes::show(&mut event.params);
+                None
+            } else {
+                self.prepare_review(&event).await
+            };
             workspaces::hide_project_paths(&mut event.params, &self.projectless_root);
-            super::push_notifications::identify(&mut event, &self.notification_session);
             if matches!(method, "turn/started" | "turn/completed") {
                 self.track_live_turn(&event).await;
             }
             if method == "turn/completed" {
+                super::agent_projects::completed(&self.notification_session, &event.params);
                 self.notify_completion(&event).await;
                 if let Some(id) = event.params["turn"]["id"].as_str() {
                     self.approvals
@@ -271,7 +335,10 @@ impl Client {
                         .await
                         .retain(|_, approval| approval.params["turnId"] != id);
                 }
+                super::releases::updates::announcements::turn_completed(&self.app);
             }
+            self.observe_connection_retry(&mut event).await;
+            super::push_notifications::identify(&mut event, &self.notification_session);
             if let Some(id) = &event.id {
                 if !matches!(
                     method,
@@ -356,6 +423,7 @@ impl Client {
     pub(super) async fn is_running(&self) -> bool {
         self.reviews.busy()
             || !self.active_turns.lock().await.is_empty()
+            || self.connection_retries.pending().await
             || !self.pending.lock().await.is_empty()
     }
 
@@ -376,6 +444,9 @@ impl Client {
         match self.live_history.lock() {
             Ok(mut history) => history.receive(&event),
             Err(_) => eprintln!("Codex GUI live history is unavailable"),
+        }
+        if event.id.is_none() {
+            crate::gui_tool_watch::tool_event(&self.app, &event.method, &event.params);
         }
         super::web::publish(&self.app, "codex-gui-event", event);
     }
@@ -420,6 +491,8 @@ impl Client {
         if !self.alive.swap(false, Ordering::AcqRel) {
             return;
         }
+        super::agent_projects::disconnected(&self.notification_session);
+        self.connection_retries.clear().await;
         #[cfg(windows)]
         self.plugin_host.stop();
         for (_, sender) in self.pending.lock().await.drain() {

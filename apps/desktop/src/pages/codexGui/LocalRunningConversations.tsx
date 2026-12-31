@@ -1,3 +1,5 @@
+import { withGuiToolWatch } from '../../../../../shared/remote-chat/toolUpdates';
+import { watchLocalGuiTool } from '../../api/guiToolUpdates';
 import { useSyncExternalStore } from 'react';
 import { RunningConversations } from '../../../../../shared/conversation/RunningConversations';
 import { localRunningConversations } from '../../../../../shared/conversation/runningConversationEntries';
@@ -9,6 +11,7 @@ import { guiApi } from '../../../../../shared/conversation/api';
 import type { ReadRunningAgents } from '../../../../../shared/conversation/runningAgents/model';
 
 const readAgents: ReadRunningAgents = threadIds => guiApi.request({ operation: 'runningAgents', threadIds });
+withGuiToolWatch(readAgents, watchLocalGuiTool);
 
 export function LocalRunningConversations({ state, visible, onSelect, onOpen }: {
   state: GuiState; visible: boolean; onSelect: (id: string) => void; onOpen: () => void;

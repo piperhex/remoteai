@@ -9,6 +9,11 @@ export interface QueueStorage {
 const UNCERTAIN_MESSAGE = '上次发送结果尚未确认，请查看聊天后决定是否重发。';
 const MAX_SAVE_ATTEMPTS = 3;
 
+// Older snapshots and three-way merges can leave empty lists. Dispatch claims rely on message identity.
+function pendingThreads(threads: GuiState['queued']): GuiState['queued'] {
+  return Object.fromEntries(Object.entries(threads).filter(([, messages]) => messages.length));
+}
+
 /** Persist before acknowledging or dispatching. An interrupted dispatch requires a deliberate retry. */
 export class QueueJournal {
   private snapshot: QueueSnapshot = { revision: 0, threads: {} };
@@ -37,7 +42,7 @@ export class QueueJournal {
   }
   remember(threads: GuiState['queued']) {
     if (!this.storage || !this.initialized || (this.publishing && threads === this.desired)) return;
-    this.desired = threads;
+    this.desired = pendingThreads(threads);
     this.writing = this.writing.then(async () => {
       try {
         await this.persist();
@@ -46,9 +51,9 @@ export class QueueJournal {
     });
   }
   private publish(threads: GuiState['queued']) {
-    this.desired = threads;
+    this.desired = pendingThreads(threads);
     this.publishing = true;
-    try { this.restoreQueue(threads); }
+    try { this.restoreQueue(this.desired); }
     finally { this.publishing = false; }
   }
   async synchronize(revision?: number) {

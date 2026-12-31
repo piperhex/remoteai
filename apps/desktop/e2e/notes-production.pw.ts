@@ -2,6 +2,28 @@ import { expect, test, type Page } from '@playwright/test';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import { body, capture, create, Directory, frame, name, startNotes, visit } from './notes-support';
+import { outline, stats, writing } from './notes-reading-support';
+
+async function checkReadingPanels(page: Page, mode: string) {
+  await expect(outline(page)).toBeVisible();
+  await body(page).press('Control+f');
+  const search = frame(page).getByRole('searchbox', { name: '查找' });
+  await expect(search).toBeFocused();
+  await search.fill('旅行');
+  await expect(frame(page).locator('#note-find output')).toHaveText('1 / 1');
+  await capture(page, 'find-' + mode + '-production', true);
+  await search.press('Escape');
+  await page.keyboard.press('End');
+  await writing(page).click();
+  const panel = frame(page).getByRole('dialog', { name: '写作模式' });
+  await expect(panel.getByRole('switch')).toHaveCount(2);
+  await page.keyboard.press('Escape');
+  await stats(page).click();
+  await expect(frame(page).getByRole('dialog', { name: '字数统计' })).toContainText('预计阅读时间');
+  await capture(page, 'reading-' + mode + '-production', true);
+  await page.keyboard.press('Escape');
+  await expect(body(page)).toBeFocused();
+}
 
 function desktopPolicy() {
   const config = JSON.parse(readFileSync('src-tauri/tauri.conf.json', 'utf8'));
@@ -74,6 +96,7 @@ if (process.env.NOTES_PRODUCTION) for (const mode of ['local', 'remote', 'web'] 
     expect(await body(page).evaluate(async () => (await document.fonts.load('16px KaTeX_Main')).length))
       .toBeGreaterThan(0);
     await capture(page, mode + '-light-production');
+    await checkReadingPanels(page, mode);
     const editor = frame(page);
     await page.keyboard.press('Control+Slash');
     await expect(editor.locator('.vditor-sv')).toBeVisible();

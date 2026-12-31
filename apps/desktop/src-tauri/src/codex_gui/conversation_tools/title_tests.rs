@@ -10,6 +10,7 @@ fn mutation(title: Option<&str>) -> Mutation {
         model: None,
         effort: None,
         caller: Some(selection()),
+        inherited_access: None,
     })
 }
 

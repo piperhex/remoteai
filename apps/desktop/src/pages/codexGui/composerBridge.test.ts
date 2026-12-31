@@ -68,6 +68,23 @@ it('rejects unsupported models, efforts, permissions and unrelated settings', as
   }
 });
 
+it('validates independent side models without relaxing the main selection or changing the account', async () => {
+  const bridge = new ComposerBridge();
+  const controller = new GuiController();
+  await controller.setModels(models);
+  const detach = bridge.attach(controller);
+  const original = (await bridge.read('main')).settings;
+  const request = { threadId: 'main', model: 'second', sideChat: true };
+  await expect(bridge.validateSend(request)).resolves.toMatchObject({ model: 'second', effort: 'high' });
+  await expect(bridge.validateSend({ ...request, effort: 'xhigh' })).resolves.toMatchObject({ effort: 'xhigh' });
+  await expect(bridge.validateSend({ ...request, effort: 'invalid' })).rejects.toThrow();
+  await expect(bridge.validateSend({ ...request, model: 'missing' })).rejects.toThrow();
+  await expect(bridge.validateSend({ ...request, sideChat: false })).rejects.toThrow();
+  expect((await bridge.read('main')).settings).toEqual(original);
+  detach();
+  controller.dispose();
+});
+
 it('loads all account model pages when the desktop GUI has not been opened', async () => {
   vi.mocked(guiApi.request).mockResolvedValueOnce({ data: [models[0]], nextCursor: 'next' })
     .mockResolvedValueOnce({ data: [models[1]], nextCursor: null });
@@ -110,13 +127,13 @@ it('does not replay a detached conversation choice when the GUI attaches again',
   stop(); controller.dispose();
 });
 
-it('shares host speed changes without persisting speed in the conversation or losing it on model edits', async () => {
+it('keeps legacy draft speed separate from model edits', async () => {
   let speed: RequestSpeed = 'normal';
-  let notify: (value: RequestSpeed) => void = () => undefined;
+  let notify: (value: RequestSpeed, id: string | null, available: boolean) => void = () => undefined;
   const unsubscribe = vi.fn();
   const source = {
     read: vi.fn(async () => speed),
-    set: vi.fn(async (next: RequestSpeed) => { speed = next; notify(next); return next; }),
+    set: vi.fn(async (next: RequestSpeed) => { speed = next; notify(next, null, true); return next; }),
     subscribe: (listener: typeof notify) => { notify = listener; return unsubscribe; },
   };
   const bridge = new ComposerBridge(source);
@@ -128,14 +145,14 @@ it('shares host speed changes without persisting speed in the conversation or lo
   const stop = bridge.subscribe(changed);
   expect((await bridge.read()).settings.speed).toBe('normal');
   expect((await bridge.update({ speed: 'fast' })).settings.speed).toBe('fast');
-  expect(source.set).toHaveBeenCalledWith('fast');
+  expect(source.set).toHaveBeenCalledWith('fast', undefined);
   expect((await bridge.update({ speed: 'ultrafast' })).settings.speed).toBe('ultrafast');
-  expect(source.set).toHaveBeenCalledWith('ultrafast');
+  expect(source.set).toHaveBeenCalledWith('ultrafast', undefined);
   expect(settings).not.toHaveBeenCalled();
   controller.settings({ model: 'second', effort: 'xhigh' });
   expect((await bridge.read()).settings).toMatchObject({ model: 'second', effort: 'xhigh', speed: 'ultrafast' });
   expect(controller.getSnapshot().settings).not.toHaveProperty('speed');
-  speed = 'normal'; notify(speed);
+  speed = 'normal'; notify(speed, null, true);
   expect(changed).toHaveBeenLastCalledWith(expect.objectContaining({
     settings: expect.objectContaining({ speed: 'normal' }),
   }));
@@ -144,4 +161,36 @@ it('shares host speed changes without persisting speed in the conversation or lo
   expect(source.set).toHaveBeenCalledTimes(count);
   stop(); expect(unsubscribe).toHaveBeenCalledOnce();
   detach(); controller.dispose();
+});
+
+it('synchronizes speed only with clients of the same conversation, including after a model edit', async () => {
+  const speeds = new Map<string | null, RequestSpeed>([[null, 'ultrafast']]);
+  let notify: (speed: RequestSpeed, id: string | null, available: boolean) => void = () => undefined;
+  const bridge = new ComposerBridge({
+    read: async (id = null) => speeds.get(id) ?? 'normal',
+    set: async (speed, id = null) => { speeds.set(id, speed); notify(speed, id, true); return speed; },
+    subscribe: listener => { notify = listener; return vi.fn(); },
+  });
+  const controller = new GuiController();
+  await controller.setModels(models);
+  const detach = bridge.attach(controller);
+  const changed = vi.fn();
+  const stop = bridge.subscribe(changed);
+  const draft = await bridge.read(null);
+  const other = await bridge.read('b');
+  expect(other.settings.speed).toBe('normal');
+  await bridge.read('a');
+  changed.mockClear();
+  expect((await bridge.update({ speed: 'fast' }, 'a')).settings.speed).toBe('fast');
+  expect(changed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ threadId: 'a' }));
+  expect(await bridge.read('b')).toBe(other);
+  expect(await bridge.read(null)).toBe(draft);
+  expect((await bridge.update({ model: 'second' }, 'a')).settings).toMatchObject({ model: 'second', speed: 'fast' });
+  speeds.set('b', 'ultrafast');
+  notify('ultrafast', 'b', true);
+  expect(changed).toHaveBeenLastCalledWith(expect.objectContaining({ threadId: 'b',
+    settings: expect.objectContaining({ speed: 'ultrafast' }) }));
+  expect((await bridge.validateSend({ threadId: 'a' })).speed).toBe('fast');
+  expect((await bridge.validateSend({ threadId: 'b' })).speed).toBe('ultrafast');
+  stop(); detach(); controller.dispose();
 });

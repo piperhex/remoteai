@@ -8,7 +8,7 @@ const PROVIDER_DISCOVERY_WAIT_MS = 3000;
 export class ProviderCatalogSync {
   private pending?: Promise<boolean>;
 
-  // Retries may reuse a slow capability check, but a new account needs its own request.
+  // A new account needs its own capability check.
   invalidate() { this.pending = undefined; }
 
   async refresh(signal: AbortSignal): Promise<boolean> {
@@ -21,7 +21,7 @@ export class ProviderCatalogSync {
     try {
       return await withModelCatalogTimeout(this.pending, signal, PROVIDER_DISCOVERY_WAIT_MS);
     } catch {
-      // The caller retains configured models and schedules another single-flight capability refresh.
+      // Configured models stay usable until the next host change or an explicit refresh.
       return false;
     }
   }

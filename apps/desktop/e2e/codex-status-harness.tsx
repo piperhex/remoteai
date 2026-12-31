@@ -3,10 +3,13 @@ import { createRoot } from 'react-dom/client';
 import { ConfigProvider, theme } from 'antd';
 import { Composer } from '../src/pages/codexGui/Composer';
 import { GuiController } from '../src/pages/codexGui/controller';
+import { startDesktopClientUpdates } from '../src/api/clientUpdates';
 import { ChatComposer } from '../../../shared/remote-chat/views/ChatComposer';
 import type { ComposerProps } from '../../../shared/remote-chat/views/composerProps';
 import { initialSettings, settingsFixture } from '../../../shared/remote-chat/testing/settingsFixture';
 import { createGuiToolsClient } from '../../../shared/remote-chat/guiTools';
+import { GuiToolUpdates, TOOL_EVENT } from '../../../shared/remote-chat/toolUpdates';
+import { subscribeGuiEvent } from '../../../shared/conversation/webEvents';
 import { CodexStatusSettingsCard } from '../src/pages/settings/CodexStatusSettingsCard';
 import { StatusRefreshSettings } from '../../../shared/codex-status/StatusRefreshSettings';
 import { RemoteStatusSurface } from '../../../shared/codex-status/RemoteStatusSurface';
@@ -28,6 +31,8 @@ import '../src/pages/codexGui/remote/remoteGui.less';
 import './codex-status-harness.css';
 
 const params = new URLSearchParams(location.search);
+const stopUpdates = startDesktopClientUpdates({ baseUrl: 'https://status-fixture.invalid', userId: null });
+window.addEventListener('pagehide', stopUpdates, { once: true });
 const mode = params.get('mode') ?? 'local';
 const dark = params.has('dark');
 setThemeMode(dark ? 'dark' : 'light');
@@ -35,12 +40,20 @@ setGuiLanguage('zh');
 const controller = new GuiController();
 const localState = { ...controller.getSnapshot(), connection: 'ready' as const, models: settingsFixture.models,
   settings: { ...controller.getSnapshot().settings, ...initialSettings } };
-const remote = createGuiToolsClient(async <T,>(body: object) => {
+const request = async <T,>(body: object) => {
   const response = await fetch('/fixture-remote', { method: 'POST', body: JSON.stringify(body) });
   if (!response.ok) throw new Error('offline');
   return response.json() as Promise<T>;
+};
+const tools = new GuiToolUpdates(request);
+void subscribeGuiEvent<{ method: string; params: unknown }>('codex-gui-event', event => {
+  if (event.method === TOOL_EVENT) tools.receive(event.params);
+}).then(stop => {
+  tools.setConnected(true);
+  window.addEventListener('pagehide', stop, { once: true });
 });
-const browserClient = { native: false, request: remote.browser, subscribe: async () => () => {} };
+const remote = createGuiToolsClient(request, undefined, undefined, undefined, tools.watch);
+const browserClient = { native: false, request: remote.browser, watch: remote.watch, subscribe: async () => () => {} };
 const remoteProps: ComposerProps = {
   ...settingsFixture, selection: initialSettings, threadId: null, cliVersion: '0.166.0',
   readUsage: async () => null, readConversationMetrics: async () => ({}),

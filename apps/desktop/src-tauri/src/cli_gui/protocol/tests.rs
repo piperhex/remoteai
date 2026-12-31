@@ -2,6 +2,93 @@ use super::*;
 use serde_json::json;
 
 #[test]
+fn claude_session_controls_validate_targets_and_preserve_message_policy() {
+    let edit = json!({"engine":"claude","action":"editMessage","id":"thread",
+        "text":"new prompt","messageId":"new","targetMessageId":"old","revision":2,
+        "images":["data:image/png;base64,AA=="],"phone":{"deviceId":"phone-1","name":"Pixel"},
+        "referenceContext":"spoofed","phoneContext":"spoofed","transferMode":"direct"});
+    let request: Request = serde_json::from_value(edit.clone()).unwrap();
+    let sent = serde_json::to_value(request.validate().unwrap()).unwrap();
+    for key in [
+        "action",
+        "id",
+        "text",
+        "messageId",
+        "targetMessageId",
+        "revision",
+        "images",
+    ] {
+        assert_eq!(sent[key], edit[key]);
+    }
+    assert!(sent["phoneContext"].as_str().unwrap().contains("phone-1"));
+    assert!(sent.get("referenceContext").is_none());
+    assert!(sent.get("transferMode").is_none());
+    for (key, value) in [
+        ("engine", json!("gemini")),
+        ("targetMessageId", json!("new")),
+        ("targetMessageId", json!("")),
+        ("text", json!(" ")),
+        ("images", json!(["invalid"])),
+        (
+            "attachments",
+            json!(vec![json!({"name":"x","kind":"file","path":"x"}); 33]),
+        ),
+    ] {
+        let mut invalid = edit.clone();
+        invalid[key] = value;
+        assert!(serde_json::from_value::<Request>(invalid)
+            .unwrap()
+            .validate()
+            .is_err());
+    }
+    let mode =
+        json!({"engine":"claude","action":"setMode","id":"thread","mode":"plan","revision":1});
+    let request: Request = serde_json::from_value(mode.clone()).unwrap();
+    assert_eq!(
+        serde_json::to_value(request.validate().unwrap()).unwrap(),
+        mode
+    );
+    for (key, value) in [("id", ""), ("mode", ""), ("engine", "gemini")] {
+        let mut invalid = mode.clone();
+        invalid[key] = json!(value);
+        assert!(serde_json::from_value::<Request>(invalid)
+            .unwrap()
+            .validate()
+            .is_err());
+    }
+}
+
+#[test]
+fn foreign_project_directory_is_opaque_and_launch_is_native_only() {
+    let key = format!(
+        "{}{}{}",
+        project::PREFIX,
+        uuid::Uuid::new_v4(),
+        r"/F:\projects\demo"
+    );
+    for (action, engine) in [
+        ("catalog", "claude"),
+        ("create", "claude"),
+        ("catalog", "gemini"),
+        ("create", "gemini"),
+    ] {
+        let mut value = json!({"action": action, "engine":engine, "model":"test", "cwd":key,
+            "projectLaunch":{"command":"anything", "argument":"ignored"}});
+        let valid: Request = serde_json::from_value(value.clone()).unwrap();
+        let payload = serde_json::to_value(valid.validate().unwrap()).unwrap();
+        assert_eq!(payload["cwd"], key);
+        assert!(payload.get("projectLaunch").is_none());
+        value["phone"] = json!({"deviceId":"phone-1","name":"Pixel"});
+        let phone: Request = serde_json::from_value(value.clone()).unwrap();
+        assert!(phone.validate().is_err());
+        value.as_object_mut().unwrap().remove("phone");
+        value["cwd"] = json!(format!("{key}/../outside"));
+        let outside: Request = serde_json::from_value(value).unwrap();
+        assert!(outside.validate().is_err());
+    }
+}
+
+#[test]
 fn phone_target_survives_cli_creation_and_is_included_in_private_send_context() {
     let phone = json!({"deviceId":"phone-1","name":"Pixel"});
     let create =

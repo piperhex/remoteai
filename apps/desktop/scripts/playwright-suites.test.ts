@@ -33,6 +33,19 @@ it('keeps remote GUI scenarios in chat when a specialized suite selects only Git
   expect(matches(chat.testIgnore, 'remote-gui.pw.ts')).toBe(false);
 });
 
+it('runs Git workspace flows in chat and keeps standalone fixtures on their own servers', () => {
+  for (const name of ['git-staging', 'git-sync', 'git-timeline', 'git-workflows', 'git-pr-target']) {
+    const file = name + '.pw.ts';
+    expect(matches(chat.testMatch, file), file).toBe(true);
+    expect(matches(chat.testIgnore, file), file).toBe(false);
+  }
+  for (const name of ['git-update', 'webhooks']) {
+    const file = name + '.pw.ts';
+    expect(matches(chat.testIgnore, file), file).toBe(true);
+    expect(matches(specializedSuites[`playwright.${name}.config.ts`].testMatch, file), file).toBe(true);
+  }
+});
+
 it('keeps one CLI server and all merged scenarios with their required timeout', () => {
   expect(Array.isArray(cli.webServer)).toBe(false);
   expect(cli.timeout).toBeGreaterThanOrEqual(120_000);

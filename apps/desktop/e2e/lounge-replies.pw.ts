@@ -2,6 +2,9 @@ import { openLoungeAction } from './lounge-mobile-actions';
 import { expect, test, type Locator } from '@playwright/test';
 import { setupLounge, pixel } from './lounge-support';
 import { expectNoMenuOutsideBubble } from './lounge-gestures';
+import { pressAndHold } from './mind-map-support';
+
+test.use({ hasTouch: true });
 
 async function aligned(message: Locator, own: boolean) {
   const bounds = await message.evaluate(element => {
@@ -27,7 +30,7 @@ for (const mode of ['local', 'remote', 'web', 'mobile']) {
     await page.goto(web ? 'http://127.0.0.1:1486/web/' : `/e2e/lounge-harness.html?mode=${mode}`);
     await relay.ready();
     if (mode === 'mobile') {
-      await page.locator('.mobile-tabbar').getByText('发现', { exact: true }).click();
+      await page.getByRole('tab', { name: '发现', exact: true }).click();
       await page.locator('.discovery-lounge').click();
       await page.getByRole('button', { name: '群聊', exact: true }).click();
     } else await page.getByRole('button', { name: '在线交流', exact: true }).click();
@@ -56,19 +59,21 @@ for (const mode of ['local', 'remote', 'web', 'mobile']) {
     await bubble.click({ button: 'right' });
     await expect(page.getByRole('menuitem', { name: '发起私聊' })).toBeVisible();
     await expect(page.getByRole('menuitem', { name: '屏蔽此人' })).toBeVisible();
+    const reference = page.getByRole('menuitem', { name: '引用到 Agent Hub', exact: true });
+    await expect(reference).toBeVisible();
     await page.getByRole('menuitem', { name: '引用回复' }).click();
     await expect(page.locator('.lounge-reply-draft')).toContainText('quoted-original');
     await input.fill('keep draft');
     await page.getByRole('button', { name: '取消引用' }).click();
     await expect(input).toHaveValue('keep draft');
     await expect(page.getByRole('menuitem', { name: '引用回复' })).toBeHidden();
-    const originalBounds = (await bubble.boundingBox())!;
-    await bubble.dispatchEvent('pointerdown', { pointerId: 1, pointerType: 'touch', button: 0,
-      isPrimary: true, clientX: originalBounds.x + 10, clientY: originalBounds.y + 10 });
+    // Wait for the list to settle after removing the quote. Scrolling during a touch cancels the press.
+    const text = bubble.locator('.lounge-text');
+    await text.click({ trial: true });
+    await pressAndHold(page, text, reference);
     await expect(page.getByRole('menuitem', { name: '发起私聊' })).toBeVisible();
     await expect(page.getByRole('menuitem', { name: '屏蔽此人' })).toBeVisible();
     await expect(page.getByRole('menuitem', { name: '引用回复' })).toBeVisible();
-    await bubble.dispatchEvent('pointerup', { pointerId: 1, pointerType: 'touch', isPrimary: true });
     await page.getByRole('menuitem', { name: '引用回复' }).click();
     await input.fill('reply-text');
     await expect(page.getByRole('menuitem', { name: '引用回复' })).toBeHidden();
@@ -76,7 +81,8 @@ for (const mode of ['local', 'remote', 'web', 'mobile']) {
       mimeType: 'image/png', buffer: Buffer.from(pixel.split(',')[1], 'base64') });
     await page.getByRole('button', { name: '发送', exact: true }).click();
     await expect(page.locator('.lounge-reply-draft')).toHaveCount(0);
-    expect(relay.sent.at(-1)?.reply).toMatchObject({ account: 'bob', text: 'quoted-original', imageCount: 1 });
+    await expect.poll(() => relay.sent.length).toBe(3);
+    expect(relay.sent[2].reply).toMatchObject({ account: 'bob', text: 'quoted-original', imageCount: 1 });
     const response = rows.filter({ hasText: 'reply-text' });
     await expect(response.locator('.lounge-reply')).toContainText('quoted-original');
     await aligned(response, true);
@@ -92,7 +98,7 @@ for (const mode of ['local', 'remote', 'web', 'mobile']) {
     await expect(page.locator('.lounge-history-message .lounge-reply')).toContainText('quoted-original');
     await page.reload();
     if (mode === 'mobile') {
-      await page.locator('.mobile-tabbar').getByText('发现', { exact: true }).click();
+      await page.getByRole('tab', { name: '发现', exact: true }).click();
       await page.locator('.discovery-lounge').click();
       await page.getByRole('button', { name: '群聊', exact: true }).click();
     } else await page.getByRole('button', { name: '在线交流', exact: true }).click();

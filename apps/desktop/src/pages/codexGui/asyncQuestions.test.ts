@@ -112,7 +112,7 @@ it("keeps one reply and flushes queued messages when completion beats the answer
   receive({ method: "turn/completed", params: { threadId: "one",
     turn: { id: "turn", status: "completed", items: [] } } });
   resolve({}); expect(await sending).toBe(true);
-  await vi.waitFor(() => expect(controller.getSnapshot().queued.one).toEqual([]));
+  await vi.waitFor(() => expect(controller.getSnapshot().queued.one).toBeUndefined());
   const completed = controller.getSnapshot().conversations.one.turns.find((turn) => turn.id === "turn")!;
   expect(completed.items.filter((item) => item.type === "userMessage")).toHaveLength(1);
   expect(controller.getSnapshot().conversations.one.activeTurn).toBeNull();

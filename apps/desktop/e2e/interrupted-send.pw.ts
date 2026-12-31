@@ -1,5 +1,6 @@
+import { hostedEventsFixture } from '../scripts/hosted-ws-fixture.mjs';
 import { expect, test, type Page } from '@playwright/test';
-import type { GuiEvent, Request, Thread, Turn } from '../../../shared/conversation/types';
+import type { Request, Thread, Turn } from '../../../shared/conversation/types';
 
 const prompt = '请检查项目，暂停后保留这条消息。';
 const thread: Thread = { id: 'new-chat', cwd: '', name: '暂停测试', preview: '', updatedAt: 1, turns: [] };
@@ -8,7 +9,7 @@ const turn: Turn = { id: 'first-turn', status: 'inProgress', items: [] };
 async function mockBackend(page: Page) {
   await page.route('https://fonts.googleapis.com/**', route => route.abort());
   let created = false;
-  const events: { name: string; payload: GuiEvent }[] = [];
+  const events = hostedEventsFixture();
   const emit = (method: string, value: Turn) => events.push({ name: 'codex-gui-event',
     payload: { method, params: { threadId: thread.id, turn: value } } });
   const respond = (request: Request): unknown => {
@@ -23,6 +24,7 @@ async function mockBackend(page: Page) {
     if (request.operation === 'plugins') return { marketplaces: [], marketplaceLoadErrors: [] };
     return { data: [], nextCursor: null };
   };
+  await events.route(page);
   await page.route('**/__codex_switch__/api/invoke', async route => {
     const { command, args = {} } = route.request().postDataJSON();
     let result: unknown = {};
@@ -32,9 +34,6 @@ async function mockBackend(page: Page) {
     if (command === 'codex_gui_queue_read') result = { revision: 0, threads: {} };
     if (command === 'codex_gui_queue_save') result = args.snapshot;
     if (command === 'codex_gui_model_settings') result = { threadId: null, selection: null, revision: 0 };
-    if (command === 'codex_gui_events') result = {
-      cursor: { streamId: 'interrupted-send', sequence: 1 }, reset: false, events: events.splice(0),
-    };
     if (command === 'codex_gui_request') result = { data: respond(args.request as Request) };
     if (command === 'codex_gui_usage_summary') result = { totalTokens: 0, estimatedCostUsd: 0,
       primaryRemainingPercent: null, primaryRemainingAggregated: false, providerEstimatedCost: null };

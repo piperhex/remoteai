@@ -6,7 +6,6 @@ import { Messages } from "../src/pages/codexGui/Messages";
 import { ModelPicker } from "../src/pages/codexGui/ModelPicker";
 import { ComposerSubmit } from "../src/pages/codexGui/ComposerSubmit";
 import { useUsageStatus } from "../src/pages/codexGui/useUsageStatus";
-import { useGuiRequestSpeed } from "../src/pages/codexGui/useGuiRequestSpeed";
 import { GuiAutoSwitchSettingsDialog } from "../src/pages/codexGui/GuiAutoSwitchSettingsDialog";
 import { UsageStatus } from "../src/pages/codexGui/UsageStatus";
 import { ChatUsage } from "../../../shared/remote-chat/views/ChatUsage";
@@ -19,7 +18,6 @@ function Harness() {
   const [beats, setBeats] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const { usage } = useUsageStatus(true);
-  const speed = useGuiRequestSpeed(true);
   useEffect(() => { const stop = retainGuiSession(); void controller.connect(); return stop; }, []);
   useEffect(() => {
     const timer = setInterval(() => setBeats((count) => count + 1), 50);
@@ -45,8 +43,8 @@ function Harness() {
     <Messages selected={state.selected} value={state.selected ? state.conversations[state.selected] : undefined} />
     <section><textarea aria-label="聊天消息" value={text} onChange={(event) => setText(event.target.value)} />
       <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-        <ModelPicker models={state.models} {...state.settings} speed={speed} error={state.modelCatalogError}
-          canRestart={state.connection === "ready"}
+        <ModelPicker models={state.models} {...state.settings} speedThreadId={state.selected}
+          error={state.modelCatalogError} canRestart={state.connection === "ready"}
           disabled={state.connection !== "ready" || Boolean(state.modelCatalogLoading)} onChange={controller.settings}
           onRetry={() => controller.refreshModels().catch(controller.report)} />
         <ComposerSubmit state={state} controller={controller} hasDraft={Boolean(text.trim())}

@@ -6,7 +6,8 @@ import * as backend from '../../api/backend';
 import { TokenUsagePanel } from '../TokenUsagePanel';
 import { useDashboardData } from './useDashboardData';
 
-vi.mock('../../api/backend', () => ({ isDesktopApp: false, isHostedWebApp: false,
+vi.mock('../../api/backend', () => ({ isDesktopApp: false, isHostedWebApp: false, hasLocalBackend: false,
+  subscribeToTokenUsageChanges: vi.fn(() => vi.fn()),
   loadTokenUsageEntries: vi.fn(), loadDailyTokenUsage: vi.fn(), loadTokenUsageBreakdown: vi.fn(),
   loadAccountQuotaHistory: vi.fn() }));
 vi.mock('../../../../../shared/platform/localBackend', async () => await import('../../api/backend'));
@@ -50,15 +51,19 @@ it('performs no work before visiting; retains on hide and refreshes on reopen', 
   await render(true);
   expect(calls()).toEqual([1, 1, 1, 1]);
   await act(async () => vi.advanceTimersByTimeAsync(5100));
-  expect(calls()).toEqual([6, 6, 6, 6]);
+  expect(calls()).toEqual([1, 1, 1, 1]);
+  const changes = vi.mocked(backend.subscribeToTokenUsageChanges);
+  await act(async () => changes.mock.calls[0][0]());
+  expect(calls()).toEqual([2, 2, 2, 2]);
   await render(false);
+  expect(changes.mock.results[0].value).toHaveBeenCalledOnce();
   const pausedRenders = renders;
   expect(mounted).toBe(1);
   await act(async () => vi.advanceTimersByTimeAsync(5100));
-  expect(calls()).toEqual([6, 6, 6, 6]);
+  expect(calls()).toEqual([2, 2, 2, 2]);
   expect(renders).toBe(pausedRenders);
   await render(true);
-  expect(calls()).toEqual([7, 7, 7, 7]);
+  expect(calls()).toEqual([3, 3, 3, 3]);
   expect(latest.loading).toBe(false);
 });
 

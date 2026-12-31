@@ -5,11 +5,25 @@ if(NOT MSVC OR NOT FFMPEG_SDK OR NOT VIDEO_OUTPUT)
 endif()
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-add_library(desktop-video-core STATIC capture.cpp duplication.cpp gdi.cpp encoder.cpp scaler.cpp
+# The public NVENC ABI header is build-only. CMake reuses its verified local copy on subsequent builds.
+set(nvenc_include "${CMAKE_CURRENT_BINARY_DIR}/nvenc")
+file(DOWNLOAD
+  "https://raw.githubusercontent.com/FFmpeg/nv-codec-headers/n12.1.14.0/include/ffnvcodec/nvEncodeAPI.h"
+  "${nvenc_include}/nvEncodeAPI.h"
+  EXPECTED_HASH SHA256=dbdaa8bcbc2b9325bd24bc68b36170a8432411518040e8d4c8421608cf217425
+  TLS_VERIFY ON TIMEOUT 60)
+# Preserve the original license from the pinned header in packaged builds.
+file(READ "${nvenc_include}/nvEncodeAPI.h" nvenc_header LIMIT 4096)
+string(FIND "${nvenc_header}" "*/" license_end)
+math(EXPR license_size "${license_end} + 2")
+string(SUBSTRING "${nvenc_header}" 0 ${license_size} nvenc_license)
+file(GENERATE OUTPUT "${VIDEO_OUTPUT}/LICENSE-nvEncodeAPI.txt" CONTENT "${nvenc_license}\n")
+add_library(desktop-video-core STATIC capture.cpp duplication.cpp gdi.cpp encoder.cpp nvenc.cpp scaler.cpp
   audio.cpp control.cpp desktop_context.cpp)
 target_compile_definitions(desktop-video-core PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN)
 target_compile_options(desktop-video-core PUBLIC /W4 /WX /EHsc /utf-8)
 target_include_directories(desktop-video-core SYSTEM PUBLIC "${FFMPEG_SDK}/include")
+target_include_directories(desktop-video-core SYSTEM PRIVATE "${nvenc_include}")
 target_link_libraries(desktop-video-core PUBLIC d3d11 dxgi windowsapp gdi32 user32 ole32
   "${FFMPEG_SDK}/lib/avcodec.lib" "${FFMPEG_SDK}/lib/avutil.lib" "${FFMPEG_SDK}/lib/swscale.lib")
 add_executable(desktop-video main.cpp)
@@ -17,10 +31,16 @@ target_link_libraries(desktop-video PRIVATE desktop-video-core)
 set_target_properties(desktop-video PROPERTIES RUNTIME_OUTPUT_DIRECTORY_RELEASE "${VIDEO_OUTPUT}")
 add_executable(desktop-video-fixture fixture.cpp)
 target_link_libraries(desktop-video-fixture PRIVATE desktop-video-core dwmapi)
+add_executable(desktop-roi-fixture roi_fixture.cpp)
+target_link_libraries(desktop-roi-fixture PRIVATE desktop-video-core)
 add_executable(damage-tests damage_tests.cpp)
 target_compile_options(damage-tests PRIVATE /W4 /WX /EHsc /utf-8)
 enable_testing()
 add_test(NAME damage-policy COMMAND damage-tests)
+add_executable(region-tests region_tests.cpp)
+target_compile_definitions(region-tests PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_compile_options(region-tests PRIVATE /W4 /WX /EHsc /utf-8)
+add_test(NAME region-policy COMMAND region-tests)
 add_executable(audio-tests audio_tests.cpp)
 target_compile_options(audio-tests PRIVATE /W4 /WX /EHsc /utf-8)
 add_test(NAME audio-buffer COMMAND audio-tests)

@@ -16,15 +16,27 @@ use std::{
 
 const INLINE_BYTES: usize = 256 * 1024;
 const IMAGE_PREVIEW_BYTES: usize = 5 * 1024 * 1024;
+pub(crate) mod agent;
 pub(super) mod blame;
 pub(super) mod locks;
 #[cfg(target_os = "macos")]
 pub(super) mod macos_staging;
+mod office;
+mod presentation;
 mod replacement;
 mod stream;
 mod transfer;
 mod windows;
 mod workbook;
+
+/// Apply the same package checks and protection rules to an Agent Hub workbook edit.
+pub(super) fn workbook_editable(bytes: &[u8]) -> bool {
+    matches!(workbook::inspect(bytes), Ok(false))
+}
+
+pub(super) fn presentation_editable(bytes: &[u8]) -> bool {
+    matches!(presentation::inspect(bytes), Ok(false))
+}
 
 #[derive(Debug, Deserialize, Clone)]
 pub(crate) struct Target {
@@ -70,17 +82,21 @@ pub(crate) struct ReadRequest {
     workbook: bool,
     #[serde(default, rename = "workbookPackage")]
     workbook_package: bool,
+    #[serde(default, rename = "presentationPackage")]
+    presentation_package: bool,
 }
 
 pub(super) async fn read(request: ReadRequest) -> Result<GuiResponse> {
     tauri::async_runtime::spawn_blocking(move || {
         let target = request.target;
-        if request.workbook
-            && workbook::is_xlsx(Path::new(&target.path))
-            && target.chunk.is_none()
-            && !target.window.as_ref().is_some_and(|window| window.cancel)
-        {
-            return workbook::read(&target, request.workbook_package);
+        if target.chunk.is_none() && !target.window.as_ref().is_some_and(|window| window.cancel) {
+            let requested = Path::new(&target.path);
+            if request.workbook && workbook::is_xlsx(requested) {
+                return workbook::read(&target, request.workbook_package);
+            }
+            if request.presentation_package && presentation::is_pptx(requested) {
+                return presentation::read(&target);
+            }
         }
         if target.window.is_some() {
             return windows::read(target);
@@ -112,7 +128,11 @@ pub(super) async fn write(request: WriteRequest) -> Result<GuiResponse> {
             WriteRequest::Workbook(patch) => return workbook::save(patch),
             WriteRequest::Text(request) => request,
         };
-        if request.upload.as_ref().is_some_and(|chunk| chunk.workbook) {
+        if request
+            .upload
+            .as_ref()
+            .is_some_and(|chunk| chunk.workbook || chunk.presentation)
+        {
             if request.text.is_some()
                 || request.target.window.is_some()
                 || request.target.chunk.is_some()
@@ -121,7 +141,8 @@ pub(super) async fn write(request: WriteRequest) -> Result<GuiResponse> {
             }
             return transfer::write(request);
         }
-        if workbook::is_xlsx(Path::new(&request.target.path)) {
+        let requested = Path::new(&request.target.path);
+        if workbook::is_xlsx(requested) || presentation::is_pptx(requested) {
             return Err(GuiError::ProjectFileWrite);
         }
         if request.target.window.is_some() {
@@ -233,7 +254,7 @@ fn is_read_only_document(path: &Path) -> bool {
     path.extension()
         .and_then(|extension| extension.to_str())
         .is_some_and(|extension| {
-            ["pdf", "docx", "pptx"]
+            ["pdf", "docx", "pptx", "ppt"]
                 .iter()
                 .any(|suffix| extension.eq_ignore_ascii_case(suffix))
         })

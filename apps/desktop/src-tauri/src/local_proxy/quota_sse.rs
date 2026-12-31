@@ -33,9 +33,17 @@ pub(super) fn inspect_initial_official_sse(
         return Ok(payload);
     };
     let mut probe = OpeningProbe::default();
-    let quota_error = probe
-        .inspect(reader.as_mut())
-        .map_err(|error| format!("Failed to read initial official response: {error}"))?;
+    let quota_error = match probe.inspect(reader.as_mut()) {
+        Ok(quota) => quota,
+        // Let the WebSocket relay inspect the same opening events and typed
+        // disconnect as a direct stream before deciding whether to continue.
+        Err(error) if super::responses_ws::recoverable(&error) => {
+            let stream = Cursor::new(probe.prefix).chain(DeferredDisconnect(Some(error)));
+            payload.body = UpstreamBody::Streaming(Box::new(stream));
+            return Ok(payload);
+        }
+        Err(error) => return Err(format!("Failed to read initial official response: {error}")),
+    };
     if let Some(error) = quota_error {
         payload.status = 429;
         payload.content_type = Some("application/json".to_string());
@@ -46,6 +54,14 @@ pub(super) fn inspect_initial_official_sse(
         payload.body = UpstreamBody::Streaming(Box::new(Cursor::new(probe.prefix).chain(reader)));
     }
     Ok(payload)
+}
+
+struct DeferredDisconnect(Option<io::Error>);
+
+impl Read for DeferredDisconnect {
+    fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+        self.0.take().map_or(Ok(0), Err)
+    }
 }
 
 impl OpeningProbe {

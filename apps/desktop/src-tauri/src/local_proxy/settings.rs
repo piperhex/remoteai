@@ -23,13 +23,12 @@ pub(crate) async fn set_concurrent_account_routing_enabled<R: Runtime + 'static>
     enabled: bool,
     account_group: Option<String>,
 ) -> Result<LocalProxyStatus, String> {
-    let status_app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        set_concurrent_account_routing_enabled_blocking(&app, enabled, account_group)
+        set_concurrent_account_routing_enabled_blocking(&app, enabled, account_group)?;
+        Ok(status(&app))
     })
     .await
-    .map_err(|error| format!("Concurrent routing update task failed: {error}"))??;
-    Ok(status(&status_app))
+    .map_err(|error| format!("Concurrent routing update task failed: {error}"))?
 }
 
 fn set_concurrent_account_routing_enabled_blocking<R: Runtime>(
@@ -67,7 +66,11 @@ fn set_concurrent_account_routing_enabled_blocking<R: Runtime>(
         Ok((original_state, state.clone(), switched_from_provider))
     })?;
     let write_codex = crate::claude_code::should_write_codex_for_app(app)?;
-    if switched_from_provider && write_codex {
+    let changes_route = switched_from_provider
+        || (original_state.active_account_id != applied_state.active_account_id
+            && official_login::eligible(&paths, &original_state)
+                != official_login::eligible(&paths, &applied_state));
+    if changes_route && write_codex {
         for target in crate::storage::resolve_enabled_paths(app)? {
             if let Err(error) = providers::write_official_local_proxy_config(&target) {
                 rollback_concurrent_routing_setting(&paths, &applied_state, &original_state);
@@ -75,7 +78,7 @@ fn set_concurrent_account_routing_enabled_blocking<R: Runtime>(
             }
         }
     }
-    if enabled && write_codex {
+    if enabled && write_codex && !changes_route {
         for target in crate::storage::resolve_enabled_paths(app)? {
             if let Err(error) = providers::sync_local_proxy_openai_auth(&target) {
                 rollback_concurrent_routing_setting(&paths, &applied_state, &original_state);
@@ -246,7 +249,16 @@ pub(crate) fn set_auto_disable_unreachable_accounts<R: Runtime>(
 }
 
 #[tauri::command]
-pub(crate) fn set_image_generation_account<R: Runtime>(
+pub(crate) async fn set_image_generation_account<R: Runtime>(
+    app: tauri::AppHandle<R>,
+    account_id: Option<String>,
+) -> Result<LocalProxyStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || set_image_generation_account_blocking(app, account_id))
+        .await
+        .map_err(|error| format!("Image model update task failed: {error}"))?
+}
+
+fn set_image_generation_account_blocking<R: Runtime>(
     app: tauri::AppHandle<R>,
     account_id: Option<String>,
 ) -> Result<LocalProxyStatus, String> {
@@ -265,11 +277,14 @@ pub(crate) fn set_image_generation_account<R: Runtime>(
         }
     }
 
-    let mut state = try_read_state(&paths)?;
-    state.image_generation_account_id = account_id.clone();
-    state.image_output_target =
-        account_id.map(|account_id| ImageModelTarget::Official { account_id });
-    write_state(&paths, &state)?;
+    let (original, state) = update_state(&paths, |state| {
+        let original = state.clone();
+        state.image_generation_account_id = account_id.clone();
+        state.image_output_target =
+            account_id.map(|account_id| ImageModelTarget::Official { account_id });
+        Ok((original, state.clone()))
+    })?;
+    providers::refresh_official_route(&app, &paths, &original, &state)?;
     app.emit("providers-changed", ())
         .map_err(|error| error.to_string())?;
     Ok(status(&app))
@@ -298,19 +313,27 @@ fn set_image_model_target_blocking<R: Runtime>(
     }
     let paths = resolve_paths(&app)?;
     validate_image_model_target(&paths, route_kind, target.as_ref())?;
-    let original_state = try_read_state(&paths)?;
-    let mut state = original_state.clone();
-    match route_kind {
-        ImageRouteKind::Input => state.image_input_target = target,
-        ImageRouteKind::Output => {
-            state.image_generation_account_id = official_target_account_id(target.as_ref());
-            state.image_output_target = target;
+    let (original_state, state) = update_state(&paths, |state| {
+        let original = state.clone();
+        match route_kind {
+            ImageRouteKind::Input => state.image_input_target = target,
+            ImageRouteKind::Output => {
+                state.image_generation_account_id = official_target_account_id(target.as_ref());
+                state.image_output_target = target;
+            }
         }
-    }
-    write_state(&paths, &state)?;
-    if route_kind == ImageRouteKind::Input {
+        Ok((original, state.clone()))
+    })?;
+    if route_kind == ImageRouteKind::Output {
+        providers::refresh_official_route(&app, &paths, &original_state, &state)?;
+    } else if crate::claude_code::should_write_codex_for_app(&app)? {
         if let Err(error) = providers::apply_local_proxy_config_for_state(&app) {
-            return match write_state(&paths, &original_state) {
+            return match update_state(&paths, |current| {
+                if current.image_input_target == state.image_input_target {
+                    current.image_input_target = original_state.image_input_target;
+                }
+                Ok(())
+            }) {
                 Ok(()) => Err(error),
                 Err(rollback_error) => Err(format!(
                     "{error}; failed to restore the previous image model setting: {rollback_error}"

@@ -2,6 +2,7 @@ import { antigravityLabels } from "./antigravityLabels";
 import type { AggregateApi, Provider } from "../../types";
 import { defaultReasoningEfforts, normalizeModels } from "../providers/providerUtils";
 import type { Model } from "../../../../../shared/conversation/types";
+import { isAntigravityAccountId } from "../../../../../shared/accounts/source";
 
 function modelOption(model: string, preferred: string, efforts = defaultReasoningEfforts(model)): Model {
   return {
@@ -44,8 +45,10 @@ export function providerModels(providers: Provider[], aggregates: AggregateApi[]
   const labels = antigravityLabels(provider);
   // A fixed Provider rewrites every request to its selected model.
   const models = normalizeModels(provider.model, provider.modelSelectionControlledByCodex ? provider.models : []);
+  const managed = isAntigravityAccountId(provider.id);
   return models.map(model => ({
     ...modelOption(model, provider.model, provider.modelReasoningEfforts[model]),
+    ...(managed && provider.modelReasoningEfforts[model]?.length ? { effortSuffix: true } : {}),
     inputModalities: inputModalities(provider, model),
     ...labels?.(model),
   }));

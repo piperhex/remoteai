@@ -19,6 +19,8 @@ fn handle_proxy_request<R: Runtime>(
         }
     })?;
     let _transport_scope = transport_settings::RequestScope::enter(settings.proxy_transport);
+    let _official_images = official_image_settings::RequestScope::enter(app, url);
+    let _image_cache = image_upload::RequestScope::enter(app.path().app_cache_dir().ok());
     let _timeout_scope = sse_idle_timeout::RequestScope::enter(settings.sse_idle_timeout);
     let _header_timeout_scope =
         response_header_timeout::RequestScope::enter(settings.response_header_timeout);
@@ -149,6 +151,9 @@ fn handle_proxy_request<R: Runtime>(
                         ProxyDiagnosticRoute::LocalModels,
                     );
                 }
+                if !official_login::permits(url, &target) {
+                    return Ok(error_payload(403, "official_proxy_unavailable"));
+                }
                 models_payload(app, url, headers, &target)
             },
             |response, event| {
@@ -223,6 +228,9 @@ fn handle_proxy_request<R: Runtime>(
                 diagnostic =
                     proxy_diagnostic_entry(method, url, headers, &body, Some(&target), route);
                 usage_context = make_usage_context(&target);
+            }
+            if !official_login::permits(url, &target) {
+                return Ok(error_payload(403, "official_proxy_unavailable"));
             }
             let account_id_override = image_account_pool
                 .as_ref()

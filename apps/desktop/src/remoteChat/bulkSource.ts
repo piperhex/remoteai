@@ -4,7 +4,7 @@ import { isDesktopApp } from '../api/backend';
 import type { ChatLink } from '../../../../shared/remote-chat/link';
 import { bulkCapability, BULK_ERROR_EVENT, type BulkOpen, type BulkOpened, type BulkRequest }
   from '../../../../shared/remote-chat/bulkControl';
-import { BULK_LIMITS, bulkError, bulkAssert } from '../../../../shared/remote-chat/bulkLimits';
+import { BULK_LIMITS, bulkError, bulkAssert, type BulkErrorCode } from '../../../../shared/remote-chat/bulkLimits';
 import type { BinaryChannel } from '../../../../shared/remote-chat/bulkTransport';
 import { BulkCredit, bulkScheduler } from '../../../../shared/remote-chat/bulkScheduler';
 import { BULK_HEADER_BYTES, BULK_TAG_BYTES, encodeBulkHeader, negotiateBulk }
@@ -40,7 +40,7 @@ export class BulkSource {
   private readonly expiry = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly unsubscribe: () => void;
   constructor(private readonly link: ChatLink, private readonly peer: string) {
-    this.unsubscribe = link.bulk?.onInvalidated(() => this.cancelAll()) ?? (() => undefined);
+    this.unsubscribe = link.bulk?.onInvalidated(() => this.cancelAll(true)) ?? (() => undefined);
   }
 
   async execute(request: RpcRequest): Promise<RpcResponse> {
@@ -150,16 +150,14 @@ export class BulkSource {
   private schedule(transfer: Transfer, request: BulkRequest) {
     // Keep both credits in flight. Completing one block first lets the receiver verify it and
     // replenish its credit while the second is still on the wire. Other files have their own queue.
-    const ordered = transfer.target && this.link.bulk?.shared;
+    const ordered = transfer.target && this.link.bulk?.shared && !this.link.bulk.parallelFiles;
     const start = () => transfer.controller.signal.aborted ? undefined : this.send(transfer, request);
     const sent = ordered && transfer.sending ? transfer.sending.then(start) : this.send(transfer, request);
     const finished = sent.catch(error => {
       if (transfer.controller.signal.aborted) return;
       const code = bulkError(error).code;
       this.cancel(request.transferId, request.epoch);
-      void this.link.send({ kind: 'event', event: { method: BULK_ERROR_EVENT,
-        params: { transferId: request.transferId, epoch: request.epoch, code } } })
-        .catch(() => this.link.bulk?.invalidate());
+      this.reportError(transfer.open, code);
     }).finally(() => {
       if (transfer.active.get(request.block) === request.requestId) transfer.active.delete(request.block);
     });
@@ -176,7 +174,9 @@ export class BulkSource {
       for (let offset = 0; offset < length; offset += batchBytes) {
         bulkAssert(!signal.aborted, 'CANCELLED');
         const end = Math.min(offset + batchBytes, length);
-        await this.sendBatch(transfer, request, { offset, end, length });
+        const recordBytes = transfer.payloadBytes + BULK_HEADER_BYTES + BULK_TAG_BYTES;
+        await this.link.bulk!.withFileChannel(recordBytes, lane =>
+          this.sendBatch(transfer, request, { offset, end, length }, lane));
         // Native IPC and shared RTC already yield. Avoid a second, potentially throttled WebView timer.
         if (transfer.open.path !== 'direct' || !(transfer.target || this.link.bulk?.shared)) {
           await new Promise<void>(resolve => setTimeout(resolve, 0));
@@ -185,7 +185,8 @@ export class BulkSource {
     } finally { release(); }
   }
 
-  private async sendBatch(transfer: Transfer, request: BulkRequest, range: { offset: number; end: number; length: number }) {
+  private async sendBatch(transfer: Transfer, request: BulkRequest,
+    range: { offset: number; end: number; length: number }, lane?: BinaryChannel) {
     const { offset, end, length } = range;
     const { signal } = transfer.controller;
     const commit = () => {
@@ -195,11 +196,13 @@ export class BulkSource {
       if (end === length) transfer.active.delete(request.block);
     };
     const batch = { block: request.block, offset, requestId: request.requestId };
-    const { target } = transfer;
+    const target = lane ? lane.nativeRtcHandle : transfer.target;
     if (target) {
-      const current = this.link.bulk?.nativeRtcHandle;
-      bulkAssert(current?.peer === target.peer && current.channel === target.channel, 'PATH_UNAVAILABLE');
-      const result = await transfer.cipher.sendDirect(batch, target, commit);
+      const result = await transfer.cipher.sendDirect(batch, target, () => {
+        const current = this.link.bulk?.currentFileTarget(lane);
+        bulkAssert(current?.peer === target.peer && current.channel === target.channel, 'PATH_UNAVAILABLE');
+        commit();
+      }, lane);
       bulkAssert(result.usefulBytes === end - offset, 'INVALID_RECORD');
       transfer.metrics.add('usefulBytes', result.usefulBytes); transfer.metrics.add('wireBytes', result.wireBytes);
       return;
@@ -207,10 +210,10 @@ export class BulkSource {
     await transfer.cipher.send(batch, async records => {
       commit();
       await transfer.metrics.measure('transportWaitMs', () =>
-        this.link.bulk!.sendBatch(records, transfer.open.path, signal));
+        this.link.bulk!.sendBatch(records, transfer.open.path, signal, lane));
       transfer.metrics.add('usefulBytes', end - offset);
       transfer.metrics.add('wireBytes', records.reduce((sum, record) => sum + record.length, 0));
-    });
+    }, lane);
   }
 
   private cancel(id: string, epoch: string) {
@@ -239,9 +242,18 @@ export class BulkSource {
     void guiApi.request({ operation: 'fileClose', threadId: open.transferId, id: open.id })
       .catch(() => console.warn('The remote file handle will expire automatically.'));
   }
-  private cancelAll() {
+  private reportError({ transferId, epoch }: BulkOpen, code: BulkErrorCode) {
+    // This epoch was already cancelled locally. A late notification failure must not cancel a resumed file.
+    void this.link.send({ kind: 'event', event: { method: BULK_ERROR_EVENT, params: { transferId, epoch, code } } })
+      .catch(() => { /* The receiver will recover on disconnect or its existing transfer timeout. */ });
+  }
+  private cancelAll(notify = false) {
     for (const preparing of this.preparing.values()) this.cancel(preparing.open.transferId, preparing.open.epoch);
-    for (const transfer of this.transfers.values()) this.cancel(transfer.open.transferId, transfer.open.epoch);
+    for (const transfer of this.transfers.values()) {
+      this.cancel(transfer.open.transferId, transfer.open.epoch);
+      // A single failed binary sender can leave chat and the remote socket alive.
+      if (notify && this.link.bulk?.path === 'direct') this.reportError(transfer.open, 'PATH_UNAVAILABLE');
+    }
   }
   close() { this.cancelAll(); this.unsubscribe(); }
 }

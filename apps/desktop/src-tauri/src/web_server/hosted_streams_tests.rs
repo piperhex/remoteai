@@ -16,6 +16,20 @@ impl HostedStream {
 }
 
 #[test]
+fn ssh_monitor_derives_its_session_from_the_parent_and_stops_on_close() {
+    let (id, token, parent) = registry::create().unwrap();
+    let child = Arc::new(HostedStream::new());
+    let proof = json!({"parent":{"id":id,"token":token},"id":"unrelated"});
+    assert!(attach_ssh_monitor(&proof, &child).is_err());
+    parent.set_resource("ssh", "owned".into()).unwrap();
+    assert!(attach_ssh_monitor(&json!({"parent":{"id":id,"token":"wrong"}}), &child).is_err());
+    assert_eq!(attach_ssh_monitor(&proof, &child).unwrap(), "owned");
+    parent.close(CLOSED);
+    assert!(child.poll(0, Duration::ZERO).unwrap().closed);
+    registry::remove(&id);
+}
+
+#[test]
 fn child_paths_require_parent_capability_and_close_with_the_parent() {
     let (id, token, parent) = registry::create().unwrap();
     parent.set_resource("remote", "relay-owner".into()).unwrap();

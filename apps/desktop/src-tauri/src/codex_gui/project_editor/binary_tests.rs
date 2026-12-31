@@ -34,7 +34,13 @@ fn binary_files_above_the_inline_threshold_remain_available_to_previews() {
 #[test]
 fn read_only_documents_with_only_utf8_bytes_also_bypass_text_paging() {
     let root = tempfile::tempdir().unwrap();
-    for name in ["report.pdf", "report.PDF", "report.DOCX", "slides.Pptx"] {
+    for name in [
+        "report.pdf",
+        "report.PDF",
+        "report.DOCX",
+        "slides.Pptx",
+        "legacy.PPT",
+    ] {
         for size in [INLINE_BYTES, INLINE_BYTES + 1] {
             fs::write(root.path().join(name), vec![b' '; size]).unwrap();
             let request = serde_json::json!({ "cwd": execution_path(root.path()), "path": name,

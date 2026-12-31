@@ -10,6 +10,7 @@ import { readFile } from 'node:fs/promises';
 const session = new ChatSessionsFixture();
 const apiPort = Number(process.env.CHAT_TEST_API_PORT ?? 1490);
 const uiPort = Number(process.env.CHAT_TEST_UI_PORT ?? 1488);
+const discoveryTest = process.env.CHAT_TEST_DISCOVERY === '1';
 const profile = { id: 'test-owner', email: 'mobile-test@example.test', role: 'user' };
 const devices = [{ deviceId: 'computer', name: '我的工作电脑', platform: 'Windows', online: true,
   localProxyRunning: false, capabilities: [], lastSeenAt: new Date().toISOString() }];
@@ -45,6 +46,12 @@ const httpServer = http.createServer((request, response) => {
       for await (const chunk of request) body += chunk.toString();
       const event = JSON.parse(body);
       if (typeof event.method !== 'string' || !event.params) throw new Error('Invalid fixture event');
+      if (discoveryTest && event.method === 'discovery/document') {
+        await page.evaluate(({ command, params }) => {
+          Object.assign(window.discoveryAgent, { command, requestId: params.requestId, result: undefined });
+        }, event);
+        delete event.command;
+      }
       await page.evaluate(value => window.chatTest.emitEvent(value), event);
       response.end('{}');
     })().catch(() => response.writeHead(400).end('{}'));
@@ -97,6 +104,7 @@ const httpServer = http.createServer((request, response) => {
   }
   if (request.url === '/test/state') {
     void page.evaluate(() => window.chatTest ? ({ ...window.chatTest.demoState(), modes: window.chatTest.modes,
+      discoveryAgent: window.discoveryAgent,
       errors: window.chatTest.errors, desktop: window.desktopTest }) : null).then((state) => {
       if (!state) { response.writeHead(503).end('{}'); return; }
       response.setHeader('Content-Type', 'application/json');
@@ -116,8 +124,14 @@ const httpServer = http.createServer((request, response) => {
     void (async () => {
       let body = '';
       for await (const chunk of request) body += chunk.toString();
-      const { transportVersion, noGuiAccount, phoneChats } = body ? JSON.parse(body) : {};
+      const { transportVersion, noGuiAccount, phoneChats, webProject, gitHost } = body ? JSON.parse(body) : {};
       const target = new URL(page.url());
+      if (gitHost) target.searchParams.set('gitHost', gitHost);
+      else target.searchParams.delete('gitHost');
+      if (webProject) target.searchParams.set('webProject', '1');
+      else target.searchParams.delete('webProject');
+      if (webProject === 'many') target.searchParams.set('manyProjects', '1');
+      else target.searchParams.delete('manyProjects');
       if (phoneChats) target.searchParams.set('phoneChats', '1');
       else target.searchParams.delete('phoneChats');
       if (noGuiAccount) target.searchParams.set('noGuiAccount', '1');
@@ -245,6 +259,7 @@ const desktopQuery = process.env.CHAT_TEST_REMOTE_DESKTOP === '1' ? '&remote-des
 await page.goto(`http://127.0.0.1:${uiPort}/e2e/chat-harness.html?role=desktop&demo${desktopQuery}&socket=ws://127.0.0.1:${apiPort}/device-chat`,
   { timeout: 60_000 });
 await page.waitForFunction(() => Boolean(window.chatTest));
+if (discoveryTest) await page.evaluate(() => { window.discoveryAgent = {}; });
 console.log(`Mobile fixture ready on port ${apiPort} (local test data only).`);
 process.on('SIGINT', async () => {
   await browser.close();

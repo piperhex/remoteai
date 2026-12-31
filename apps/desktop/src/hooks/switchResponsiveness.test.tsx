@@ -10,6 +10,14 @@ import type { Provider } from "../types";
 import { ProxySessionManager } from "../components/ProxySessionManager";
 import { useAccountManager } from "./useAccountManager";
 import { useProviderManager } from "./useProviderManager";
+import { updates } from "../remoteChat/toolFeed.fixture";
+import { useAntigravityAccounts } from "../../../../shared/accounts/useAntigravityAccounts";
+import type { AntigravityTransport, AntigravityRequest } from "../../../../shared/accounts/antigravityAccounts";
+import { sample } from "../../../../shared/accounts/testing/antigravityAccount";
+
+vi.mock("../api/guiToolUpdates", async () => ({
+  watchLocalGuiTool: (await import("../remoteChat/toolFeed.fixture")).updates.watch,
+}));
 
 vi.mock("../api/backend", async (importOriginal) => ({
   ...await importOriginal<typeof backend>(),
@@ -159,21 +167,63 @@ it("reports local activation failures without starting follow-up requests", asyn
   expect(providers.busyProviderId).toBeNull();
 });
 
-it("keeps the session page polling and allows leaving while switch follow-ups remain pending", async () => {
+function setupSessionView() {
   vi.useFakeTimers();
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: false, addListener() {}, removeListener() {} })));
   const getComputedStyle = window.getComputedStyle.bind(window);
   vi.spyOn(window, "getComputedStyle").mockImplementation((element) => getComputedStyle(element));
-  vi.mocked(backend.loadProxySessions).mockResolvedValue([{
+  return {
     id: "active", client: "codex_switch_gui", connectedAt: 1, lastSeenAt: 1,
     activeRequests: 1, requestCount: 1, totalTokens: 0, inputTokens: 0,
     outputTokens: 0, reasoningTokens: 0, cachedTokens: 0,
-  }]);
+  };
+}
+
+it("receives session updates and blocks a second Antigravity switch until the result is visible", async () => {
+  const session = setupSessionView();
+  const activation = deferred<void>();
+  const updatedList = deferred<unknown>();
+  let firstRead = true;
+  const requests: AntigravityRequest[] = [];
+  const transport: AntigravityTransport = { request: async <T,>(request: AntigravityRequest) => {
+    requests.push(request);
+    if (request.action === "list") {
+      if (!firstRead) return await updatedList.promise as T;
+      firstRead = false;
+      return [{ ...sample, active: false, proxyRunning: true }] as T;
+    }
+    return await activation.promise as T;
+  } };
+  let manager!: ReturnType<typeof useAntigravityAccounts>;
+  function ManagedFixture() {
+    manager = useAntigravityAccounts(transport, true);
+    return <ConfigProvider theme={{ token: { motion: false } }}><ProxySessionManager t={t} /></ConfigProvider>;
+  }
+  await act(async () => root.render(<ManagedFixture />));
+  const switchAccount = () => manager.perform("activate", sample.id);
+  await act(async () => { void switchAccount(); });
+  expect(manager.busy).toBe(true);
+  await act(async () => updates.push("proxySessions", [{ ...session, title: "Live session" }]));
+  expect(container.querySelector('strong[title="Live session"]')).not.toBeNull();
+  expect(backend.loadProxySessions).not.toHaveBeenCalled();
+  await act(async () => activation.resolve());
+  await act(switchAccount);
+  expect(manager.busy).toBe(true);
+  expect(requests).toEqual([{ action: "list" }, { action: "activate", id: sample.id }, { action: "list" }]);
+  await act(async () => updatedList.resolve([{ ...sample, active: true, proxyRunning: true }]));
+  expect(manager.busy).toBe(false);
+  expect(manager.accounts[0].active).toBe(true);
+  expect(cloudSync.pushProvider).not.toHaveBeenCalled();
+});
+
+it("accepts pushed sessions and allows leaving while switch follow-ups remain pending", async () => {
+  const session = setupSessionView();
   await act(async () => root.render(<ConfigProvider theme={{ token: { motion: false } }}>
     <Fixture /><ProxySessionManager t={t} />
   </ConfigProvider>));
-  expect(backend.loadProxySessions).toHaveBeenCalledOnce();
+  await act(async () => updates.push("proxySessions", [session]));
+  expect(backend.loadProxySessions).not.toHaveBeenCalled();
   const upload = deferred<void>();
   const balance = deferred<Awaited<ReturnType<typeof backend.queryProviderBalance>>>();
   cloudSync.pushAccount.mockReturnValue(upload.promise);
@@ -185,13 +235,16 @@ it("keeps the session page polling and allows leaving while switch follow-ups re
   expect(accounts.busyAccountId).toBeNull();
   expect(providers.busyProviderId).toBeNull();
   await act(async () => vi.advanceTimersByTimeAsync(6_000));
-  expect(backend.loadProxySessions).toHaveBeenCalledTimes(4);
+  await act(async () => updates.push("proxySessions", [{ ...session, title: "Live session" }]));
+  expect(container.querySelector('strong[title="Live session"]')).not.toBeNull();
+  expect(backend.loadProxySessions).not.toHaveBeenCalled();
   await act(async () => root.render(<ConfigProvider theme={{ token: { motion: false } }}>
     <Fixture />
   </ConfigProvider>));
   expect(container.querySelector("table")).toBeNull();
   await act(async () => vi.advanceTimersByTimeAsync(4_000));
-  expect(backend.loadProxySessions).toHaveBeenCalledTimes(4);
+  expect(backend.loadProxySessions).not.toHaveBeenCalled();
+  expect([...updates.watches].some(watch => watch.body.operation === "proxySessions")).toBe(false);
   await act(async () => {
     upload.resolve();
     balance.resolve({ apiUnit: "USD", apiUnlimited: false, walletUnit: "USD", queriedAt: 1 });

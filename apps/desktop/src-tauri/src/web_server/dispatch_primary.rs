@@ -4,6 +4,10 @@ fn dispatch_command(app: AppHandle, command: &str, args: Value) -> Result<Value,
         "download_file_action" => serialize(block_on(crate::download_files::download_file_action(
             app, argument(&args, "request")?,
         ))),
+        "set_download_watch" => serialize(block_on(crate::download_files::push::subscribe(
+            app, argument(&args, "client")?, argument(&args, "watchId")?, argument(&args, "enabled")?,
+            Some(argument(&args, "connectionId")?),
+        ))),
         "browser_downloads" => serialize(block_on(crate::provider_browser::downloads::hosted_list(&app))),
         "browser_download_action" => serialize(block_on(crate::provider_browser::downloads::hosted_action(
             app, argument(&args, "id")?, argument(&args, "action")?,
@@ -31,10 +35,17 @@ fn dispatch_command(app: AppHandle, command: &str, args: Value) -> Result<Value,
         "sync_port_mappings" => serialize(block_on(crate::cloud::sync_port_mappings(
             app, argument(&args, "identity")?, argument(&args, "deviceId")?, argument(&args, "document")?,
         ))),
+        "cloud_webhooks" => serialize(block_on(crate::cloud::webhooks::cloud_webhooks(
+            app, argument(&args, "identity")?, argument(&args, "request")?,
+        ))),
         "account_auth_json" => serialize(crate::commands::account_auth_json(&app, &argument::<String>(&args, "id")?)),
         "claude_account_request" => serialize(block_on(crate::claude_accounts::claude_account_request(
             app, argument(&args, "request")?,
         ))),
+        "model_fingerprint_request" => serialize(block_on(async {
+            crate::model_fingerprint::execute(app, argument(&args, "request")?)
+                .await.map_err(|error| error.to_string())
+        })),
         "antigravity_account_request" => serialize(block_on(crate::antigravity_accounts::antigravity_account_request(
             app, argument(&args, "request")?,
         ))),
@@ -128,6 +139,30 @@ fn dispatch_command(app: AppHandle, command: &str, args: Value) -> Result<Value,
                 app,
                 argument(&args, "model")?,
                 argument(&args, "contextWindow")?,
+            ),
+        )),
+        "proxy_image_reuse" => serialize(block_on(
+            crate::local_proxy::official_image_settings::proxy_image_reuse(app, argument(&args, "scope")?),
+        )),
+        "set_proxy_image_reuse" => serialize(block_on(
+            crate::local_proxy::official_image_settings::set_proxy_image_reuse(
+                app, argument(&args, "scope")?, argument(&args, "enabled")?,
+            ),
+        )),
+        "proxy_websockets" => serialize(block_on(
+            crate::local_proxy::websocket_settings::proxy_websockets(app, argument(&args, "scope")?),
+        )),
+        "set_proxy_websockets" => serialize(block_on(
+            crate::local_proxy::websocket_settings::set_proxy_websockets(
+                app, argument(&args, "scope")?, argument(&args, "enabled")?,
+            ),
+        )),
+        "agent_hub_websocket_idle_minutes" => serialize(block_on(
+            crate::local_proxy::websocket_settings::agent_hub_websocket_idle_minutes(app),
+        )),
+        "set_agent_hub_websocket_idle_minutes" => serialize(block_on(
+            crate::local_proxy::websocket_settings::set_agent_hub_websocket_idle_minutes(
+                app, argument(&args, "minutes")?,
             ),
         )),
         "set_proxy_transport" => serialize(block_on(
@@ -267,20 +302,20 @@ fn dispatch_command(app: AppHandle, command: &str, args: Value) -> Result<Value,
             argument(&args, "groups")?,
         ))),
         "set_provider_auto_switch_enabled" => {
-            serialize(crate::providers::set_provider_auto_switch_enabled(
+            serialize(block_on(crate::providers::set_provider_auto_switch_enabled(
                 app,
                 argument(&args, "id")?,
                 argument(&args, "enabled")?,
-            ))
+            )))
         }
         "repair_codex_config" => {
             serialize(block_on(crate::providers::repair_codex_config(app)))
         }
         "disable_provider" => serialize(block_on(crate::providers::disable_provider(app))),
-        "delete_provider" => serialize(crate::providers::delete_provider(
+        "delete_provider" => serialize(block_on(crate::providers::delete_provider(
             app,
             argument(&args, "id")?,
-        )),
+        ))),
         "get_local_proxy_status" => {
             serialize(block_on(crate::local_proxy::get_local_proxy_status(app)))
         }

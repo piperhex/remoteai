@@ -4,6 +4,71 @@ use super::*;
 use std::{fs, io::Cursor, thread, time::Duration};
 
 #[test]
+fn desktop_calls_share_one_helper_session_and_preserve_images_and_errors() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let mut record = state::Record {
+        home: root.join("home"),
+        token: "private-loopback-credential".into(),
+        enabled: true,
+    };
+    state::save(root, &record).unwrap();
+    let home = state::home_id(&record.home);
+    let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+    state::write(
+        &root.join("endpoint.json"),
+        &json!({"port":server.server_addr().to_ip().unwrap().port()}),
+    )
+    .unwrap();
+    let device = uuid::Uuid::new_v4();
+    let session = uuid::Uuid::new_v4();
+    let request = |tool| {
+        json!({"method":"tools/call","params":{"name":cua::TOOL,
+        "arguments":{"deviceId":device,"tool":tool}}})
+    };
+    let run = |tool| dispatch(root, (&home, &record.token), session, &request(tool)).unwrap();
+    let image = json!({"type":"image","mimeType":"image/png","data":"A".repeat(128*1024)});
+    thread::scope(|scope| {
+        scope.spawn(|| {
+            for (tool, reply) in [
+                ("get_desktop_state", json!({"result":{"content":[image]}})),
+                ("end_session", json!({"error":"access revoked"})),
+            ] {
+                let mut req = server
+                    .recv_timeout(Duration::from_secs(5))
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(req.url(), cua::ROUTE);
+                for (header, value) in [("Authorization", &record.token), ("X-Csw-Home", &home)] {
+                    assert!(req
+                        .headers()
+                        .iter()
+                        .any(|item| item.field.equiv(header) && item.value.as_str() == value));
+                }
+                let body: Value = serde_json::from_reader(req.as_reader()).unwrap();
+                assert_eq!(
+                    body,
+                    json!({"session":session,"call":{"deviceId":device,"tool":tool,"arguments":{}}})
+                );
+                req.respond(tiny_http::Response::from_string(reply.to_string()))
+                    .unwrap();
+            }
+        });
+        assert_eq!(run("run_script")["isError"], true);
+        assert_eq!(run("get_desktop_state")["content"][0], image);
+        let error = run("end_session");
+        assert_eq!(error["isError"], true);
+        assert_eq!(error["content"][0]["text"], "access revoked");
+    });
+    record.enabled = false;
+    state::save(root, &record).unwrap();
+    assert!(matches!(
+        dispatch(root, (&home, &record.token), session, &request("list_apps")),
+        Err(RemoteError::Disabled)
+    ));
+}
+
+#[test]
 fn tool_entry_runs_eight_controlled_shells_concurrently() {
     let root = std::env::temp_dir().join(format!("csw-mcp-pipeline-{}", uuid::Uuid::new_v4()));
     let record = state::Record {
@@ -35,7 +100,8 @@ fn tool_entry_runs_eight_controlled_shells_concurrently() {
             workers.push(thread::spawn(move || {
                 let output =
                     tauri::async_runtime::block_on(executor::execute(command.command, || true))
-                        .unwrap();
+                        .unwrap()
+                        .output;
                 assert!(!output.timed_out, "STDIO serialized the commands");
                 request
                     .respond(tiny_http::Response::from_string(
@@ -63,8 +129,9 @@ fn tool_entry_runs_eight_controlled_shells_concurrently() {
         }}).to_string()+"\n"
     }).collect::<String>();
     let mut output = Vec::new();
+    let session = uuid::Uuid::new_v4();
     super::super::mcp_stream::run(Cursor::new(input), &mut output, |request| {
-        dispatch(&root, &id, &record.token, request)
+        dispatch(&root, (&id, &record.token), session, request)
     })
     .unwrap();
     fixture.join().unwrap();

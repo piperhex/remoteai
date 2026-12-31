@@ -261,13 +261,13 @@ it('streams before completion, keeps progress while dismissed, and marks the com
   await open();
   expect(document.querySelector('[role="log"]')?.textContent).toContain('逐步生成的内容');
   await act(async () => button('收起助手').click());
-  await act(async () => finish({ text: '完整回答', sources: ['docs/help-assistant.md'] }));
+  await act(async () => finish({ text: '完整回答', sources: ['docs/codex-gui.md'] }));
   expect(document.querySelector('[aria-label="有新回答"]')).not.toBeNull();
   await open();
   expect(document.querySelector('[aria-label="有新回答"]')).toBeNull();
   expect(document.querySelector('[role="log"]')?.textContent).toContain('完整回答');
   expect(document.querySelector('[role="log"]')?.textContent).not.toContain('逐步生成');
-  expect(document.querySelector('[role="log"] details')?.textContent).toContain('docs/help-assistant.md');
+  expect(document.querySelector('[role="log"] details')?.textContent).toContain('docs/codex-gui.md');
 });
 
 it.each(['failed', 'accountChanged'] as const)('does not mark a %s stream as a new answer', async (outcome) => {

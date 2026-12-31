@@ -1,5 +1,4 @@
-import { resources as clientResources } from '@remoteai/i18n/client';
-const english: Readonly<Record<string, string>> = clientResources.en;
+import { english, messageVariants, sourceTemplate } from '../../scripts/testing/clientMessages';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath, URL } from 'node:url';
 import { join } from 'node:path';
@@ -33,15 +32,23 @@ it('translates desktop interface copy in English without changing placeholders',
           if (checked.has(source)) continue;
           checked.add(source);
           expect(Object.hasOwn(english, source), `${file}: ${source}`).toBe(true);
-          expect(english[source], source).not.toMatch(chinese);
-          const original = clientResources.zh[source as keyof typeof clientResources.zh];
-          expect(placeholders(english[source]), source).toEqual(placeholders(original));
+          const expected = placeholders(sourceTemplate(source));
+          for (const text of messageVariants(english[source])) {
+            expect(text, source).not.toMatch(chinese);
+            expect(placeholders(text), source).toEqual(expected);
+          }
         }
       }
       ts.forEachChild(node, visit);
     };
     visit(ast);
   }
+});
+
+it('uses the file count for Git singular and plural labels', () => {
+  expect(translateMessage('en', 'client.gitStaging.fileCount', { count: 1 })).toBe('1 file');
+  expect(translateMessage('en', 'client.gitStaging.fileCount', { count: 2 })).toBe('2 files');
+  expect(translateMessage('ru', 'client.gitStaging.fileCount', { count: 5 })).toBe('5 файлов');
 });
 
 it('translates onboarding while leaving quoted user content unchanged', () => {

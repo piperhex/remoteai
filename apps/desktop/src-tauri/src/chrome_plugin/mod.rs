@@ -9,6 +9,7 @@ mod install;
 mod mcp;
 mod native;
 mod private_storage;
+mod project;
 mod protocol;
 mod registration;
 mod sessions;
@@ -18,6 +19,7 @@ use std::{path::PathBuf, sync::Mutex};
 
 pub(crate) use automatic::refresh_on_startup;
 pub(crate) use install::refresh_skill;
+pub(crate) use project::project_call;
 static INSTALL_CHANGES: Mutex<()> = Mutex::new(());
 
 const HOST_NAME: &str = "dev.codex_switch.chrome";

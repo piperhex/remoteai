@@ -1,0 +1,61 @@
+.trigger:global(.refresh-all) {
+  flex: 0 0 auto;
+  white-space: nowrap;
+
+  svg { transition: transform .18s ease; }
+}
+
+.expanded { transform: rotate(180deg); }
+
+.selected {
+  color: var(--ink);
+  background: var(--green-highlight);
+}
+
+.actions {
+  display: flex;
+  flex-direction: column;
+  width: 240px;
+  max-width: min(400px, calc(100vw - 24px));
+  white-space: normal;
+
+  :global(.toolbox-tabs) {
+    display: flex;
+    flex-direction: column;
+  }
+
+  :global(.toolbox-tabs) button {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 8px;
+    width: 100%;
+    height: auto;
+    min-height: 36px;
+    padding: 8px 12px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--ink);
+    font-size: 12px;
+    line-height: 1.5;
+    text-align: left;
+    white-space: normal;
+    box-shadow: none;
+    cursor: pointer;
+
+    svg { flex-shrink: 0; }
+    &:hover:not(:disabled) { background: var(--green-soft); }
+    &:global(.selected) { background: var(--green-highlight); }
+    &:disabled { cursor: not-allowed; }
+  }
+
+  button:focus-visible {
+    outline: 2px solid var(--green);
+    outline-offset: -2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .trigger svg { transition: none; }
+}

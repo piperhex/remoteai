@@ -4,6 +4,7 @@ import android.app.UiAutomation;
 import android.os.SystemClock;
 import android.view.InputDevice;
 import android.view.MotionEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
 import com.android.uiautomator.core.UiDevice;
 import com.android.uiautomator.testrunner.UiAutomatorTestCase;
 import java.lang.reflect.Field;
@@ -13,9 +14,16 @@ import java.lang.reflect.Method;
 public final class NoteGestureTest extends UiAutomatorTestCase {
     public void testRightClick() throws Exception {
         UiAutomation automation = automation();
-        String fixture = "library".equals(getParams().getString("fixture")) ? "library" : "notes";
-        assertEquals("com.codexswitch.mobile." + fixture + "test",
-            automation.getRootInActiveWindow().getPackageName().toString());
+        String fixture = getParams().getString("fixture");
+        if (!"library".equals(fixture) && !"references".equals(fixture)) fixture = "notes";
+        // Android can briefly expose no window root while a document WebView is closing.
+        AccessibilityNodeInfo root = automation.getRootInActiveWindow();
+        for (int attempt = 0; root == null && attempt < 20; attempt++) {
+            Thread.sleep(100);
+            root = automation.getRootInActiveWindow();
+        }
+        assertNotNull(root);
+        assertEquals("com.codexswitch.mobile." + fixture + "test", root.getPackageName().toString());
         MotionEvent.PointerProperties properties = new MotionEvent.PointerProperties();
         properties.id = 0;
         properties.toolType = MotionEvent.TOOL_TYPE_MOUSE;

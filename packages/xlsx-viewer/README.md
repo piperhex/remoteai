@@ -8,16 +8,9 @@ OOXML readers and writers, and ribbon are compiled from the source tree in this 
 
 The pinned upstream is [ChristopherVR/ooxml at 5c3f467](https://github.com/ChristopherVR/ooxml/tree/5c3f4679af5e9db3f513748c191b3885b686f2c5).
 [upstream.json](upstream.json) records the complete commit, versions, file count and tree digest.
-The React viewer is 2.3.1, the XLSX core is 2.1.0, ooxml-core is 2.20.0 and ooxml-ui is 2.18.0.
+Keep upstream files byte-for-byte intact. Remote AI changes belong in `src/`, `scripts/` and
+the workspace configuration.
 
-- `upstream/viewers/xlsx/packages` contains the XLSX viewer and framework binding sources.
-- `upstream/src/core/xlsx` contains the workbook, calculation, formula, file and editing modules.
-- `upstream/src/ui/src` and the other `upstream/src/core` modules supply the corresponding local UI
-  and shared runtime, including the document, chart and drawing code the spreadsheet modules use.
-
-This is a source import of the spreadsheet project. Unrelated applications, sample files, test datasets,
-publishing tools and upstream build outputs are outside the runtime import. The upstream files retain
-their original bytes. Remote AI changes live in `src/`, `scripts/` and the workspace configuration.
 The license is [Apache-2.0](upstream/LICENSE). Preserve [NOTICE](upstream/NOTICE),
 [viewer notices](upstream/viewers/xlsx/NOTICE), [UI notices](upstream/src/ui/NOTICE),
 [third-party notices](upstream/src/core/THIRD-PARTY-LICENSES) and
@@ -53,12 +46,9 @@ The standalone output is `dist/editor.js`. The Desktop Vite plugin builds a sepa
 The host requests it when the workbook list opens. The script contains all lazy modules and uses in-page calculation.
 The sandbox disables remote scripts, fonts and network requests.
 
-[The build adapter](scripts/editor-adaptations.mjs) applies small, checked changes in memory to the upstream UI.
-The function dialog owns inserting the call so confirming arguments cannot start a second empty formula.
-It prefers an exact function name in search and uses the editor's translations for completion hints.
-On older WebKit versions the formula bar uses the fixed-position menu and skips the unsupported
-`:popover-open` selector when it closes, so pressing Enter still commits the formula.
-The build fails when an insertion point changes. Run the ribbon tests when updating these hooks.
+The [editor adapter](scripts/editor-adaptations.mjs) and [row height adapter](scripts/row-height-adaptations.mjs)
+apply changes in memory. A changed insertion point fails the build. Run editor and ribbon tests
+when updating the upstream revision or either adapter.
 
 ## Consumer snapshots
 
@@ -66,4 +56,4 @@ Run `npm run export:web` and `npm run export:native` from the parent after chang
 protocol. They compile the same sources and record the resulting digest and the upstream revision in each
 consumer's `vendor/source-lock.json`. Web serves the asset under its own base URL. Native reads the embedded
 asset into a WebView with a per-document script nonce. Standalone consumer builds use their exported snapshot.
-Never edit a generated file by hand. See [workbooks](../../docs/workbooks.md) for the host behavior and tests.
+Never edit a generated file by hand. See [Files and sync](../../docs/architecture.md#files-and-sync) for workbook storage and transfers.

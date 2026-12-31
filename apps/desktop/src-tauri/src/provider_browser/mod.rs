@@ -14,6 +14,7 @@ pub(crate) mod extensions;
 pub(crate) mod inspector;
 mod lifecycle;
 pub(crate) mod mappings;
+pub(crate) mod media;
 pub(crate) mod overlays;
 mod password_focus;
 pub(crate) mod passwords;
@@ -59,12 +60,17 @@ impl TabKind {
         }
         let prefix = match self {
             Self::Provider => LABEL_PREFIX,
-            Self::Conversation => "conversation-browser-",
+            Self::Conversation => automation::LABEL_PREFIX,
         };
-        owner
+        let view = owner
             .app_handle()
             .get_webview(&format!("{prefix}{id}"))
-            .ok_or(BrowserError::Unavailable)
+            .ok_or(BrowserError::Unavailable)?;
+        #[cfg(windows)]
+        if downloads::windows::owner::dismissed(&view) {
+            return Err(BrowserError::Unavailable);
+        }
+        Ok(view)
     }
 }
 
@@ -93,6 +99,8 @@ pub(crate) struct BrowserRequest {
     headers: BTreeMap<String, String>,
     bounds: Bounds,
     visible: bool,
+    #[serde(default)]
+    suspend_media: bool,
     navigate: bool,
 }
 
@@ -193,6 +201,7 @@ fn browser_builder(
     .initialization_script(include_str!("links.js"))
     .initialization_script(include_str!("overlays/dismiss.js"))
     .initialization_script_for_all_frames(include_str!("zoom_wheel.js"))
+    .initialization_script_for_all_frames(include_str!("media/pause.js"))
     .on_document_title_changed(lifecycle::title_changed)
     .on_navigation(move |url| {
         #[cfg(not(windows))]
@@ -312,6 +321,7 @@ fn create(
     )
     .and_then(|()| {
         mappings::remember(owner, label, mapping, request.incognito)?;
+        media::set_suspended(&view, request.suspend_media);
         #[cfg(windows)]
         if let Some(popup) = popup {
             popup.attach(&view)?;
@@ -322,7 +332,7 @@ fn create(
     let attached = match configured {
         Ok(attached) => attached,
         Err(error) => {
-            if let Err(close_error) = view.close() {
+            if let Err(close_error) = media::close(&view) {
                 eprintln!("Provider browser cleanup failed: {close_error}");
             }
             return Err(error);
@@ -336,6 +346,9 @@ fn sync(owner: &Webview, request: BrowserRequest) -> Result<()> {
     let existing = owner.app_handle().get_webview(&label);
     if !request.visible {
         if let Some(view) = existing {
+            if request.suspend_media {
+                media::set_suspended(&view, true);
+            }
             #[cfg(windows)]
             background_capture::place(&view, None)?;
             #[cfg(not(windows))]
@@ -349,11 +362,18 @@ fn sync(owner: &Webview, request: BrowserRequest) -> Result<()> {
     }
     let mapping = mappings::lookup(owner, &url)?;
     let mut existing = existing;
-    if (request.navigate || mapping.is_some())
-        && !mappings::matches(owner, &label, mapping.as_ref(), request.incognito)?
+    #[cfg(windows)]
+    let replace = existing.as_ref().is_some_and(|view| {
+        !downloads::windows::owner::can_show(view, &request, mapping.is_some())
+    });
+    #[cfg(not(windows))]
+    let replace = false;
+    if replace
+        || ((request.navigate || mapping.is_some())
+            && !mappings::matches(owner, &label, mapping.as_ref(), request.incognito)?)
     {
         if let Some(view) = existing.take() {
-            view.close().map_err(|_| BrowserError::Unavailable)?;
+            media::close(&view).map_err(|_| BrowserError::Unavailable)?;
         }
     }
     let created = existing.is_none();
@@ -368,6 +388,9 @@ fn sync(owner: &Webview, request: BrowserRequest) -> Result<()> {
     };
     if !attached && (created || request.navigate) {
         view.navigate(url).map_err(|_| BrowserError::Unavailable)?;
+    }
+    if !created {
+        media::set_suspended(&view, false);
     }
     #[cfg(windows)]
     {
@@ -414,11 +437,8 @@ pub(crate) async fn provider_browser_action(
     action: Action,
 ) -> std::result::Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let label = label(&webview, &id)?;
-        let view = webview
-            .app_handle()
-            .get_webview(&label)
-            .ok_or(BrowserError::Unavailable)?;
+        let id = uuid::Uuid::parse_str(&id).map_err(|_| BrowserError::Invalid)?;
+        let view = TabKind::Provider.child(&webview, id)?;
         if matches!(action, Action::Stop) {
             platform::stop(&view)?;
             lifecycle::notify_loading(&view, false);
@@ -445,7 +465,7 @@ pub(crate) async fn provider_browser_close(
     tauri::async_runtime::spawn_blocking(move || {
         let label = label(&webview, &id)?;
         if let Some(view) = webview.app_handle().get_webview(&label) {
-            view.close().map_err(|_| BrowserError::Unavailable)?;
+            media::dismiss(&view).map_err(|_| BrowserError::Unavailable)?;
         }
         mappings::remember(&webview, &label, None, false)?;
         Ok::<_, BrowserError>(())

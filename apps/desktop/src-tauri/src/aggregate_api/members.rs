@@ -57,6 +57,7 @@ fn official_profile(paths: &Paths, id: &str, name: String) -> ProviderProfile {
         model_api_formats: Default::default(),
         image_input_models: catalog.image_input_models,
         image_input_models_configured: true,
+        image_upload_enabled: None,
         context_window: None,
         model_selection_controlled_by_codex: true,
         fast_mode_enabled: true,

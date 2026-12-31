@@ -2,14 +2,23 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { invoke } from '../../../api/backend';
+import { invoke, loadDreamSkinStatus, loadDreamSkinThemePreview } from '../../../api/backend';
 import { setGuiLanguage, uiText } from '../../../../../../shared/localization/uiText';
 import type { GuiSettingsAccounts, GuiSettingsClient } from '../../../../../../shared/remote-chat/guiSettings';
 import { p2pFixture } from '../../../../../../shared/remote-chat/testing/p2pFixture';
 import type { MappingReport, P2pSnapshot } from '../../../../../../shared/remote-chat/p2pSettings';
 import { RemoteGuiSettingsDialog } from './RemoteGuiSettingsDialog';
 
-vi.mock('../../../api/backend', () => ({ invoke: vi.fn() }));
+vi.mock('../../../api/backend', () => ({
+  invoke: vi.fn(), hasLocalBackend: true, isHostedWebApp: false,
+  loadDreamSkinResourcesStatus: vi.fn().mockResolvedValue({ phase: 'unsupported', installed: false }),
+  loadDreamSkinStatus: vi.fn().mockResolvedValue({ savedThemes: [{ id: 'local-skin', name: 'Local' }] }),
+  loadDreamSkinThemePreview: vi.fn().mockResolvedValue('data:image/png;base64,preview'),
+}));
+vi.mock('../../../dreamSkinBuiltIns', () => ({ BUILT_IN_DREAM_SKIN_IDS: new Set(), BUILT_IN_DREAM_SKIN_THEMES: [] }));
+vi.mock('../../../api/guiToolUpdates', async () => ({
+  watchLocalGuiTool: (await import('../../../remoteChat/toolFeed.fixture')).initialAndUpdates,
+}));
 vi.mock('../../../../../../shared/platform/localBackend', async () => await import('../../../api/backend'));
 vi.mock('../../../hooks/useLanguage', () => ({ useLanguage: () => ({ t: (key: string) => key }) }));
 
@@ -38,8 +47,13 @@ beforeEach(() => {
   vi.stubGlobal('matchMedia', () => ({ matches: false, addListener() {}, removeListener() {} }));
   const original = window.getComputedStyle;
   vi.spyOn(window, 'getComputedStyle').mockImplementation(element => original(element));
+  vi.mocked(loadDreamSkinStatus).mockClear();
+  vi.mocked(loadDreamSkinThemePreview).mockClear();
   vi.mocked(invoke).mockReset();
   client = { home: { read: vi.fn(), change: vi.fn(), load: vi.fn(), mutate: vi.fn() }, accounts: vi.fn().mockResolvedValue(catalog),
+    imageReuse: { read: vi.fn().mockResolvedValue(true), write: vi.fn(async (_scope, value: boolean) => value) },
+    webSockets: { read: vi.fn().mockResolvedValue(false), write: vi.fn(async (_scope, value: boolean) => value) },
+    webSocketIdleMinutes: { read: vi.fn().mockResolvedValue(5), write: vi.fn(async value => value) },
     p2p: { read: vi.fn(), mappings: vi.fn(), change: vi.fn() },
     images: { read: vi.fn(), write: vi.fn(), writeInput: vi.fn(), inputModels: vi.fn() },
     autoSwitch: { read: vi.fn().mockResolvedValue(settings), write: vi.fn().mockResolvedValue(settings) },
@@ -52,6 +66,41 @@ afterEach(async () => {
   await act(async () => root.unmount()); container.remove();
   setGuiLanguage('zh');
   vi.restoreAllMocks(); vi.unstubAllGlobals(); localStorage.clear();
+});
+
+it('changes each proxy on the selected computer without writing local settings', async () => {
+  await render();
+  await click(tab(uiText('client.proxyWebSocket.tab')));
+  const control = (scope: 'agentHub' | 'local') => document.querySelector<HTMLButtonElement>(
+    `[role="switch"][aria-label="${uiText(`client.proxyWebSocket.${scope}`)}"]`,
+  )!;
+  const reuse = (scope: 'agentHub' | 'local') => document.querySelector<HTMLButtonElement>(
+    `[role="switch"][aria-label="${uiText(`client.proxyImageReuse.${scope}`)}"]`,
+  )!;
+  expect(vi.mocked(client.imageReuse.read).mock.calls).toEqual([['agentHub'], ['local']]);
+  expect(reuse('local').getAttribute('aria-checked')).toBe('true');
+  await click(reuse('local'));
+  expect(reuse('agentHub').getAttribute('aria-checked')).toBe('true');
+  expect(reuse('local').getAttribute('aria-checked')).toBe('false');
+  expect(client.imageReuse.write).toHaveBeenCalledExactlyOnceWith('local', false);
+  expect(vi.mocked(client.webSockets.read).mock.calls).toEqual([['agentHub'], ['local']]);
+  expect(client.webSocketIdleMinutes.read).not.toHaveBeenCalled();
+  await click(control('agentHub'));
+  const minutes = () => document.querySelector<HTMLInputElement>('input[inputmode="numeric"]');
+  expect(minutes()?.value).toBe('5');
+  expect(control('agentHub').getAttribute('aria-checked')).toBe('true');
+  expect(control('local').getAttribute('aria-checked')).toBe('false');
+  await click(control('local'));
+  await click(control('agentHub'));
+  expect(minutes()).toBeNull();
+  expect(client.webSocketIdleMinutes.read).toHaveBeenCalledTimes(1);
+  expect(vi.mocked(client.webSockets.write).mock.calls).toEqual([['agentHub', true], ['local', true], ['agentHub', false]]);
+  expect(invoke).not.toHaveBeenCalled();
+  for (const language of ['en', 'ja', 'ru', 'zh'] as const) {
+    await act(async () => setGuiLanguage(language));
+    expect(control('local').getAttribute('aria-checked')).toBe('true');
+    expect(control('agentHub').getAttribute('aria-checked')).toBe('false');
+  }
 });
 
 it('ignores late local adapter results and keeps remote IP rules visible when the query fails', async () => {
@@ -141,6 +190,44 @@ it('keeps one dialog while loading remote accounts and prevents saving an incomp
   expect(invoke).not.toHaveBeenCalled();
 });
 
+it('saves the theme and skin on this PC even when the remote account settings are unavailable', async () => {
+  vi.mocked(client.accounts).mockRejectedValue(new Error('offline'));
+  vi.mocked(client.autoSwitch.read).mockRejectedValue(new Error('offline'));
+  const option = (name: string) => [...document.querySelectorAll<HTMLElement>('.ant-segmented-item')]
+    .find(element => element.textContent === name)!;
+  await render();
+  await click(tab(uiText('client.configLabels.theme')));
+  await click(option(uiText('client.workspaceSettings.dark')));
+  expect(JSON.parse(localStorage.getItem('codex-switch:gui-theme')!)).toEqual({ mode: 'dark', color: null });
+  expect(loadDreamSkinStatus).not.toHaveBeenCalled();
+  await click(tab(uiText('client.workspaceSettings.skinTab')));
+  await click(option(uiText('client.configHelp.saved')));
+  await click(document.querySelector<HTMLButtonElement>('article button')!);
+  expect(loadDreamSkinThemePreview).toHaveBeenCalledWith('local-skin');
+  expect(JSON.parse(localStorage.getItem('codex-switch:gui-skin')!)).toMatchObject({
+    mode: 'custom', themeId: 'local-skin',
+  });
+  await click(footerButton('完成'));
+  expect(client.autoSwitch.write).not.toHaveBeenCalled();
+  expect(invoke).not.toHaveBeenCalled();
+});
+
+it('keeps theme and background tabs distinct and updates their local scope hints on language changes', async () => {
+  const panel = () => document.querySelector('.ant-tabs-tabpane-active')?.textContent;
+  await render();
+  for (const language of ['en', 'ja', 'ru', 'zh'] as const) {
+    await act(async () => setGuiLanguage(language));
+    const theme = uiText('client.configLabels.theme');
+    const skin = uiText('client.workspaceSettings.skinTab');
+    expect(skin).not.toBe(theme);
+    await click(tab(theme));
+    expect(panel()).toContain(uiText('client.workspaceSettings.themeScope'));
+    await click(tab(skin));
+    expect(panel()).toContain(uiText('client.workspaceSettings.skinScope'));
+  }
+  expect(client.autoSwitch.write).not.toHaveBeenCalled();
+});
+
 it('retains client preferences after a remote account failure and retries without exposing host errors', async () => {
   vi.mocked(client.accounts).mockRejectedValueOnce(new Error('private-host-path')).mockResolvedValueOnce(catalog);
   await render();
@@ -148,7 +235,9 @@ it('retains client preferences after a remote account failure and retries withou
   expect(document.body.textContent).not.toContain('private-host-path');
   expect(footerButton('保存').disabled).toBe(true);
   await click(tab('消息发送'));
-  expect(document.querySelector('[role="switch"]')).not.toBeNull();
+  expect(document.body.textContent).toContain(uiText('client.localAgent.enabled'));
+  expect(invoke).toHaveBeenCalledExactlyOnceWith('agent_hub_local_agents');
+  vi.mocked(invoke).mockClear();
   await click(tab('自动切号'));
   const retry = [...document.querySelectorAll<HTMLButtonElement>('button')]
     .find(element => element.textContent?.replace(/\s/g, '') === '重试')!;
@@ -200,4 +289,53 @@ it('updates the Codex tab and locked home label without reloading the document o
   }
   expect(config.read).toHaveBeenCalledTimes(1);
   expect(config.patch).not.toHaveBeenCalled();
+});
+
+it('keeps the local agent switch off until its initiating computer confirms the save', async () => {
+  vi.mocked(invoke).mockResolvedValueOnce(false).mockRejectedValueOnce(new Error('disk error'))
+    .mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  await render();
+  await click(tab('消息发送'));
+  const toggle = [...document.querySelectorAll('label')]
+    .find(node => node.textContent === uiText('client.localAgent.enabled'))!.control!;
+  expect(toggle.getAttribute('aria-checked')).toBe('false');
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await click(toggle);
+    expect(invoke).toHaveBeenLastCalledWith('agent_hub_local_agents', { enabled: true });
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(document.body.textContent).toContain(uiText('client.messageQueue.saveError'));
+    expect(document.body.textContent).not.toContain('disk error');
+  }
+  await click(toggle);
+  expect(toggle.getAttribute('aria-checked')).toBe('true');
+  expect(document.body.textContent).not.toContain(uiText('client.messageQueue.saveError'));
+  expect(client.autoSwitch.write).not.toHaveBeenCalled();
+});
+
+it('ignores stale focus reads after saving and translates the setting without changing its value', async () => {
+  let finish!: (enabled: boolean) => void;
+  vi.mocked(invoke).mockResolvedValueOnce(false)
+    .mockReturnValueOnce(new Promise<boolean>(resolve => { finish = resolve; })).mockResolvedValueOnce(true);
+  await render();
+  await click(tab('消息发送'));
+  const focus = () => { window.dispatchEvent(new Event('focus')); };
+  await act(async () => { focus(); focus(); });
+  expect(invoke).toHaveBeenCalledTimes(2);
+  const toggle = [...document.querySelectorAll('label')]
+    .find(node => node.textContent === uiText('client.localAgent.enabled'))!.control!;
+  await click(toggle);
+  await act(async () => finish(false));
+  expect(toggle.getAttribute('aria-checked')).toBe('true');
+  vi.mocked(invoke).mockRejectedValueOnce(new Error('temporary failure'));
+  await act(async () => focus());
+  expect(toggle.getAttribute('aria-checked')).toBe('true');
+  for (const locale of ['en', 'ja', 'ru', 'zh'] as const) {
+    await act(async () => setGuiLanguage(locale));
+    expect(document.body.textContent).toContain(uiText('client.localAgent.enabled', {}, locale));
+    expect(document.body.textContent).toContain(uiText('client.localAgent.description', {}, locale));
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+  }
+  await click(tab('界面'));
+  await act(async () => focus());
+  expect(invoke).toHaveBeenCalledTimes(4);
 });

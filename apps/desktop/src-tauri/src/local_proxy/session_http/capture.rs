@@ -1,4 +1,5 @@
 use super::{persist_proxy_session, proxy_sessions, Headers, ProxySessionRequestGuard};
+use crate::models::{ProxyRequestProtocol, ProxySessionHttpInfo};
 use reqwest::header::HeaderMap;
 use serde::{Deserialize, Serialize};
 use std::{cell::RefCell, sync::Arc};
@@ -79,7 +80,7 @@ impl Tracker {
         CURRENT.with(|current| current.borrow().clone())
     }
 
-    fn update(&self, apply: impl FnOnce(&mut HeaderDetails)) {
+    fn update(&self, apply: impl FnOnce(&mut ProxySessionHttpInfo, &mut Arc<HeaderDetails>)) {
         {
             let Ok(mut sessions) = proxy_sessions().lock() else {
                 return;
@@ -96,19 +97,35 @@ impl Tracker {
             else {
                 return;
             };
-            apply(Arc::make_mut(headers));
-            http.header_revision = Some(http.header_revision.unwrap_or_default().saturating_add(1));
+            apply(http, headers);
         }
         persist_proxy_session(&self.session, Some(self.request));
     }
 
-    pub(super) fn client_response(&self, headers: Headers) {
-        self.update(|details| details.response_headers = headers);
+    fn update_headers(&self, apply: impl FnOnce(&mut ProxySessionHttpInfo, &mut HeaderDetails)) {
+        self.update(|http, headers| {
+            apply(http, Arc::make_mut(headers));
+            http.header_revision = Some(http.header_revision.unwrap_or_default().saturating_add(1));
+        });
     }
 
-    pub(in crate::local_proxy) fn upstream_request(&self, headers: &HeaderMap) {
+    pub(super) fn client_response(&self, headers: Headers) {
+        self.update_headers(|_, details| details.response_headers = headers);
+    }
+
+    // Reused sockets carry no new upgrade headers. Keep the header revision unchanged.
+    pub(in crate::local_proxy) fn reused_websocket(&self) {
+        self.update(|http, _| http.protocol = Some(ProxyRequestProtocol::WebSocket));
+    }
+
+    pub(in crate::local_proxy) fn upstream_request(
+        &self,
+        protocol: ProxyRequestProtocol,
+        headers: &HeaderMap,
+    ) {
         let request_headers = fields(headers);
-        self.update(|details| {
+        self.update_headers(|http, details| {
+            http.protocol = Some(protocol);
             details.upstream.push(UpstreamExchange {
                 request_headers,
                 ..Default::default()
@@ -120,7 +137,7 @@ impl Tracker {
         let headers = fields(response.headers());
         let status = response.status().as_u16();
         // Retries and redirects are sequential within a single request worker.
-        self.update(|details| {
+        self.update_headers(|_, details| {
             if let Some(exchange) = details.upstream.last_mut() {
                 exchange.status_code = Some(status);
                 exchange.response_headers = headers;

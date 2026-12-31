@@ -48,7 +48,7 @@ afterEach(async () => {
   vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks();
 });
 
-it('retains history and previews across browser navigation while pausing hidden polling', async () => {
+it('retains history and previews across browser navigation and reconciles once on return', async () => {
   await render(true);
   fixture.request.mockResolvedValue(pagedHistoryDelta(thread));
   await act(async () => { await chat.controller.select(thread); });
@@ -72,8 +72,26 @@ it('retains history and previews across browser navigation while pausing hidden 
   await act(async () => { finish(pagedHistoryDelta(thread)); });
   expect(chat.state.historyLoading).toBe(false);
   await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
-  expect(refresh).toHaveBeenCalledTimes(2);
-  await act(async () => { finish(pagedHistoryDelta(thread)); });
+  expect(refresh).toHaveBeenCalledOnce();
+});
+
+it('uses the in-process connection when this computer runs the agent for a remote project', async () => {
+  const stop = vi.fn();
+  const localConnection = vi.fn((events: ConnectionEvents) => ({
+    start() { events.mode('direct'); events.ready(); }, stop,
+    request: <T,>(method: string) => fixture.request(method) as Promise<T>,
+  }));
+  function OnThisComputer() {
+    chat = useRemoteGui(identity, 'this', true, { localConnection });
+    return null;
+  }
+  await act(async () => root.render(<OnThisComputer />));
+  expect(localConnection).toHaveBeenCalledOnce();
+  expect(chat.state.mode).toBe('direct');
+  expect(fixture.start).not.toHaveBeenCalled();
+  await render(true);
+  expect(stop).toHaveBeenCalledOnce();
+  expect(fixture.start).toHaveBeenCalledOnce();
 });
 
 it('releases history and previews when another computer is selected without stopping its connection', async () => {

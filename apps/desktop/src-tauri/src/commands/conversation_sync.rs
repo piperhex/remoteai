@@ -15,6 +15,14 @@ pub(crate) fn sync_conversation_metadata_if_present_with_progress(
     codex_home: &Path,
     progress: &mut dyn FnMut(usize, usize),
 ) -> Result<DirectConversationSyncResult, String> {
+    let config = codex_home.join("config.toml");
+    if config.exists() {
+        let content = fs::read_to_string(config)
+            .map_err(|error| format!("Failed to read Codex config: {error}"))?;
+        if crate::codex_config::uses_official_proxy(&content) {
+            return restore_conversation_metadata_if_present_with_progress(codex_home, progress);
+        }
+    }
     if !has_codex_state_database(codex_home)? {
         return Ok(DirectConversationSyncResult {
             conversations_updated: 0,
@@ -23,8 +31,8 @@ pub(crate) fn sync_conversation_metadata_if_present_with_progress(
     }
     replace_conversation_provider_with_progress(
         codex_home,
-        OFFICIAL_CONVERSATION_PROVIDER,
-        LOCAL_PROXY_CONVERSATION_PROVIDER,
+        (OFFICIAL_CONVERSATION_PROVIDER, LOCAL_PROXY_CONVERSATION_PROVIDER),
+        true,
         progress,
     )
 }
@@ -96,8 +104,8 @@ pub(crate) fn restore_conversation_metadata_if_present_with_progress(
     }
     replace_conversation_provider_with_progress(
         codex_home,
-        LOCAL_PROXY_CONVERSATION_PROVIDER,
-        OFFICIAL_CONVERSATION_PROVIDER,
+        (LOCAL_PROXY_CONVERSATION_PROVIDER, OFFICIAL_CONVERSATION_PROVIDER),
+        true,
         progress,
     )
 }
@@ -130,10 +138,25 @@ fn has_codex_state_database(codex_home: &Path) -> Result<bool, String> {
     Ok(false)
 }
 
+/// While Codex may be appending to a rollout, only change the indexes used by
+/// thread/resume. Never replace a live file or disturb a paginated fork's offsets.
+pub(crate) fn sync_live_proxy_provider(codex_home: &Path, use_openai: bool) -> Result<(), String> {
+    if !has_codex_state_database(codex_home)? {
+        return Ok(());
+    }
+    let providers = if use_openai {
+        (LOCAL_PROXY_CONVERSATION_PROVIDER, OFFICIAL_CONVERSATION_PROVIDER)
+    } else {
+        (OFFICIAL_CONVERSATION_PROVIDER, LOCAL_PROXY_CONVERSATION_PROVIDER)
+    };
+    replace_conversation_provider_with_progress(codex_home, providers, false, &mut |_, _| {})
+        .map(|_| ())
+}
+
 fn replace_conversation_provider_with_progress(
     codex_home: &Path,
-    source_provider: &str,
-    target_provider: &str,
+    (source_provider, target_provider): (&str, &str),
+    migrate_rollouts: bool,
     progress: &mut dyn FnMut(usize, usize),
 ) -> Result<DirectConversationSyncResult, String> {
     let state_database = latest_codex_state_database(codex_home)?;
@@ -145,8 +168,12 @@ fn replace_conversation_provider_with_progress(
         ));
     }
 
-    let conversation_rows =
-        conversation_rollouts_for_provider(&connection, &state_database, source_provider)?;
+    let conversation_rows = conversation_rollouts_for_provider(
+        &connection,
+        &state_database,
+        source_provider,
+        migrate_rollouts,
+    )?;
     let conversation_ids = conversation_rows
         .iter()
         .map(|(id, _)| id.clone())
@@ -154,7 +181,8 @@ fn replace_conversation_provider_with_progress(
     let mut unique_rollout_paths = HashSet::new();
     let conversation_rollouts = conversation_rows
         .into_iter()
-        .filter_map(|(_, path)| unique_rollout_paths.insert(path.clone()).then_some(path))
+        .filter_map(|(_, path)| path)
+        .filter(|path| unique_rollout_paths.insert(path.clone()))
         .collect::<Vec<_>>();
     let total_rollouts = conversation_rollouts.len();
     progress(0, total_rollouts);
@@ -328,17 +356,24 @@ fn conversation_rollouts_for_provider(
     connection: &Connection,
     database_path: &Path,
     provider: &str,
-) -> Result<Vec<(String, PathBuf)>, String> {
+    migrate_rollouts: bool,
+) -> Result<Vec<(String, Option<PathBuf>)>, String> {
+    // A new thread can exist in SQLite before its first rollout has a path.
+    let sql = if migrate_rollouts {
+        "SELECT id, NULLIF(rollout_path, '') FROM threads WHERE model_provider = ?1"
+    } else {
+        "SELECT id, NULL FROM threads WHERE model_provider = ?1"
+    };
     let mut statement = connection
-        .prepare("SELECT id, rollout_path FROM threads WHERE model_provider = ?1")
+        .prepare(sql)
         .map_err(|error| format!("无法查询 {}：{error}", database_path.display()))?;
     let rows = statement
         .query_map(params![provider], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
         })
         .map_err(|error| format!("无法读取 {} 中的对话：{error}", database_path.display()))?;
     rows.map(|row| {
-        row.map(|(id, path)| (id, PathBuf::from(path)))
+        row.map(|(id, path)| (id, path.map(PathBuf::from)))
             .map_err(|error| format!("无法解析 Codex 对话文件路径：{error}"))
     })
     .collect()

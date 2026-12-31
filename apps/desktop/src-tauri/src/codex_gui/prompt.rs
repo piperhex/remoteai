@@ -35,6 +35,11 @@ pub(super) enum AttachmentKind {
     Conversation,
     File,
     Folder,
+    // Only the native binding validator can construct these variants.
+    #[serde(skip)]
+    ProjectFile,
+    #[serde(skip)]
+    ProjectFolder,
     Plugin,
 }
 
@@ -45,6 +50,8 @@ pub(crate) struct AttachmentInput {
     pub(super) path: String,
     #[serde(default, skip_serializing)]
     pub(super) data: Option<String>,
+    #[serde(default, skip_serializing)]
+    pub(super) discovery: Option<super::discovery::Reference>,
 }
 
 impl AttachmentInput {
@@ -77,6 +84,7 @@ impl AttachmentInput {
             | AttachmentKind::Coze
             | AttachmentKind::Ssh
             | AttachmentKind::Computer => false,
+            AttachmentKind::ProjectFile | AttachmentKind::ProjectFolder => true,
             AttachmentKind::File => path.is_absolute() && path.is_file(),
             AttachmentKind::Folder => path.is_absolute() && path.is_dir(),
             AttachmentKind::Plugin => self.path.strip_prefix("plugin://").is_some_and(|id| {
@@ -107,14 +115,21 @@ impl AttachmentInput {
             return Ok(vec![image_input(self.path, transfer_mode)?]);
         }
         // Filesystem mentions are not included in model text by the engine; send explicit paths instead.
-        let label = if matches!(self.kind, AttachmentKind::Folder) {
+        let label = if matches!(
+            self.kind,
+            AttachmentKind::Folder | AttachmentKind::ProjectFolder
+        ) {
             "文件夹"
         } else {
             "文件"
         };
-        Ok(vec![
+        let mut parts = vec![
             json!({"type": "text", "text": format!("{label}：{}", self.path), "text_elements": []}),
-        ])
+        ];
+        if let Some(source) = self.discovery {
+            parts.push(source.context(&self.name, &self.path)?);
+        }
+        Ok(parts)
     }
 }
 
@@ -135,10 +150,40 @@ impl SkillInput {
 }
 
 pub(super) struct TurnOptions {
+    pub(super) plan_mode: Option<bool>,
     pub(super) model: Option<String>,
     pub(super) effort: Option<Effort>,
     pub(super) cwd: Option<String>,
     pub(super) access: Option<AccessMode>,
+}
+
+impl TurnOptions {
+    fn apply(self, params: &mut Value) -> Result<()> {
+        // The engine retains collaboration mode across turns. Send an explicit
+        // default when leaving Plan, and preserve requests from older clients.
+        if let Some(plan) = self.plan_mode {
+            let model = self.model.as_deref().ok_or(GuiError::InvalidRequest)?;
+            super::model_settings::validate_model(model).map_err(|_| GuiError::InvalidRequest)?;
+            params["collaborationMode"] = json!({
+                "mode": if plan { "plan" } else { "default" },
+                "settings": {
+                    "model": model,
+                    "reasoning_effort": self.effort,
+                    "developer_instructions": null
+                }
+            });
+        }
+        params["model"] = json!(self.model);
+        params["effort"] = json!(self.effort);
+        if let Some(access) = self.access {
+            access.apply_to_turn(params);
+        }
+        if let Some(cwd) = self.cwd {
+            directory(&cwd)?;
+            params["cwd"] = json!(cwd);
+        }
+        Ok(())
+    }
 }
 
 pub(super) fn batch_params(
@@ -156,6 +201,7 @@ pub(super) fn batch_params(
             thread_id.clone(),
             message,
             TurnOptions {
+                plan_mode: None,
                 model: None,
                 effort: None,
                 cwd: None,
@@ -169,15 +215,7 @@ pub(super) fn batch_params(
     }
     let mut params = thread_params(thread_id)?;
     params["input"] = json!(content);
-    params["model"] = json!(options.model);
-    params["effort"] = json!(options.effort);
-    if let Some(access) = options.access {
-        access.apply_to_turn(&mut params);
-    }
-    if let Some(cwd) = options.cwd {
-        directory(&cwd)?;
-        params["cwd"] = json!(cwd);
-    }
+    options.apply(&mut params)?;
     Ok(("turn/start", params))
 }
 
@@ -221,15 +259,7 @@ pub(super) fn send_params(
         return Err(GuiError::InvalidRequest);
     }
     params["input"] = json!(content);
-    params["model"] = json!(options.model);
-    params["effort"] = json!(options.effort);
-    if let Some(access) = options.access {
-        access.apply_to_turn(&mut params);
-    }
-    if let Some(cwd) = options.cwd {
-        directory(&cwd)?;
-        params["cwd"] = json!(cwd);
-    }
+    options.apply(&mut params)?;
     Ok(("turn/start", params))
 }
 

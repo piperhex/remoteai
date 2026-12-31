@@ -1,6 +1,6 @@
 import { uiText } from "../../../../../shared/localization/uiText";
 import { useEffect, useRef } from "react";
-import { File, Folder, GitBranch, MessageSquare, Monitor, Smartphone, Target } from "lucide-react";
+import { File, Folder, GitBranch, Lightbulb, MessageSquare, Monitor, Smartphone, Target } from "lucide-react";
 import { SshIcon } from "../../../../../shared/terminal/SshIcon";
 import { ComposerSkillIcon } from "./ComposerSkillIcon";
 import type { ComposerOption } from "./composerOptions";
@@ -35,6 +35,7 @@ function OptionIcon({ option }: { option: ComposerOption }) {
   if (option.kind === "coze") return <GitBranch size={18} aria-hidden="true" />;
   if (option.kind === 'ssh') return <SshIcon size={18} />;
   if (option.kind === "conversation") return <MessageSquare size={18} aria-hidden="true" />;
+  if (option.kind === "plan") return <Lightbulb size={18} aria-hidden="true" />;
   if (option.kind === "goal") return <Target size={18} aria-hidden="true" />;
   return <svg width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true">
     <circle cx="8" cy="8" r="6" stroke="currentColor" strokeWidth="2" opacity=".25" />
@@ -65,8 +66,7 @@ export function SkillMenu({ id, options, selected, loading, error, onChoose, bel
   return <div className={`${styles.menu} ${below ? styles.menuBelow : ""}`} style={surfaceTheme}
     onMouseDown={(event) => event.preventDefault()}>
     <div className={styles.menuHeading}>{labels.heading}</div>
-    <div ref={list} id={id} role="listbox" aria-label={labels.label}
-      className={styles.options} data-devices={computers || undefined}>
+    <div ref={list} id={id} role="listbox" aria-label={labels.label} className={styles.options}>
       {options.map((option, index) => <button type="button" role="option" id={`${id}-${index}`}
         key={`${option.kind}-${option.key}`} tabIndex={-1}
         aria-selected={selected === index} aria-disabled={!option.enabled} data-computer={option.kind === 'computer'}

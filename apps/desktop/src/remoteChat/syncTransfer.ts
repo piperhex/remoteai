@@ -1,7 +1,7 @@
 import { randomUUID } from '../../../../shared/crypto/randomUUID';
 import { invoke } from '@tauri-apps/api/core';
 import type { SyncTransfer, SyncRequest } from '../../../../shared/conversation/sync/types';
-import { monitorSync, type NativeSyncProgress } from './syncProgress';
+import { confirmSync, monitorSync } from './syncProgress';
 import { transferNativeBridge } from './syncBridge';
 
 /** Native file bytes never cross the WebView. RPC carries only authorization, progress and cancellation. */
@@ -30,10 +30,8 @@ export async function transferNativeSync(options: SyncTransfer): Promise<boolean
     // A receiver must bind its bounded inbox before its sender emits the first record.
     if (localDirection === 'receive') { await startLocal(); signal.throwIfAborted(); await startRemote(); }
     else { await startRemote(); signal.throwIfAborted(); await startLocal(); }
-    await monitorSync({ signal, offset, size: sourceBundle.size, progress,
-      read: () => invoke<NativeSyncProgress>('codex_conversation_sync_native_poll', { id: localJob }) });
-    await monitorSync({ signal, offset, size: sourceBundle.size, progress: () => {},
-      read: () => remote.request<NativeSyncProgress>({ action: 'nativePoll', id: remoteJob! }) });
+    await monitorSync({ id: localJob!, signal, offset, size: sourceBundle.size, progress });
+    await confirmSync(remote, remoteJob!, sourceBundle.size, signal);
     return true;
   } finally {
     await Promise.allSettled([

@@ -8,6 +8,7 @@ on:
       - 'shared'
       - 'packages/i18n'
       - 'packages/excalidraw/**'
+      - 'packages/ppt/**'
       - 'packages/xlsx-viewer/**'
       - 'apps/desktop/src/**'
       - 'apps/desktop/e2e/**'
@@ -21,6 +22,7 @@ on:
       - 'shared'
       - 'packages/i18n'
       - 'packages/excalidraw/**'
+      - 'packages/ppt/**'
       - 'packages/xlsx-viewer/**'
       - 'apps/desktop/src/**'
       - 'apps/desktop/e2e/**'
@@ -46,6 +48,7 @@ jobs:
           cache-dependency-path: |
             package-lock.json
             apps/web/package-lock.json
+      - run: node scripts/i18n-workspace.mjs
       - run: npm ci
       - run: npm ci --prefix apps/web
       - run: npm run check:boundaries

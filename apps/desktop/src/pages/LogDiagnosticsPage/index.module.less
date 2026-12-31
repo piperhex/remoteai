@@ -6,42 +6,33 @@
   scrollbar-gutter: auto;
 }
 
-.tabs {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-}
-
-.tabs > .header {
-  display: grid;
-  grid-template-columns: max-content minmax(0, max-content) 1fr;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 5px 24px;
-  height: auto;
-  min-height: 110px;
-}
-
-.heading { display: contents; }
-.heading :global(.eyebrow) { grid-column: 1 / -1; }
-.heading h1 { margin: 0; }
-.tabs .tabBar { min-width: 0; margin: 0; }
-.tabs .tabBar::before { border-bottom: 0; }
-.tabs .tabBar :global(.ant-tabs-tab) { padding: 8px 0; }
-.exportButton { grid-column: 3; grid-row: 2; justify-self: end; }
-
-@media (max-width: 600px) {
-  .tabs > .header { gap: 8px 14px; }
-  .exportButton { grid-column: 1 / -1; grid-row: 3; }
-}
-
-.tabs > :global(.ant-tabs-content-holder),
-.tabs :global(.ant-tabs-content),
-.tabs :global(.ant-tabs-tabpane-active) {
+.page:not([hidden]) {
   display: flex;
-  flex: 1;
   flex-direction: column;
+  flex: 1;
   min-width: 0;
   min-height: 0;
+}
+
+.page > .header {
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  gap: 10px;
+  height: auto;
+  padding: 12px 16px;
+}
+
+.switcher:global(.ant-segmented) {
+  padding: 3px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  font-weight: 600;
+
+  :global(.ant-segmented-item-label) { padding-inline: 1.25em; }
+  :global(.ant-segmented-item-selected), :global(.ant-segmented-thumb) {
+    background: var(--green-selection);
+    color: var(--green-dark);
+    color: color-mix(in srgb, var(--green-dark) 75%, var(--ink));
+    box-shadow: none;
+  }
 }

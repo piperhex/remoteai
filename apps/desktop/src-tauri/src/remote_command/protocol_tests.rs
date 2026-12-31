@@ -48,5 +48,14 @@ fn command_errors_and_timeouts_are_mcp_errors() {
         false
     );
     let tools: Value = serde_json::from_str(TOOLS).unwrap();
-    assert_eq!(tools["tools"].as_array().unwrap().len(), 2);
+    let names = tools["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| &item["name"])
+        .collect::<Vec<_>>();
+    assert_eq!(
+        names,
+        ["remote_list_computers", "remote_execute", "remote_cua"]
+    );
 }

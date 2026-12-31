@@ -28,7 +28,8 @@ it('blocks chat, terminals, file downloads, approvals and privacy mode for assis
   access.admit('helper', 'invitation');
   const base: RpcRequest = { kind: 'request', id: 'rpc', method: 'request', body: {} };
   for (const operation of ['list', 'read', 'send', 'guiTerminalOpen', 'downloadOpen', 'fileBulk', 'guiAccountsRead',
-    'guiPortList', 'guiPortProcessEnd']) {
+    'guiPortList', 'guiPortProcessEnd', 'guiAndroidDisplayV1', 'remoteCuaTool', 'stageAgentCommandV1',
+    'readAgentCommandV1']) {
     expect(access.denied('helper', { ...base, body: { operation } })?.error).toBeTruthy();
   }
   expect(access.denied('helper', { ...base, method: 'connect' })?.error).toBeTruthy();
@@ -40,8 +41,35 @@ it('blocks chat, terminals, file downloads, approvals and privacy mode for assis
   expect(access.denied('helper', { ...base, method: 'respond' })?.error).toBeTruthy();
   expect(access.denied('helper', { ...base, body: { operation: 'remoteDesktop', action: 'privacy' } })?.error)
     .toBeTruthy();
+  for (const action of ['tabletV1', 'extendV1']) {
+    const request = { ...base, body: { operation: 'remoteDesktop', action } };
+    expect(access.denied('helper', request)?.error).toBeTruthy();
+    expect(access.denied('owner', request)).toBeUndefined();
+  }
   expect(access.denied('helper', { ...base, body: { operation: 'remoteDesktop', action: 'open' } })).toBeUndefined();
   expect(access.denied('owner', { ...base, body: { operation: 'send' } })).toBeUndefined();
+});
+
+it('allows only desktop reads and cancellation IDs belonging to this assistance session', () => {
+  access.admit('helper', 'invitation');
+  const rpc = (body: unknown): RpcRequest => ({ kind: 'request', method: 'request', id: 'r', body });
+  const watch = (input: unknown) => rpc({ operation: 'guiToolWatch', watchId: 'one', input });
+  const desktop = { operation: 'remoteDesktop', id: 'd' };
+  const ice = { ...desktop, action: 'iceCandidates' };
+  for (const input of [ice, { ...ice, directUpgrade: { generation: 1 } }, { ...ice, relayStandby: { generation: 1 } },
+    { ...desktop, action: 'security', change: {} }, { ...desktop, action: 'inputFocus' },
+    { operation: 'remoteDesktop', action: 'permissions' }]) {
+    expect(access.denied('helper', watch(input))).toBeUndefined();
+  }
+  const cancel = rpc({ operation: 'guiToolUnwatch', watchId: 'one' });
+  expect(access.denied('helper', cancel, id => id === 'one')).toBeUndefined();
+  expect(access.denied('helper', cancel, id => id === 'other')?.error).toBeTruthy();
+  for (const input of [{ operation: 'guiTerminalRead' }, { operation: 'guiToolWatch', input: ice },
+    { ...desktop, action: 'privacy' }, { ...desktop, action: 'security', change: { muteHost: true } },
+    { ...ice, action: 'signal', candidates: [] }, { ...ice, relayStandby: { action: 'promote', generation: 1 } },
+    { ...ice, answer: 'write' }, { ...ice, candidates: [] }]) {
+    expect(access.denied('helper', watch(input))?.error).toBeTruthy();
+  }
 });
 
 it('drops assistance immediately on cancellation or logout, including direct connections', async () => {
@@ -49,6 +77,9 @@ it('drops assistance immediately on cancellation or logout, including direct con
   invoke.mockRejectedValueOnce('offline');
   const ending = assistanceStore.respond('invitation', 'end');
   expect(drop).toHaveBeenCalledWith('helper');
+  expect(access.denied('helper', { kind: 'request', id: 'r', method: 'request',
+    body: { operation: 'guiToolWatch', watchId: 'one',
+      input: { operation: 'remoteDesktop', id: 'd', action: 'iceCandidates' } } })?.error).toBeTruthy();
   await ending;
   expect(access.admit('new-helper', 'invitation')).toBe(false);
 });

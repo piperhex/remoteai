@@ -49,11 +49,11 @@ bool Capture::poll(DamageGate& gate) {
         const auto dimensions = frame.ContentSize();
         if (dimensions.Width != size.Width || dimensions.Height != size.Height)
             throw std::runtime_error("display size changed");
-        bool changed = false;
         for (const auto& rect : frame.DirtyRegions()) {
-            changed |= rect.Width > 0 && rect.Height > 0 && rect.X < size.Width && rect.Y < size.Height;
+            const auto area = DamageRect::from_xywh(rect.X, rect.Y, rect.Width, rect.Height);
+            gate.observe(area, {size.Width, size.Height});
+            if (!gate.tracking()) break;
         }
-        gate.observe(changed);
         if (latest) latest.Close();
         latest = std::move(frame);
     }

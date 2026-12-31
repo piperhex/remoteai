@@ -7,6 +7,10 @@ import { clearErrorLogs, listErrorLogs, type ErrorLogPage } from "../../api/erro
 import { useErrorLogs } from "./useErrorLogs";
 
 vi.mock("../../api/errorLogs", () => ({ listErrorLogs: vi.fn(), clearErrorLogs: vi.fn() }));
+import { updates } from "../../remoteChat/toolFeed.fixture";
+vi.mock("../../api/guiToolUpdates", async () => ({
+  watchLocalGuiTool: (await import("../../remoteChat/toolFeed.fixture")).initialAndUpdates,
+}));
 type Pending = { resolve: (page: ErrorLogPage) => void; reject: (error: Error) => void };
 let requests: Pending[];
 let root: Root;
@@ -45,17 +49,19 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it("requests one visible page and keeps polling single-flight", async () => {
+it("requests the visible page once and accepts live log updates", async () => {
   expect(listErrorLogs).toHaveBeenLastCalledWith({ limit: 10, source: undefined,
     pagination: { page: 1, snapshotId: null } });
   await act(async () => vi.advanceTimersByTime(6_000));
   expect(requests).toHaveLength(1);
   await finish(0, page([35, 34]));
   await act(async () => vi.advanceTimersByTime(2_000));
-  expect(requests).toHaveLength(2);
+  expect(requests).toHaveLength(1);
+  await act(async () => updates.push("errorLogs", page([36, 35])));
+  expect(logs.entries[0].id).toBe(36);
 });
 
-it("filters Codex installation diagnostics and retains the filter while polling", async () => {
+it("filters Codex installation diagnostics and retains the filter during idle time", async () => {
   await finish(0, page([35]));
   await act(async () => logs.setFilter("codex"));
   expect(listErrorLogs).toHaveBeenLastCalledWith({ limit: 10, source: "codex",
@@ -69,7 +75,7 @@ it("filters Codex installation diagnostics and retains the filter while polling"
     pagination: { page: 1, snapshotId: null } });
 });
 
-it("anchors historical pages and resumes live polling on page one", async () => {
+it("anchors historical pages and resumes live updates on page one", async () => {
   await finish(0, page([35, 34]));
   await act(async () => logs.changePage(2, 10));
   expect(listErrorLogs).toHaveBeenLastCalledWith({ limit: 10, source: undefined,
@@ -81,10 +87,12 @@ it("anchors historical pages and resumes live polling on page one", async () => 
   await act(async () => logs.changePage(1, 10));
   await finish(2, page([36, 35]));
   await act(async () => vi.advanceTimersByTime(2_000));
-  expect(requests).toHaveLength(4);
+  expect(requests).toHaveLength(3);
+  await act(async () => updates.push("errorLogs", page([37, 36])));
+  expect(logs.entries[0].id).toBe(37);
 });
 
-it("queues the latest navigation behind an active poll without applying stale data", async () => {
+it("queues the latest navigation behind an active read without applying stale data", async () => {
   await finish(0, page([35, 34]));
   await act(async () => vi.advanceTimersByTime(2_000));
   await act(async () => logs.changePage(2, 10));
@@ -128,7 +136,7 @@ it("accepts a clamped last page and recovers from a failed page load", async () 
 
 it("pauses refresh during confirmation and resets pagination after clearing", async () => {
   await finish(0, page([35, 34]));
-  logs.setPollingPaused(true);
+  await act(async () => logs.setPollingPaused(true));
   await act(async () => vi.advanceTimersByTime(4_000));
   expect(requests).toHaveLength(1);
   await act(async () => logs.changePage(2, 10));
@@ -140,7 +148,7 @@ it("pauses refresh during confirmation and resets pagination after clearing", as
   expect(logs.entries).toEqual([]);
 });
 
-it("stops timers and ignores an outstanding response after unmounting", async () => {
+it("stops watching and ignores an outstanding response after unmounting", async () => {
   await act(async () => root.render(null));
   const previousRenders = renders;
   await finish(0, page([35]));
@@ -170,9 +178,10 @@ it("restores the filtered history snapshot without polling while hidden", async 
   expect(requests).toHaveLength(4);
 });
 
-it("discards a pending poll across navigation and resumes just once on return", async () => {
+it("discards pending data across navigation and resumes just once on return", async () => {
   await finish(0, page([35]));
-  await act(async () => vi.advanceTimersByTime(2_000));
+  await render(false);
+  await render(true);
   await render(false);
   await render(true);
   expect(requests).toHaveLength(2);
@@ -187,7 +196,7 @@ it("discards a pending poll across navigation and resumes just once on return", 
   await render(true);
   await finish(3, page([40]));
   await act(async () => vi.advanceTimersByTime(2_000));
-  expect(requests).toHaveLength(5);
+  expect(requests).toHaveLength(4);
   expect(logs.entries[0].id).toBe(40);
 });
 
@@ -203,4 +212,12 @@ it("forgets cleared rows even if the clear finishes while the page is hidden", a
   expect(requests).toHaveLength(2);
   expect(listErrorLogs).toHaveBeenLastCalledWith({ limit: 10, source: undefined,
     pagination: { page: 1, snapshotId: null } });
+});
+
+it("keeps the newest push when the initial compatibility read finishes later", async () => {
+  await act(async () => updates.push("errorLogs", page([46, 45])));
+  await finish(0, page([35, 34]));
+  expect(logs.entries.map(entry => entry.id)).toEqual([46, 45]);
+  expect(requests).toHaveLength(1);
+  expect(logs.operation).toBeNull();
 });

@@ -86,26 +86,8 @@ pub(super) fn destination(owner: &Webview, id: Option<Uuid>) -> super::Result<ta
 
 #[cfg(windows)]
 fn set_drag_visibility(window: &tauri::Window, visible: bool) -> super::Result<()> {
-    use windows_sys::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_CLOAK};
-
-    // Hiding the HWND releases mouse capture. Cloaking only removes it from the compositor.
-    let hwnd = window
-        .hwnd()
-        .map_err(|_| super::BrowserError::Unavailable)?;
-    let cloak = i32::from(!visible);
-    // SAFETY: The window owns this HWND and DWM reads one BOOL before returning.
-    let result = unsafe {
-        DwmSetWindowAttribute(
-            hwnd.0,
-            DWMWA_CLOAK as u32,
-            (&raw const cloak).cast(),
-            std::mem::size_of_val(&cloak) as u32,
-        )
-    };
-    if result < 0 {
-        return Err(super::BrowserError::Unavailable);
-    }
-    Ok(())
+    crate::webview_windows::set_drag_visibility(window, visible)
+        .map_err(|_| super::BrowserError::Unavailable)
 }
 
 #[cfg(not(windows))]

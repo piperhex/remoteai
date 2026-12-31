@@ -1,5 +1,6 @@
 //! Task-scoped file handles with bounded reads, expiry and no whole-file buffering.
 mod archives;
+pub(crate) use archives::watch_archive;
 pub(crate) mod bulk;
 mod bulk_cipher;
 pub(crate) mod bulk_encrypted;
@@ -99,6 +100,7 @@ pub(crate) struct FileStreams {
     kind: StreamKind,
     sessions: Mutex<HashMap<String, Session>>,
     bulk_workers: Arc<tokio::sync::Semaphore>,
+    bulk_waiters: tokio::sync::Semaphore,
 }
 
 impl Default for FileStreams {
@@ -108,6 +110,7 @@ impl Default for FileStreams {
             kind: StreamKind::Video,
             sessions: Mutex::default(),
             bulk_workers: Arc::new(tokio::sync::Semaphore::new(2)),
+            bulk_waiters: tokio::sync::Semaphore::new(2),
         }
     }
 }

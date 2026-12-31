@@ -4,7 +4,7 @@ import { queryProviderBalance, subscribeToProviderBalance } from "../../api/back
 import type { Provider, ProviderBalance } from "../../types";
 import { useCurrencyFormatter } from "../../hooks/useTokenCostDisplaySettings";
 
-const WALLET_REFRESH_INTERVAL_MS = 60_000;
+import { useUsageSubscription } from "../../api/usageSubscription";
 
 export function useProviderWallet(provider: Provider | undefined, active: boolean) {
   const formatAmount = useCurrencyFormatter();
@@ -14,25 +14,21 @@ export function useProviderWallet(provider: Provider | undefined, active: boolea
   const balanceUrl = provider?.balanceQueryUrl;
   const walletUrl = provider?.walletQueryUrl;
 
+  useUsageSubscription([], active && id && platform ? [id] : [], 60);
+
   useEffect(() => {
     setResult(null);
     if (!active || !id || !platform) return;
     let cancelled = false;
-    let pending = false;
+    let received = false;
     const update = (balance: ProviderBalance) => {
+      received = true;
       if (!cancelled) setResult({ id, balance });
     };
-    const refresh = async () => {
-      if (pending || cancelled) return;
-      pending = true;
-      try { update(await queryProviderBalance(id)); }
-      catch { if (!cancelled) setResult(null); }
-      finally { pending = false; }
-    };
     const unsubscribe = subscribeToProviderBalance(id, update);
-    void refresh();
-    const timer = setInterval(() => void refresh(), WALLET_REFRESH_INTERVAL_MS);
-    return () => { cancelled = true; clearInterval(timer); unsubscribe(); };
+    void queryProviderBalance(id).then(balance => { if (!received) update(balance); })
+      .catch(() => { if (!cancelled && !received) setResult(null); });
+    return () => { cancelled = true; unsubscribe(); };
   }, [active, id, platform, balanceUrl, walletUrl]);
 
   const balance = active && platform && result?.id === id ? result?.balance : null;

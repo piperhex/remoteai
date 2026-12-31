@@ -2,8 +2,13 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { hostedFetch } from '../../../../shared/platform/localBackend';
 import { openHostedChannel, type HostedChannel } from '../../../../shared/platform/hostedChannel';
+import { hostedServer } from './hostedEvents.test.fixture';
 
-vi.mock('../../../../shared/platform/localBackend', () => ({ hostedFetch: vi.fn() }));
+vi.mock('../../../../shared/platform/localBackend', () => ({
+  hostedFetch: vi.fn(), isHostedWebApp: true,
+  HostedAccessRejected: class extends Error {},
+  requestWithHostedWebApiKey: (run: (key: string) => Promise<unknown>) => run(''),
+}));
 const channels: HostedChannel<unknown>[] = [];
 const reply = (result: unknown) => new Response(JSON.stringify({ ok: true, result }));
 const opened = () => reply({ id: 'stream-a', token: 'owner-secret', result: { id: 'terminal-a' } });
@@ -17,19 +22,23 @@ function server(handler: (body: Operation, init: RequestInit) => Promise<Respons
     calls.push(body);
     if (body.action === 'open') return opened();
     if (body.action === 'close') return reply(null);
-    if (body.action === 'pollMany') {
+    expect(body.action).toBe('invoke');
+    return handler(body, init);
+  });
+  hostedServer(async (message, socket) => {
+    try {
       const results = [];
-      for (const reader of body.streams ?? []) {
-        const operation = { ...reader, action: 'poll' };
+      for (const reader of message.streams) {
+        const operation = { ...reader, action: 'subscribe' };
         calls.push(operation);
-        const response = await handler(operation, init);
-        if (!response.ok) return response;
+        const response = await handler(operation, { signal: socket.abort.signal });
+        if (!response.ok) { socket.disconnect(4001); return; }
         const value = await response.json();
         results.push({ id: reader.id, poll: value.result });
       }
-      return reply(results);
-    }
-    return handler(body, init);
+      if (socket.sent.length === 1) socket.ready();
+      socket.batch(results);
+    } catch { socket.disconnect(); }
   });
 }
 function pending(init: RequestInit): Promise<Response> {
@@ -38,7 +47,7 @@ function pending(init: RequestInit): Promise<Response> {
 afterEach(async () => {
   await Promise.all(channels.splice(0).map(channel => channel.close()));
   calls.length = 0;
-  vi.useRealTimers(); vi.clearAllMocks();
+  vi.useRealTimers(); vi.clearAllMocks(); vi.unstubAllGlobals();
 });
 
 it('binds every read and mutation to its owner and decodes named binary events', async () => {
@@ -54,7 +63,7 @@ it('binds every read and mutation to its owner and decodes named binary events',
   expect(onEvent).toHaveBeenCalledWith({ value: 1 }, 'onEvent');
   expect([...new Uint8Array(onBinary.mock.calls[0][0])]).toEqual([0, 255, 65]);
   expect(calls.filter(body => body.action !== 'open')).toEqual(expect.arrayContaining([
-    expect.objectContaining({ action: 'poll', id: 'stream-a', token: 'owner-secret', cursor: 2 }),
+    expect.objectContaining({ action: 'subscribe', id: 'stream-a', token: 'owner-secret', cursor: 2 }),
     expect.objectContaining({ action: 'invoke', id: 'stream-a', token: 'owner-secret' }),
   ]));
 });
@@ -77,7 +86,7 @@ it('retries only the failed read with the same cursor and reports reconnecting',
   expect(onState).toHaveBeenCalledWith('reconnecting');
   expect(onEvent).toHaveBeenCalledExactlyOnceWith('output', 'onEvent');
   expect(calls.filter(body => body.action === 'invoke')).toHaveLength(1);
-  expect(calls.filter(body => body.action === 'poll').slice(0, 2).map(body => body.cursor)).toEqual([0, 0]);
+  expect(calls.filter(body => body.action === 'subscribe').slice(0, 2).map(body => body.cursor)).toEqual([0, 0]);
 });
 
 it('terminates on lost sequence and does not silently discard terminal bytes', async () => {
@@ -107,7 +116,7 @@ it('waits for an abandoned server poll to finish instead of closing the underlyi
   await vi.waitFor(() => expect(onEvent).toHaveBeenCalledExactlyOnceWith('resumed', 'onEvent'));
 });
 
-it('keeps one poll in flight and aborts it when the page leaves', async () => {
+it('keeps one subscription and closes it when the page leaves', async () => {
   let active = 0;
   server((_body, init) => { active++; return pending(init).finally(() => active--); });
   const channel = await openHostedChannel({ command: 'codex_gui_ssh_open', onEvent: vi.fn() });
@@ -115,7 +124,7 @@ it('keeps one poll in flight and aborts it when the page leaves', async () => {
   await vi.waitFor(() => expect(active).toBe(1));
   window.dispatchEvent(new Event('pagehide'));
   await vi.waitFor(() => expect(active).toBe(0));
-  expect(calls.filter(body => body.action === 'poll')).toHaveLength(1);
+  expect(calls.filter(body => body.action === 'subscribe')).toHaveLength(1);
   expect(calls.filter(body => body.action === 'close')).toHaveLength(1);
 });
 
@@ -125,7 +134,7 @@ it('rejects server authentication failures without a reconnect loop', async () =
   const channel = await openHostedChannel({ command: 'codex_gui_terminal_open', onEvent: vi.fn(), onState });
   channels.push(channel);
   await vi.waitFor(() => expect(onState).toHaveBeenCalledWith('closed', 'client.hostedStream.closed'));
-  expect(calls.filter(body => body.action === 'poll')).toHaveLength(1);
+  expect(calls.filter(body => body.action === 'subscribe')).toHaveLength(1);
 });
 
 it('authorizes child paths with the parent capability and refuses children after parent close', async () => {

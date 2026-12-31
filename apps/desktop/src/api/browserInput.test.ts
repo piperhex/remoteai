@@ -38,6 +38,36 @@ it('opens Chrome file addresses without losing encoded filenames, queries or fra
   }
 });
 
+it.each([
+  ['C:\\Users\\ZH\\Downloads\\滴滴电子发票.pdf', 'C:/Users/ZH/Downloads/滴滴电子发票.pdf'],
+  ['  "D:\\My Docs\\账单 #1 100%20.pdf"  ', 'D:/My Docs/账单 #1 100%20.pdf'],
+  ["'e:/a b/it's 50% off.txt'", "e:/a b/it's 50% off.txt"],
+  ['C:/Downloads/100%2F%5C.pdf', 'C:/Downloads/100%2F%5C.pdf'],
+  ['/Users/alex/Downloads/开票 #1?.pdf', '/Users/alex/Downloads/开票 #1?.pdf'],
+  ['"/tmp/a b/文档.md"', '/tmp/a b/文档.md'],
+])('opens a pasted absolute path as a literal filename before searching: %s', (input, path) => {
+  const address = browserFileAddress(input)!;
+  expect(address.path).toBe(path);
+  expect(address.name).toBe(path.split('/').at(-1));
+  expect(address.url.protocol).toBe('file:');
+  expect(address.url.host + address.url.search + address.url.hash).toBe('');
+  expect(browserFileAddress(address.url.href)?.path).toBe(path);
+  expect(browserInput(input)).toBeNull();
+});
+
+it('does not submit invalid local paths or network shares as searches', () => {
+  for (const input of ['C:\\', 'D:/My Files/', 'C:\\bad\x00name.pdf', 'C:\\bad\tname.pdf',
+    '"C:\\My Files\\bad.pdf', 'C:My Files\\a.pdf', 'C:\\a b.pdf:stream', 'C://server/share/a b.pdf',
+    '\\\\host\\My Files\\a.pdf',
+    '\\\\?\\C:\\My Files\\a.pdf', '\\\\.\\Device\\test', 'file://server/share/a b.pdf', '/tmp/bad\nname']) {
+    expect(browserFileAddress(input)).toBeUndefined();
+    expect(browserInput(input)).toBeNull();
+  }
+  for (const input of ['report.pdf', './report.pdf', '..\\report.pdf', 'C:report.pdf', '//host.test/page',
+    'https://host.test/path', 'javascript:alert(1)']) expect(browserFileAddress(input)).toBeUndefined();
+  expect(browserInput('//host.test/page')?.href).toBe('https://host.test/page');
+});
+
 it('searches numeric input before URL normalization can turn it into an IPv4 address', () => {
   for (const engine of ['google', 'baidu', 'bing', 'duckduckgo'] as const) {
     for (const protocol of ['http:', 'https:'] as const) {

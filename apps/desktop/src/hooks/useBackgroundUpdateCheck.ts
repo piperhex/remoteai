@@ -1,8 +1,7 @@
 import { useEffect, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 import { checkForUpdate } from "../api/backend";
 import type { UpdateInfo } from "../types";
-
-const UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000;
+import { onReleaseChange } from '../../../../shared/app-update/releaseEvents';
 
 interface BackgroundUpdateOptions {
   availableUpdateRef: MutableRefObject<UpdateInfo | null>;
@@ -17,8 +16,11 @@ export function useBackgroundUpdateCheck(options: BackgroundUpdateOptions) {
   useEffect(() => {
     let cancelled = false;
     let checking = false;
+    let queued = false;
     const checkAndDownload = async () => {
-      if (checking || options.downloadingUpdateRef.current || options.userInitiatedDownloadRef.current) return;
+      if (cancelled) return;
+      if (checking) { queued = true; return; }
+      if (options.downloadingUpdateRef.current || options.userInitiatedDownloadRef.current) return;
       checking = true;
       try {
         const replacePending = options.updateDownloadedRef.current;
@@ -32,16 +34,17 @@ export function useBackgroundUpdateCheck(options: BackgroundUpdateOptions) {
         }
         await options.downloadUpdate(update, false);
       } catch {
-        // Background update checks retry quietly on the next interval.
+        // A later release or manual check can recover a failed download.
       } finally {
         checking = false;
+        if (queued) { queued = false; void checkAndDownload(); }
       }
     };
     void checkAndDownload();
-    const timer = window.setInterval(() => void checkAndDownload(), UPDATE_CHECK_INTERVAL_MS);
+    const stop = onReleaseChange('desktop', () => void checkAndDownload());
     return () => {
       cancelled = true;
-      window.clearInterval(timer);
+      stop();
     };
   }, [options]);
 }

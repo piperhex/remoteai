@@ -232,6 +232,10 @@ pub(super) fn response_error(action: &str, response: impl Into<CloudResponse>) -
     let response = response.into();
     let status = response.status();
     let detail = response.text().unwrap_or_default();
+    format_response_error(action, status, &detail)
+}
+
+pub(super) fn format_response_error(action: &str, status: StatusCode, detail: &str) -> String {
     if detail.trim().is_empty() {
         format!("{action} failed with HTTP {status}")
     } else {
@@ -308,7 +312,21 @@ pub(crate) fn device_websocket_url(base: &str, service: &str) -> Result<String, 
 pub(crate) fn remote_control_config<R: Runtime>(
     app: &tauri::AppHandle<R>,
 ) -> Result<Option<RemoteControlConfig>, String> {
+    remote_control_config_for(app, None)
+}
+
+pub(crate) fn remote_control_config_for<R: Runtime>(
+    app: &tauri::AppHandle<R>,
+    identity: Option<&GuiCloudIdentity>,
+) -> Result<Option<RemoteControlConfig>, String> {
     let (mut settings, mut credentials) = cloud_snapshot(app)?;
+    if let Some(identity) = identity {
+        if base_url(&settings)? != identity.base_url
+            || settings.cloud_user_id.as_deref() != Some(&identity.user_id)
+        {
+            return Ok(None);
+        }
+    }
     let Some(mut access_token) = credentials.access_token.clone() else {
         return Ok(None);
     };
@@ -329,6 +347,7 @@ pub(crate) fn remote_control_config<R: Runtime>(
     let installation = read_or_create_installation_state(app)?;
     let manager_state = read_state(&resolve_paths(app)?);
     Ok(Some(RemoteControlConfig {
+        webhook_session: HookSession::capture(&credentials)?,
         gui_selection: crate::codex_gui::account_selection::read(app)
             .map_err(|error| error.to_string())?,
         websocket_url: url,

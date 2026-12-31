@@ -24,7 +24,7 @@ vi.mock("../../api/localProxyLanKeys", () => ({
   subscribeToLocalProxyLanKeyChanges: vi.fn(() => () => undefined),
 }));
 vi.mock("../../api/backend", () => ({
-  loadProxySessions: vi.fn(),
+  hasLocalBackend: false, loadProxySessions: vi.fn(),
   loadProxySessionRequests: vi.fn().mockResolvedValue([]),
 }));
 vi.mock('../../../../../shared/platform/localBackend', async () => await import('../../api/backend'));
@@ -193,7 +193,7 @@ it("stays interactive while an active session poll and address scan are pending"
   await render({}, false);
   let completePoll!: (sessions: ProxySession[]) => void;
   vi.mocked(loadProxySessions).mockImplementationOnce(() => new Promise((resolve) => { completePoll = resolve; }));
-  await act(async () => vi.advanceTimersByTime(2_000));
+  await act(async () => button("providers.proxy.sessionsRefresh").click());
   let completeScan!: (addresses: string[]) => void;
   vi.mocked(loadLocalProxyIpv4Addresses).mockImplementationOnce(() => new Promise((resolve) => {
     completeScan = resolve;
@@ -234,13 +234,16 @@ it("allows unlimited keys, preserves totals on edits, and removes only the selec
   expect(document.querySelectorAll(".proxy-lan-key-row")).toHaveLength(1);
 });
 
-it("keeps usage polling single flight and ignores stale responses after saving a key", async () => {
+it("keeps usage event reads single flight and ignores stale responses after saving a key", async () => {
   await render();
   let completePoll!: (keys: LocalProxyLanApiKey[]) => void;
   vi.mocked(loadLocalProxyLanApiKeys).mockImplementationOnce(() => new Promise((resolve) => {
     completePoll = resolve;
   }));
-  await act(async () => vi.advanceTimersByTime(5_000));
+  await act(async () => {
+    vi.mocked(subscribeToLocalProxyLanKeyChanges).mock.calls[0][0]();
+    vi.advanceTimersByTime(100);
+  });
   await act(async () => vi.advanceTimersByTime(20_000));
   expect(loadLocalProxyLanApiKeys).toHaveBeenCalledTimes(2);
   await act(async () => button("providers.proxy.lanKeyAdd").click());
@@ -304,7 +307,7 @@ it("shows blocking only when a limited key reaches its configured count", async 
   expect(rows[1].textContent).toContain("providers.proxy.lanKeyUsageIncomplete");
 });
 
-it("refreshes card counts on usage events and through LAN polling, and unsubscribes on close", async () => {
+it("refreshes card counts only on usage events, and unsubscribes on close", async () => {
   const unsubscribe = vi.fn();
   vi.mocked(subscribeToLocalProxyLanKeyChanges).mockReturnValueOnce(unsubscribe);
   vi.mocked(loadLocalProxyLanApiKeys).mockResolvedValue([{ ...lanKey, unconfirmedRequests: 1 }]);
@@ -321,6 +324,8 @@ it("refreshes card counts on usage events and through LAN polling, and unsubscri
   expect(loadLocalProxyLanApiKeys).toHaveBeenCalledTimes(2);
   vi.mocked(loadLocalProxyLanApiKeys).mockResolvedValue([{ ...lanKey, unconfirmedRequests: 3 }]);
   await act(async () => vi.advanceTimersByTime(2_000));
+  expect(document.body.textContent).toContain("2 / 1,000");
+  await act(async () => { onUsageChanged(); vi.advanceTimersByTime(100); });
   expect(document.body.textContent).toContain("3 / 1,000");
   await render({}, false);
   expect(unsubscribe).toHaveBeenCalledOnce();

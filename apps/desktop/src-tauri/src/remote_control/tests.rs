@@ -1,6 +1,24 @@
 use super::ServerMessage;
 
 #[test]
+fn webhook_notifications_and_conversation_commands_stay_distinct() {
+    assert!(matches!(
+        serde_json::from_str(r#"{"type":"webhook-changed","deviceId":"pc"}"#).unwrap(),
+        ServerMessage::WebhookChanged { device_id } if device_id == "pc"
+    ));
+    assert!(matches!(
+        serde_json::from_str(r#"{"type":"webhook-message","deviceId":"pc"}"#).unwrap(),
+        ServerMessage::WebhookMessage { device_id } if device_id == "pc"
+    ));
+    let call = serde_json::json!({"type":"webhook-call","commandId":"id","request":{
+        "action":"conversation.read", "threadId":"thread"
+    }});
+    assert!(matches!(serde_json::from_value(call).unwrap(),
+        ServerMessage::WebhookCall { command_id, request }
+        if command_id == "id" && request["threadId"] == "thread"));
+}
+
+#[test]
 fn credential_updates_deserialize_as_notifications_without_switch_commands_or_credentials() {
     let message = serde_json::from_str::<ServerMessage>(
         r#"{"type":"account-auth-updated","accountIds":["account-1","account-2"]}"#,

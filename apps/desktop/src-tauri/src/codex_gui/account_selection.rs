@@ -97,6 +97,30 @@ pub(crate) fn snapshot<R: Runtime>(
     snapshot_unlocked(app)
 }
 
+/// Forget a deleted managed account only if Agent Hub is still using that provider.
+/// Do not initialize an unopened workspace from the external route during cleanup.
+pub(crate) fn clear_removed_provider<R: Runtime>(
+    app: &AppHandle<R>,
+    id: &str,
+) -> Result<(), SelectionError> {
+    let _guard = SELECTION_LOCK.lock().map_err(|_| SelectionError::Storage)?;
+    let path = app
+        .path()
+        .app_data_dir()
+        .map_err(|_| SelectionError::Storage)?
+        .join(FILE_NAME);
+    if !path.try_exists().map_err(|_| SelectionError::Storage)? {
+        return Ok(());
+    }
+    let current = snapshot_unlocked(app)?;
+    if matches!(&current.selection, GuiAccountSelection::Provider(selected) if selected == id) {
+        expire_model_cache(app)?;
+        let updated = save(&path, &GuiAccountSelection::None)?;
+        publish_selection(app, &updated);
+    }
+    Ok(())
+}
+
 /// Refresh cached capabilities after aggregate edits, clearing a deleted or unavailable selection.
 pub(crate) fn refresh_aggregate_selection<R: Runtime>(
     app: &AppHandle<R>,
@@ -248,12 +272,29 @@ fn switch_and_snapshot<R: Runtime>(
     app: &AppHandle<R>,
     selection: GuiAccountSelection,
 ) -> Result<SelectionSnapshot, SelectionError> {
-    validate(app, &selection)?;
-    let _guard = SELECTION_LOCK.lock().map_err(|_| SelectionError::Storage)?;
+    let managed = match &selection {
+        GuiAccountSelection::Provider(id) if crate::antigravity_accounts::is_id(id) => {
+            let paths = crate::storage::resolve_paths(app).map_err(|_| SelectionError::Storage)?;
+            Some((paths, id))
+        }
+        _ => {
+            validate(app, &selection)?;
+            None
+        }
+    };
     let root = app
         .path()
         .app_data_dir()
         .map_err(|_| SelectionError::Storage)?;
+    let _guard = SELECTION_LOCK.lock().map_err(|_| SelectionError::Storage)?;
+    // Read just this managed profile under the same lock used by clear_removed_provider.
+    // A selection started before deletion must never restore a login already removed.
+    if let Some((paths, id)) = managed {
+        let profile = crate::antigravity_accounts::provider(&paths, id)
+            .map_err(|_| SelectionError::Unavailable)?;
+        crate::providers::ensure_not_local_proxy_base_url(&profile.base_url)
+            .map_err(|_| SelectionError::Unavailable)?;
+    }
     expire_model_cache(app)?;
     let updated = save(&root.join(FILE_NAME), &selection)?;
     publish_selection(app, &updated);

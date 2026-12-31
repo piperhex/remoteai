@@ -33,6 +33,17 @@ if (mode === 'web') setThemeMode(dark ? 'dark' : 'light');
 else document.documentElement.dataset.theme = dark ? 'dark' : 'light';
 const browserFiles = {
   list: () => downloadManager.snapshot().map(task => ({ id: task.id, name: task.name, size: task.size })),
+  seedCheckpoint: async (name: string, completed: boolean) => {
+    const id = crypto.randomUUID();
+    const createdAt = new Date(2026, 11, 25, 16, 32, 51).getTime();
+    await downloadManager.updateBrowser({
+      id: `browser-${id}`, name, createdAt, completedAt: completed ? createdAt + 1000 : undefined,
+      received: completed ? 45828 : 16384, size: 45828, status: completed ? 'completed' : 'downloading', message: '',
+      source: { owner: LOCAL_DOWNLOAD_OWNER, deviceId: 'local', deviceName: 'https://example.org',
+        scope: 'computer', path: name },
+      browser: { id, awaitingConfirmation: false, canResume: false, sequence: 1 },
+    });
+  },
   read: async (id: string) => {
     const file = await verifiedDownloadContent(downloadManager.snapshot().find(task => task.id === id)!);
     return fromByteArray(new Uint8Array(await file.arrayBuffer()));

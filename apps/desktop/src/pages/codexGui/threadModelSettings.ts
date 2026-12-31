@@ -1,8 +1,12 @@
 import { resolveModelSelection, type ModelSelection } from "../../../../../shared/conversation/modelSelection";
-import type { GuiState } from "../../../../../shared/conversation/types";
+import type { AccessMode } from "../../../../../shared/conversation/types";
+import type { ComposerState } from "./preferences";
 import { appendModelChange, type PendingModelChange } from "./liveModelNotice";
 
+type SettingsEdit = ModelSelection & { access?: AccessMode };
+
 export interface ModelSettingsSnapshot {
+  access?: AccessMode;
   threadId: string | null;
   selection: ModelSelection | null;
   revision: number;
@@ -10,13 +14,13 @@ export interface ModelSettingsSnapshot {
 }
 export interface ModelSettingsApi {
   read: (threadId: string | null) => Promise<ModelSettingsSnapshot>;
-  write: (threadId: string | null, selection: ModelSelection) => Promise<ModelSettingsSnapshot>;
+  write: (threadId: string | null, selection: SettingsEdit) => Promise<ModelSettingsSnapshot>;
   subscribe: (receive: (snapshot: ModelSettingsSnapshot) => void) => Promise<() => void>;
 }
 interface Host {
-  getSnapshot: () => GuiState;
-  patch: (patch: Partial<GuiState>) => void;
-  updateQueue: (threadId: string, selection: ModelSelection) => void;
+  getSnapshot: () => ComposerState;
+  patch: (patch: Partial<ComposerState>) => void;
+  updateQueue: (threadId: string, selection: SettingsEdit) => void;
   report: (error: unknown) => void;
 }
 const EMPTY_SELECTION: ModelSelection = { model: "", effort: "" };
@@ -33,7 +37,7 @@ export class ThreadModelSettings {
   private edits = new Map<string | null, number>();
   private reading = new Map<string | null, Promise<void>>();
   private writing = new Map<string | null, Promise<void>>();
-  private dirty = new Map<string | null, ModelSelection>();
+  private dirty = new Map<string | null, SettingsEdit>();
   private deferred = new Map<string | null, ModelSettingsSnapshot>();
   private failed = new Set<string | null>();
   private listeners = new Set<() => void>();
@@ -71,29 +75,42 @@ export class ThreadModelSettings {
     return resolved;
   }
 
+  scopedAccess(threadId: string | null) {
+    return threadId ? this.entries.get(threadId)?.access : undefined;
+  }
+
+  access(threadId: string | null) {
+    const state = this.host.getSnapshot();
+    return this.scopedAccess(threadId) ?? state.preferredAccess ?? state.settings.access;
+  }
+
   private show(threadId = this.host.getSnapshot().selected, updateQueue = false) {
     const selection = this.selection(threadId);
     const state = this.host.getSnapshot();
-    if (state.selected === threadId) this.host.patch({ settings: { ...state.settings, ...selection },
+    const access = this.scopedAccess(threadId);
+    if (state.selected === threadId) this.host.patch({
+      preferredAccess: state.preferredAccess ?? state.settings.access,
+      settings: { ...state.settings, ...selection, access: this.access(threadId) },
       modelSettingsLoading: this.loading(threadId) });
-    if (threadId && updateQueue) this.host.updateQueue(threadId, selection);
+    if (threadId && updateQueue) this.host.updateQueue(threadId, { ...selection, ...(access && { access }) });
     for (const listener of this.listeners) listener();
   }
 
   // A catalog update only changes availability; only an explicit edit may save a new selection.
   catalogChanged() { this.show(); }
 
-  change(patch: Partial<ModelSelection>, threadId = this.host.getSnapshot().selected) {
+  change(patch: Partial<SettingsEdit>, threadId = this.host.getSnapshot().selected) {
     const previous = this.selection(threadId);
-    const selection = { ...previous, ...patch };
+    const { access, ...modelPatch } = patch;
+    const selection = { ...previous, ...modelPatch };
     if (patch.model && patch.model !== previous.model && patch.effort === undefined) selection.effort = "";
     const models = this.host.getSnapshot().models;
     const normalized = models.length ? resolveModelSelection(models, selection) : selection;
-    this.saveSelection({ threadId, previous, selection: normalized });
+    this.saveSelection({ threadId, previous, selection: normalized, access });
   }
 
-  private saveSelection({ threadId, previous, selection: normalized }: {
-    threadId: string | null; previous: ModelSelection; selection: ModelSelection;
+  private saveSelection({ threadId, previous, selection: normalized, access }: {
+    threadId: string | null; previous: ModelSelection; selection: ModelSelection; access?: AccessMode;
   }) {
     const models = this.host.getSnapshot().models;
     if (threadId && this.host.getSnapshot().conversations[threadId]?.activeTurn
@@ -104,16 +121,20 @@ export class ThreadModelSettings {
         fromModel: pending?.fromModel ?? label(previous.model), toModel: label(normalized.model),
         modelChanged: Boolean(pending?.modelChanged) || normalized.model !== previous.model });
     }
-    this.entries.set(threadId, { threadId, selection: normalized,
+    const pendingAccess = access ?? this.dirty.get(threadId)?.access;
+    this.entries.set(threadId, { threadId, selection: normalized, access: access ?? this.scopedAccess(threadId),
       revision: this.entries.get(threadId)?.revision ?? 0 });
     this.edits.set(threadId, (this.edits.get(threadId) ?? 0) + 1);
     this.failed.delete(threadId);
-    if (this.api) { this.dirty.set(threadId, normalized); this.save(threadId); }
+    if (this.api) {
+      this.dirty.set(threadId, pendingAccess ? { ...normalized, access: pendingAccess } : normalized);
+      this.save(threadId);
+    }
     this.show(threadId, true);
   }
 
   /** A newly allocated thread keeps the draft's latest choice, separate from future drafts. */
-  created(threadId: string, selection = this.selection(null)) { this.change(selection, threadId); }
+  created(threadId: string, selection: SettingsEdit = this.selection(null)) { this.change(selection, threadId); }
 
   select(threadId: string | null): Promise<void> {
     const pending = this.load(threadId);
@@ -130,7 +151,8 @@ export class ThreadModelSettings {
     if (snapshot.revision < (this.entries.get(threadId)?.revision ?? -1)) return;
     this.entries.set(threadId, snapshot);
     this.failed.delete(threadId);
-    this.show(threadId, true);
+    // Composer defaults can still be loading. Only saved settings should change a restored queue.
+    this.show(threadId, snapshot.selection !== null || snapshot.access !== undefined);
   };
 
   private load(threadId: string | null): Promise<void> {

@@ -50,6 +50,9 @@ void watch(PrivacyPlatform& platform, bool lock_on_disconnect) {
         deadline = std::chrono::steady_clock::now() + lease;
         if (command == "ping") { platform.verify(); continue; }
         if (command == "verify") { platform.verify(); std::cout << "ok" << std::endl; continue; }
+        if (command == "rotate" && platform.rotate()) {
+            std::cout << "ok" << std::endl; continue;
+        }
         if (command == "commit") {
             platform.commit(); std::cout << "ok" << std::endl; continue;
         }
@@ -74,12 +77,26 @@ int main(int argc, char** argv) {
 #ifdef _WIN32
     else if (argc == 2 && std::string_view(argv[1]) == "--screen-off-capture") platform = screen_off_platform();
 #endif
+    else if (argc == 5 && std::string_view(argv[1]) == "--extend") {
+        try { platform = extension_platform(ExtensionMode::parse(argv[2], argv[3], argv[4])); }
+        catch (const std::invalid_argument&) { return 2; }
+    }
     else return 2;
+    bool ready = false;
     try {
         std::cout << platform->prepare() << std::endl;
+        ready = true;
         watch(*platform, argc == 1);
         finish(platform, 0);
     } catch (const std::exception& error) {
+        if (argc == 5 && !ready) {
+            const std::string_view cause(error.what());
+            const bool busy = cause == "virtual display busy" || cause == "virtual display already enabled"
+                || cause == "extension requires a separate desktop";
+            const bool mode = cause == "extension mode change failed" || cause == "extension resolution or refresh unavailable"
+                || cause == "extension output mode changed";
+            std::cout << (busy ? "!busy" : mode ? "!mode" : "!driver") << std::endl;
+        }
         // Diagnostics stay on the host; the IPC boundary returns fixed user-facing messages.
         std::cerr << "privacy helper: " << error.what() << std::endl;
         // Keep ownership of the virtual display until locking and restoration succeed.

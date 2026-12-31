@@ -2,11 +2,31 @@ import { expect, test } from '@playwright/test';
 import { assertSurfaceReadable, checkChatSurfaceTheme } from './chat-surface-theme-checks';
 
 for (const mode of ['local', 'remote']) {
+  test(`${mode}: dark prompt suggestions stay legible and fill the draft`, async ({ page }) => {
+    const text = '检查最新的测试结果';
+    const query = new URLSearchParams({ mode, dark: '1', suggestion: text });
+    await page.goto(`/e2e/chat-surface-theme-harness.html?${query}`);
+    const local = mode === 'local';
+    const accept = page.getByRole('button', { name: '填入建议', exact: true });
+    const suggestion = local ? page.getByTestId('next-prompt-suggestion') : accept;
+    await expect(suggestion.locator('span')).toHaveText(text);
+    await assertSurfaceReadable(local ? suggestion : accept.locator('span, small'));
+    if (!local) {
+      await accept.hover();
+      await assertSurfaceReadable(accept.locator('span, small'));
+    }
+    await accept.click();
+    await expect(suggestion).toBeHidden();
+    const input = page.getByRole('textbox', { name: local ? '消息' : '聊天消息', exact: true });
+    if (local) await expect(input).toHaveText(text);
+    else await expect(input).toHaveValue(text);
+  });
+
   for (const scenario of ['light', 'dark', 'dark-large']) {
     test(`${mode}: ${scenario} computer, connection and command surfaces stay readable`, async ({ page }, info) => {
       await page.setViewportSize({ width: scenario.endsWith('large') ? 900 : 1280, height: 1000 });
       await page.goto(`/e2e/chat-surface-theme-harness.html?mode=${mode}`
-        + `${scenario.startsWith('dark') ? '&dark' : ''}${scenario.endsWith('large') ? '&large' : ''}`);
+        + `${scenario.startsWith('dark') ? '&dark&transport=mesh' : ''}${scenario.endsWith('large') ? '&large' : ''}`);
       await checkChatSurfaceTheme(page, info, mode);
     });
   }

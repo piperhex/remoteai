@@ -1,5 +1,6 @@
 import { createWorkbook, loadXlsx, saveXlsx, type XlsxEditorElement } from '@christophervr/xlsx-react-viewer';
 import type { EditorCommand, EditorEvent, WorkbookInput } from '../../../shared/workbooks/protocol';
+import { restoreMultilineHeights } from './rowHeights';
 
 /** Serializes a single mounted model. An older write can never acknowledge a newer edit. */
 export class WorkbookSession {
@@ -23,6 +24,7 @@ export class WorkbookSession {
     const book = input.bytes ? await loadXlsx(input.bytes) : createWorkbook();
     if (!this.active) return;
     if (!book.sheets.length || book.vba || (input.bytes && book.format !== 'xlsx')) throw new Error('invalid');
+    if (input.bytes) restoreMultilineHeights(book);
     if (input.sheet !== undefined && book.sheets[input.sheet]?.state === 'visible') book.activeSheet = input.sheet;
     this.editor.fileName = input.name;
     this.editor.workbook = book;

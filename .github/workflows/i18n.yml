@@ -41,5 +41,6 @@ jobs:
           cache: npm
       - name: Initialize shared sources
         run: git submodule update --init shared
+      - run: node scripts/i18n-workspace.mjs
       - run: npm ci --workspace @remoteai/i18n --include-workspace-root=false --ignore-scripts
       - run: npm run check:i18n

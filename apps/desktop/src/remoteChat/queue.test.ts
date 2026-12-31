@@ -40,6 +40,70 @@ beforeEach(async () => {
 });
 afterEach(() => { controller.dispose(); vi.useRealTimers(); vi.restoreAllMocks(); });
 
+it.each([true, false])('preserves planMode=%s from a remote composer until dispatch', async planMode => {
+  thread.turns = [];
+  await queue.request({ ...input, planMode });
+  await vi.waitFor(() => expect(guiApi.request).toHaveBeenCalledWith(expect.objectContaining({
+    operation: 'sendBatch', threadId: thread.id, model: input.model, planMode,
+    messages: [{ text: input.text, images: [], skills: [] }],
+  })));
+});
+
+it('keeps a queued plan editable and cannot steer it into a running task', async () => {
+  const receipt = await queue.request({ ...input, planMode: true });
+  const id = receipt.threads.phone[0].id;
+  await expect(queue.request({ operation: 'queueSendNow', threadId: thread.id, id })).rejects.toThrow();
+  expect(guiApi.request).not.toHaveBeenCalledWith(expect.objectContaining({ operation: 'steer' }));
+  const edited = await queue.request({ operation: 'queueEdit', threadId: thread.id, id });
+  expect(edited).toMatchObject({ draft: { text: input.text, planMode: true } });
+});
+
+it('rejects malformed collaboration mode flags without adding a message', async () => {
+  await expect(queue.request({ ...input, planMode: 'plan' })).rejects.toThrow();
+  expect(controller.getSnapshot().queued.phone).toBeUndefined();
+});
+
+it('clears a sent attachment for the document assistant even when the chat host subscribed first', async () => {
+  thread.turns = [];
+  const host = vi.fn();
+  const assistant = vi.fn();
+  const stopHost = queue.subscribe(host);
+  const stopAssistant = queue.subscribe(assistant);
+  const projectStates: (boolean | undefined)[] = [];
+  const stopProject = queue.subscribe(({ threads }) => projectStates.push(threads.phone?.[0]?.busy));
+  const attachments = [{ kind: 'file', name: 'note.md', path: '', data: 'bm90ZQ==' }];
+  const receipt = await queue.request({ ...input, attachments }, 'direct');
+  expect(receipt.threads.phone).toMatchObject([{ busy: true, attachmentCount: 1 }]);
+  await vi.waitFor(() => expect(controller.getSnapshot().queued.phone).toBeUndefined());
+  expect(host).toHaveBeenLastCalledWith(queue.read());
+  expect(assistant.mock.calls).toEqual(host.mock.calls);
+  expect(projectStates).toEqual([false, true, undefined]);
+  expect(assistant).toHaveBeenCalledTimes(projectStates.length);
+  expect(vi.mocked(guiApi.request).mock.calls.filter(([request]) => request.operation === 'sendBatch')).toHaveLength(1);
+  stopProject();
+  stopAssistant();
+  stopHost();
+});
+
+it('delivers queue changes to late subscribers independently of reads and other subscriptions', async () => {
+  const stopReader = controller.subscribe(() => queue.read());
+  const assistant = vi.fn();
+  const stopAssistant = queue.subscribe(assistant);
+  const queued = await queue.request(input);
+  const host = vi.fn();
+  const stopHost = queue.subscribe(host);
+  expect(assistant).toHaveBeenCalledOnce();
+  expect(host).not.toHaveBeenCalled();
+  stopAssistant();
+  controller.queue.remove(thread.id, queued.threads.phone[0].id);
+  controller.clearError();
+  expect(assistant).toHaveBeenCalledOnce();
+  expect(host).toHaveBeenCalledExactlyOnceWith(queue.read());
+  expect(queue.read().threads.phone).toBeUndefined();
+  stopHost();
+  stopReader();
+});
+
 it('does not scan acknowledgements on streaming frames or while no phone is connected', async () => {
   const scan = vi.spyOn(sharedAcknowledgements, 'acknowledgedEvents');
   let connected = false;
@@ -253,6 +317,9 @@ it('sends only the chosen message now, retaining other PC and phone messages', a
 });
 
 it('retains failed messages for retry and never transmits image data in queue previews', async () => {
+  const stopHost = queue.subscribe(vi.fn());
+  const assistant = vi.fn();
+  const stopAssistant = queue.subscribe(assistant);
   const images = ['data:image/png;base64,aGVsbG8='];
   await queue.request({ ...input, images });
   const id = queue.read().threads.phone[0].id;
@@ -260,10 +327,14 @@ it('retains failed messages for retry and never transmits image data in queue pr
   await queue.request({ operation: 'queueSendNow', threadId: 'phone', id });
   expect(queue.read().threads.phone).toMatchObject([{ id, busy: false, imageCount: 1,
     error: '发送结果尚未确认，请查看聊天后重试。' }]);
+  expect(assistant).toHaveBeenLastCalledWith(queue.read());
   expect(JSON.stringify(queue.read())).not.toContain(images[0]);
   await queue.request({ operation: 'queueSendNow', threadId: 'phone', id });
   expect(queue.read().threads.phone).toBeUndefined();
+  expect(assistant).toHaveBeenLastCalledWith(queue.read());
   expect(guiApi.request).toHaveBeenLastCalledWith(expect.objectContaining({ operation: 'steer', images }));
+  stopAssistant();
+  stopHost();
 });
 
 it('shares the specific image failure with phone and web clients without losing the queued image', async () => {

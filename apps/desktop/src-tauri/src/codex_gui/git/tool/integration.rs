@@ -2,8 +2,13 @@
 use super::super::{command_options, output, run};
 use super::{changes, GitError, Result};
 use serde::Serialize;
-use sha2::{Digest, Sha256};
-use std::{fs, path::Path, process::Stdio};
+use sha2::Digest;
+use std::{path::Path, process::Stdio};
+
+mod operation;
+mod protection;
+mod recovery;
+pub(super) use protection::{protect_paths, protect_tree};
 
 #[derive(Clone, Copy, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -29,38 +34,8 @@ pub(super) fn git_path(root: &Path, name: &str) -> Result<std::path::PathBuf> {
     .map(Into::into)
 }
 
-/// Include index bytes and operation identity, so another Git process cannot silently replace our snapshot.
-pub(super) fn fingerprint(root: &Path) -> Result<Sha256> {
-    let mut hash = Sha256::new();
-    hash.update(changes::head(root).unwrap_or_default());
-    let directory = git_path(root, "index")?
-        .parent()
-        .ok_or(GitError::Directory)?
-        .to_path_buf();
-    for name in [
-        "index",
-        "MERGE_HEAD",
-        "CHERRY_PICK_HEAD",
-        "REVERT_HEAD",
-        "REBASE_HEAD",
-        "rebase-merge/head-name",
-        "rebase-merge/onto",
-        "rebase-merge/done",
-        "rebase-apply/head-name",
-        "rebase-apply/onto",
-        "rebase-apply/next",
-        "sequencer/todo",
-        "remoteai-update.json",
-    ] {
-        hash.update(name);
-        match fs::read(directory.join(name)) {
-            Ok(bytes) => hash.update(bytes),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(_) => return Err(GitError::Operation),
-        }
-    }
-    Ok(hash)
-}
+pub(super) use operation::fingerprint;
+pub(super) use recovery::protect as protect_recovery;
 
 pub(super) fn read(root: &Path) -> Result<Option<Integration>> {
     if let Some(state) = read_git(root)? {
@@ -113,6 +88,17 @@ pub(super) fn resume(root: &Path, version: &str) -> Result<()> {
         Kind::Revert => ["revert", "--continue"],
         Kind::Stash => return super::update::resume(root),
     };
+    if args[1] == "--continue" {
+        protect_recovery(root, state.kind, args[1])?;
+        if read(root)?.is_none_or(|current| current.version != version) {
+            return Err(GitError::ConflictChanged);
+        }
+    }
+    finish_command(root, args)
+}
+
+/// Abort and skip need the same noninteractive editor and backup restoration as continuation.
+pub(super) fn finish_command(root: &Path, args: [&str; 2]) -> Result<()> {
     let status = command_options(root, false)
         .env("GIT_EDITOR", "true")
         .env("GIT_SEQUENCE_EDITOR", "true")

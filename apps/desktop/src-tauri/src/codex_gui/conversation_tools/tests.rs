@@ -9,14 +9,27 @@ use serde_json::{json, Value};
 use std::collections::VecDeque;
 use tokio::sync::Mutex;
 
+#[path = "access_tests.rs"]
+pub(super) mod access_tests;
+#[path = "catalog_tests.rs"]
+mod catalog_tests;
 #[path = "model_tests.rs"]
 mod model_tests;
+#[path = "project_tests.rs"]
+mod project_tests;
 #[path = "title_tests.rs"]
 mod title_tests;
 
 struct Fake(Mutex<VecDeque<(&'static str, Value, Result<Value>)>>);
 
 impl Backend for Fake {
+    async fn saved_access(
+        &self,
+        _id: &str,
+    ) -> Result<Option<crate::codex_gui::protocol::AccessMode>> {
+        Ok(None)
+    }
+
     async fn request(&self, method: &str, params: Value) -> Result<Value> {
         let (expected_method, expected_params, result) =
             self.0.lock().await.pop_front().expect("unexpected RPC");
@@ -25,10 +38,18 @@ impl Backend for Fake {
         result
     }
 
-    async fn save_model(&self, id: &str, selection: &ModelSelection) -> Result<()> {
-        self.request("save/model", json!({"threadId":id, "selection":selection}))
-            .await
-            .map(|_| ())
+    async fn save_settings(
+        &self,
+        id: &str,
+        selection: &ModelSelection,
+        access: crate::codex_gui::protocol::AccessMode,
+    ) -> Result<()> {
+        self.request(
+            "save/model",
+            json!({"threadId":id, "selection":selection,"access":access}),
+        )
+        .await
+        .map(|_| ())
     }
 
     fn generate_title(&self, id: &str, prompt: String) {
@@ -48,12 +69,15 @@ fn send() -> Send {
     Send {
         request_id: "request-one".into(),
         thread_id: "target".into(),
+        expected_cwd: None,
         message: "补充要求".into(),
     }
 }
 
 fn thread(active: bool) -> Value {
-    json!({"thread":{"id":"target", "status":{"type":if active { "active" } else { "idle" }},
+    json!({"sandbox":{"type":"workspaceWrite","networkAccess":false,"writableRoots":[]},
+        "approvalPolicy":"on-request","approvalsReviewer":"auto_review",
+        "thread":{"id":"target", "status":{"type":if active { "active" } else { "idle" }},
         "turns":if active { json!([{"id":"turn-one", "status":"inProgress", "items":[]}]) } else { json!([]) }}})
 }
 
@@ -71,6 +95,7 @@ fn selection() -> ModelSelection {
 fn prepared(params: Value) -> operations::PreparedCreate {
     operations::PreparedCreate {
         params,
+        access: crate::codex_gui::protocol::AccessMode::WorkspaceWrite,
         selection: selection(),
         message: "补充要求".into(),
         title: None,
@@ -87,7 +112,7 @@ fn creation_prompt() -> Value {
 fn saved_model() -> (&'static str, Value, Result<Value>) {
     (
         "save/model",
-        json!({"threadId":"target", "selection":selection()}),
+        json!({"threadId":"target", "selection":selection(),"access":"workspace-write"}),
         Ok(json!({})),
     )
 }
@@ -98,6 +123,7 @@ fn tools_reject_unexpected_permissions_invalid_targets_and_empty_messages() {
         json!({"requestId":"one", "threadId":"../private", "message":"hello"}),
         json!({"requestId":"one", "threadId":"target", "message":" "}),
         json!({"requestId":"one", "threadId":"target", "message":"x", "access":"danger-full-access"}),
+        json!({"requestId":"one", "threadId":"target", "message":"x", "expectedCwd":"/repo"}),
         json!({"requestId":"one", "threadId":"target", "message":"x".repeat(64_001)}),
         json!({"threadId":"target", "message":"hello"}),
     ] {
@@ -106,7 +132,7 @@ fn tools_reject_unexpected_permissions_invalid_targets_and_empty_messages() {
         );
     }
     let tools = protocol::tools().unwrap();
-    assert_eq!(tools["tools"].as_array().unwrap().len(), 12);
+    assert_eq!(tools["tools"].as_array().unwrap().len(), 17);
     let preferences = tools["tools"]
         .as_array()
         .unwrap()
@@ -327,6 +353,7 @@ async fn creation_checkpoints_thread_before_sending_and_reports_uncertain_outcom
         model: None,
         effort: None,
         caller: Some(selection()),
+        inherited_access: None,
     });
     let Claim::New(mut entry) = journal.claim(root.path(), &mutation).await.unwrap() else {
         panic!("not new")
@@ -394,6 +421,7 @@ async fn successful_creation_returns_a_durable_receipt_without_resending() {
         model: None,
         effort: None,
         caller: Some(selection()),
+        inherited_access: None,
     });
     let Claim::New(mut entry) = journal.claim(root.path(), &mutation).await.unwrap() else {
         panic!("not new")
@@ -422,41 +450,6 @@ async fn successful_creation_returns_a_durable_receipt_without_resending() {
     };
     assert_eq!(receipt, saved);
     assert!(fake.0.lock().await.is_empty());
-}
-
-#[test]
-fn mcp_handshake_and_listing_do_not_require_a_connected_engine() {
-    let no_engine =
-        |_| -> Result<Value> { panic!("metadata must not acquire the GUI client lock") };
-    let initialize = http::dispatch(json!({"id":1,"method":"initialize"}), no_engine);
-    assert_eq!(initialize["result"]["serverInfo"]["name"], "codex_gui");
-    let listing = http::dispatch(json!({"id":2,"method":"tools/list"}), no_engine);
-    assert_eq!(listing["result"]["tools"].as_array().unwrap().len(), 12);
-    for name in ["gui_ssh_profiles", "gui_ssh_execute", "gui_ssh_terminal"] {
-        assert!(listing["result"]["tools"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|tool| tool["name"] == name));
-    }
-    assert!(listing["result"]["tools"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|tool| tool["name"] == "gui_browser_open"));
-    assert!(listing["result"]["tools"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|tool| tool["name"] == "gui_browser_finish"));
-    assert!(initialize["result"]["instructions"]
-        .as_str()
-        .unwrap()
-        .contains("gui_browser_finish"));
-    let failure = http::dispatch(json!({"id":3,"method":"tools/call", "params":{}}), |_| {
-        Err(Error::Invalid)
-    });
-    assert_eq!(failure["result"]["isError"], true);
 }
 
 #[test]

@@ -108,7 +108,7 @@ for (const mode of ["table", "cards"] as const) {
       await expect(connection).toBeInViewport();
       await expect(proxy).toBeInViewport();
       await expect(page.getByRole("button", { name: "分组管理", exact: true })).toBeInViewport();
-      await expect(page.getByRole("button", { name: "ChatGPT", exact: true })).toBeInViewport();
+      await expect(page.getByRole("button", { name: "ChatGPT工具", exact: true })).toBeInViewport();
       await expect(providers.locator(mode === "table" ? "table" : ".provider-card").first()).toBeInViewport();
       await page.screenshot({ path: `../../.codex-tmp/account-management-narrow-${navigation}-${mode}.png` });
       await providerTab.press("ArrowLeft");
@@ -176,7 +176,14 @@ for (const navigation of ["sidebar", "top"] as const) {
     await expect(codex).not.toBeChecked();
     await expect(panel.getByRole("listitem")).toHaveCount(8);
     await expect(panel.getByRole("switch", { name: "向 Claude Code 写入配置" })).toBeEnabled();
-    await expect(toolbar.getByRole("button", { name: "ChatGPT", exact: true })).toHaveCount(0);
+    const tools = toolbar.getByRole("button", { name: "ChatGPT工具", exact: true });
+    await expect(toolbar.getByRole("button", { name: "工具箱", exact: true })).toHaveCount(0);
+    await tools.click();
+    const menu = page.getByRole("menu", { name: "ChatGPT工具" });
+    await expect(menu.getByRole("menuitem", { name: "系统提示词" })).toBeVisible();
+    await expect(menu.getByRole("menuitem", { name: /ChatGPT|回收站|Codex 配置/ })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeHidden();
     await page.screenshot({ path: `../../.codex-tmp/account-management-apps-${navigation}.png` });
     await page.setViewportSize({ width: 900, height: 800 });
     await expect(master).toBeInViewport();

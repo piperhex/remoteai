@@ -45,6 +45,7 @@ use crate::{
     },
 };
 
+pub(crate) mod account_auth_sync;
 mod accounts;
 mod aggregates;
 mod assistance;
@@ -53,6 +54,8 @@ mod authentication_session;
 mod browser_extensions;
 mod browser_profiles;
 pub(crate) use browser_profiles::{browser_profile_session, BrowserSessionChanged};
+mod client_updates;
+pub(crate) use client_updates::*;
 mod cloud_response;
 mod common;
 mod content;
@@ -88,6 +91,7 @@ mod totp;
 mod transport;
 mod types;
 mod update_downloads;
+pub(crate) mod webhooks;
 
 #[cfg(test)]
 mod compression_tests;
@@ -102,6 +106,7 @@ use cloud_response::CloudResponse;
 pub(super) use common::*;
 pub(super) use content::*;
 use credential_refresh::*;
+pub(crate) use credential_session::HookSession;
 use credential_session::*;
 pub(crate) use device_actions::*;
 pub(crate) use discovery_clicks::*;
@@ -115,7 +120,7 @@ pub(crate) use provider_market::*;
 use providers::*;
 pub(crate) use public_settings::*;
 pub(crate) use push_identity::*;
-pub(crate) use refreshed_accounts::{pull_refreshed_account, refreshed_account_uploader};
+pub(crate) use refreshed_accounts::refreshed_account_uploader;
 use request_error::request_error;
 pub(super) use skills::*;
 pub(crate) use ssh_profiles::*;

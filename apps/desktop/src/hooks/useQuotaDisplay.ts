@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { quotaDisplayApi, type QuotaDisplayStatus } from '../api/quotaDisplay';
 
-const REFRESH_MS = 2_500;
+import { watchLocalGuiTool } from '../api/guiToolUpdates';
 const CHANGE_EVENT = 'quota-display-preference-changed';
 
 export function useQuotaDisplay() {
@@ -28,12 +28,15 @@ export function useQuotaDisplay() {
   useEffect(() => {
     mounted.current = true;
     const onChange = () => { revision.current += 1; void refresh(); };
-    void refresh();
-    const timer = window.setInterval(() => void refresh(), REFRESH_MS);
+    const stop = watchLocalGuiTool<QuotaDisplayStatus>({ operation: 'quotaDisplay' }, value => {
+      if (!mounted.current || writing.current) return;
+      revision.current++;
+      setStatus(value); setError(false);
+    }, () => void refresh());
     window.addEventListener(CHANGE_EVENT, onChange);
     return () => {
       mounted.current = false;
-      window.clearInterval(timer);
+      stop();
       window.removeEventListener(CHANGE_EVENT, onChange);
     };
   }, [refresh]);

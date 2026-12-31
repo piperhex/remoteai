@@ -18,6 +18,7 @@ const MAX_PENDING: usize = 256;
 pub(crate) enum OpenRequest {
     Website { url: url::Url },
     Html { url: url::Url },
+    Pdf { url: url::Url },
     Document { id: Uuid, name: String },
 }
 
@@ -83,6 +84,7 @@ impl OpenQueue {
         Some(match inbox.receiver.try_recv().ok()? {
             Target::Website(url) => OpenRequest::Website { url },
             Target::Html(url) => OpenRequest::Html { url },
+            Target::Pdf(url) => OpenRequest::Pdf { url },
             Target::Document(file) => {
                 let id = Uuid::new_v4();
                 let name = file.path.file_name()?.to_str()?.to_owned();

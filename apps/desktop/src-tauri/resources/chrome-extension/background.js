@@ -33,6 +33,7 @@ async function connect() {
     port = undefined;
     connectionError = reason ? t('enableInRemoteAi')
       : t('connectionLost');
+    void permissions.notifyStatusChanged();
     for (const controller of running.values()) controller.abort();
     void stopDebugging();
     chrome.alarms.create('reconnect', { delayInMinutes: 0.5 });
@@ -41,6 +42,7 @@ async function connect() {
   if (port === next) {
     try { next.postMessage({ type: 'ready', name: profileName }); }
     catch { connectionError = t('connectionLost'); }
+    void permissions.notifyStatusChanged();
   }
 }
 
@@ -79,7 +81,10 @@ async function handleRequest(source, message) {
   // A cancelled Chrome connection has no recipient; do not reconnect and replay a completed action.
   if (port === source) {
     try { source.postMessage({ type: 'reply', id: message.id, ...reply }); }
-    catch { connectionError = t('connectionLost'); }
+    catch {
+      connectionError = t('connectionLost');
+      void permissions.notifyStatusChanged();
+    }
   }
 }
 
@@ -145,8 +150,12 @@ chrome.debugger.onDetach.addListener((target, reason) => {
   void stopDebugging();
 });
 chrome.windows.onRemoved.addListener(permissions.windowClosed);
+chrome.permissions.onAdded?.addListener(({ origins }) => {
+  if (origins?.length) void permissions.notifyStatusChanged();
+});
 chrome.permissions.onRemoved.addListener(({ origins }) => {
   if (!origins?.length) return;
+  void permissions.notifyStatusChanged();
   for (const controller of running.values()) controller.abort();
   void stopDebugging();
 });

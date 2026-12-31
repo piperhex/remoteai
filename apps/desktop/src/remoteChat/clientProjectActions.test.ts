@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ChatController } from '../../../../shared/remote-chat/client/controller';
+import { UNSUPPORTED_OPERATION } from '../../../../shared/remote-chat/connectionErrors';
 import { projectThreadGroups, type SidebarSnapshot } from '../../../../shared/remote-chat/sidebar';
 import type { ChatState } from '../../../../shared/remote-chat/client/types';
 import type { ConnectionEvents } from '../../../../shared/remote-chat/client/connection';
@@ -77,4 +78,23 @@ it('ignores responses from a disconnected session', async () => {
   await expect(pending).rejects.toThrow('client.errors.connectToYourComputerFirst');
   expect(controller.snapshot().sidebar.pinnedProjects).toBeUndefined();
   expect(controller.snapshot().projectActionBusy).toBeUndefined();
+});
+
+it('retargets a matching draft only after the host confirms the new project', async () => {
+  const project = { previousName: 'project', name: 'Work', path: '/workspace' };
+  request.mockResolvedValueOnce({ revision: 1, threads: {
+    chat: { cwd: project.path, projectName: project.name, title: 'Chat', running: false },
+  }, readState: {} });
+  await controller.projectActions.edit(thread.cwd, project);
+  expect(request).toHaveBeenCalledExactlyOnceWith('request', { operation: 'guiProjectEdit', cwd: thread.cwd, project });
+  expect(controller.snapshot()).toMatchObject({ selected: { id: thread.id, cwd: project.path },
+    draftProject: { cwd: project.path, label: project.name }, projectActionBusy: undefined });
+});
+
+it('keeps the draft and selection on an older host that cannot edit projects', async () => {
+  request.mockRejectedValueOnce(new Error(UNSUPPORTED_OPERATION));
+  await expect(controller.projectActions.edit(thread.cwd, { name: 'Work', previousName: 'project', path: '/next' }))
+    .rejects.toThrow('updateRemoteAiOnYourComputerAndTryAgain');
+  expect(controller.snapshot()).toMatchObject({ selected: thread, draftProject: { cwd: thread.cwd, label: 'project' },
+    projectActionBusy: undefined });
 });

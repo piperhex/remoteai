@@ -1,10 +1,13 @@
 import { fileDownloadByteLimit, imagePreviewByteLimit, textPreviewByteLimit, videoByteLimit }
   from '../../../../shared/remote-chat/policy';
 import { remoteAttachments } from '../../../../shared/remote-chat/composerAttachments';
+import { validateChatImages } from '../../../../shared/remote-chat/attachments';
+import { type ProjectRelay, receiveProjectOperation } from './projectRelay';
+import { PROJECT_UNAVAILABLE } from '../../../../shared/remote-chat/projectComputer';
 import { guiApi } from '../../../../shared/conversation/api';
 import { summarizeTools } from '../../../../shared/conversation/toolDetails';
 import type { ApprovalReply, GuiEvent, ListResponse, Request, SkillsResponse, Thread } from '../../../../shared/conversation/types';
-import { object, type ConnectionMode, type RpcRequest, type RpcResponse }
+import { AGENT_DISCARD, AGENT_RESULT, AGENT_STAGE, object, type ConnectionMode, type RpcRequest, type RpcResponse }
   from '../../../../shared/remote-chat/protocol';
 import { chunks } from '../../../../shared/remote-chat/framing';
 import { guiComposer } from '../pages/codexGui/composerBridge';
@@ -37,11 +40,13 @@ import { CONVERSATION_METRICS_OPERATION, type ConversationMetrics }
   from '../../../../shared/remote-chat/conversationMetrics';
 import { TOKEN_SUMMARY_OPERATION } from '../../../../shared/remote-chat/tokenSummary';
 import { encodeTokenSummary, QUOTA_HISTORY_FORMAT } from '../../../../shared/remote-chat/tokenSummaryCodec';
-import { readTokenSummary } from './tokenSummary';
+import { readTokenSummary, type OfficialUsageCache } from './tokenSummary';
 import { CONTEXT_READ_OPERATION, CONTEXT_WRITE_OPERATION } from '../../../../shared/remote-chat/contextSettings';
 import { contextSettingsRequest } from './contextSettings';
+import { GIT_WORKFLOW, gitWorkflowRead } from '../../../../shared/remote-chat/gitExtras/protocol';
 import { GUI_TOOL_OPERATIONS } from '../../../../shared/remote-chat/guiTools';
 import { LIST_PORTS } from '../../../../shared/port-manager/protocol';
+import { ANDROID_DISPLAY, transientAndroidRequest } from '../../../../shared/android-display/protocol';
 import { CODEX_STATUS_OPERATION } from '../../../../shared/codex-status/status';
 import { GUI_FILE_OPERATIONS } from '../../../../shared/remote-chat/files';
 import { RemoteFiles } from './files';
@@ -52,11 +57,14 @@ import { deleteRemoteThread, pinRemoteThread } from './threadActions';
 import { forkRemoteConversation } from './forkConversation';
 import { changeRemoteMessage } from './messageEdit';
 import { sendRemoteMessage } from './sendMessage';
+import { AgentCommandHost } from './agentCommandHost';
+import { RemoteCuaHost } from './remoteCuaHost';
+import { AGENT_UNCONFIRMED } from './agentCommandProtocol';
 import { RemoteDesktopHost } from '../remoteDesktop/host';
 import { DESKTOP_OPERATION } from '../../../../shared/remote-desktop/protocol';
 import { RemoteThreadTitles } from './threadTitles';
 import { applyProjectOverride, effectiveProjectThread } from './projects';
-import { PROJECT_LIST_OPERATION, PROJECT_PIN_OPERATION, PROJECT_REMOVE_OPERATION }
+import { PROJECT_EDIT_OPERATION, PROJECT_LIST_OPERATION, PROJECT_PIN_OPERATION, PROJECT_REMOVE_OPERATION }
   from '../../../../shared/remote-chat/projects';
 import { changeRemoteProject } from './projectActions';
 import { readRemoteThreadList, completeRemoteThreadListWrite, receiveRemoteThreadListEvent } from './threadList';
@@ -66,11 +74,12 @@ import { RemoteDictation } from './dictation';
 import { DICTATION_OPERATION } from '../../../../shared/remote-chat/dictation';
 import { SYNC_OPERATION } from '../../../../shared/conversation/sync/types';
 import { RemoteConversationSync } from './conversationSync';
-import { GUI_CONVERSATION_TOOL_OPERATION, isConversationToolsHandshake, type ConversationToolReply }
+import { GUI_CONVERSATION_TOOL_OPERATION, isConversationToolsHandshake, REMOTE_CUA_OPERATION, type ConversationToolReply }
   from './conversationToolProtocol';
 
 const OPERATIONS = new Set([
-  'recoveryList', 'recoveryDecide',
+  'sideChat',
+  'recoveryList', 'recoveryDecide', 'discoveryDocument',
   'toolDetails', 'savedTurnReview',
   'processDetails', 'runningAgents',
   'projectFileRead', 'projectFileBlame', 'projectFileWrite', 'projectEntryAction',
@@ -91,8 +100,9 @@ interface Cached {
   terminalLink?: { terminal: unknown; stream: unknown; action: unknown };
 }
 function terminalLinkRequest(request: RpcRequest): Cached['terminalLink'] {
-  const body = request.body as { operation?: unknown; id?: unknown; request?: unknown;
-    action?: unknown; resource?: unknown } | undefined;
+  const outer = object(request.body ?? {});
+  const routed = outer.operation === 'agentProjectForward' || outer.operation === 'agentProjectUi';
+  const body = routed ? object(outer.input) : outer;
   if (request.method === 'request' && body?.operation === 'guiResourceStream') {
     return { terminal: JSON.stringify([body.operation, body.resource]), stream: body.id,
       action: body.action === 'open' ? 'connect' : 'close' };
@@ -102,10 +112,12 @@ function terminalLinkRequest(request: RpcRequest): Cached['terminalLink'] {
   const stream = object(body.request);
   const udpActions: Record<string, string> = { udpConnect: 'connect', udpRead: 'read',
     udpWrite: 'write', udpClose: 'close' };
-  return { terminal: JSON.stringify([body.operation, body.id]), stream: stream.id,
+  return { terminal: JSON.stringify([body.operation, body.id, routed && outer.deviceId]), stream: stream.id,
     action: udpActions[String(stream.type)] ?? stream.type };
 }
 const READ_OPERATIONS = new Set([
+  // Evicting ticket bookkeeping is safe: neither staging nor reading can run an action.
+  AGENT_STAGE, AGENT_RESULT, AGENT_DISCARD,
   LIST_PORTS,
   'historyItem',
   DIRECTORY_OPERATION,
@@ -154,6 +166,8 @@ function response(request: RpcRequest, data: unknown, mode: ConnectionMode): Rpc
 }
 
 export class ChatOperations {
+  private readonly agentCommands = new AgentCommandHost();
+  private readonly remoteCua = new RemoteCuaHost(this.agentCommands);
   readonly directorySessions = new Map<string, Set<string>>();
   readonly cliDirectorySessions = new Map<string, Set<string>>();
   private readonly conversationSync = new RemoteConversationSync();
@@ -166,8 +180,10 @@ export class ChatOperations {
     this.conversationSync.attach(owner, link);
   }
   readonly desktop = new RemoteDesktopHost();
-  constructor(private readonly terminals: typeof remoteTerminals = remoteTerminals) {}
+  constructor(private readonly terminals: typeof remoteTerminals = remoteTerminals,
+    private readonly projectRelay?: ProjectRelay) {}
   private readonly cache = new Map<string, Cached>();
+  private readonly desktopReplies = new Map<string, string>();
   private readonly images = new RemoteImages();
   private readonly liveHistory = new LiveHistory();
   private readonly commandMetrics = new CommandMetricsStore();
@@ -176,11 +192,17 @@ export class ChatOperations {
   execute(request: RpcRequest, mode: ConnectionMode = 'relay', owner = 'default', terminalOwner = owner)
     : Promise<RpcResponse> {
     if (typeof request.id !== 'string' || request.id.length > 160) return Promise.reject(new Error('Invalid request'));
-    const operation = (request.body as { operation?: string } | undefined)?.operation;
+    const outer = (request.body ?? {}) as { operation?: string; attachments?: unknown; input?: unknown };
+    const routed = outer.operation === 'agentProjectForward' || outer.operation === 'agentProjectUi';
+    const payload = routed ? object(outer.input) : object(outer);
+    const operation = routed ? String(payload.operation) : outer.operation;
+    const { attachments } = outer;
     const serialized = JSON.stringify([request.method, request.body]);
-    // Retry matching must not retain SSH credentials or uploaded file contents in the response cache.
-    const fingerprint = operation === GUI_CONVERSATION_TOOL_OPERATION
-      || operation === DICTATION_OPERATION || operation === SYNC_OPERATION
+    // Retry matching must not retain Git or SSH credentials or uploaded file contents in the response cache.
+    const fingerprint = routed || operation === 'agentProjectTool'
+      || operation === GUI_CONVERSATION_TOOL_OPERATION || operation === AGENT_STAGE || operation === GIT_WORKFLOW
+      || operation === 'discoveryDocument' || Array.isArray(attachments) || operation === 'cliGui'
+      || operation === DICTATION_OPERATION || operation === SYNC_OPERATION || operation === ANDROID_DISPLAY
       || (typeof operation === 'string' && operation.startsWith('guiTerminalSsh'))
       ? bytesToHex(sha256(new TextEncoder().encode(serialized))) : serialized;
     const cacheKey = JSON.stringify([owner, request.id]);
@@ -188,6 +210,12 @@ export class ChatOperations {
     if (cached) {
       if (cached.fingerprint !== fingerprint) return Promise.reject(new Error('Request id reused'));
       return cached.result;
+    }
+    if (operation === AGENT_RESULT && payload.agentOperation === REMOTE_CUA_OPERATION) {
+      // A single-flight caller requesting the next result has acknowledged the last screenshot.
+      const previous = this.desktopReplies.get(owner);
+      if (previous) this.cache.delete(previous);
+      this.desktopReplies.set(owner, cacheKey);
     }
     this.pruneTerminalLink(request, owner);
     this.prune();
@@ -201,10 +229,13 @@ export class ChatOperations {
     const result = running.then((data) => response(request, data, mode))
       .catch((error: unknown): RpcResponse => ({ kind: 'response', id: request.id, error: operationError(error) }));
     const readOnly = request.method === 'request' && (READ_OPERATIONS.has(operation ?? '')
+      || (operation === 'modelFingerprint' && ['list', 'status'].includes(String(object(payload.request).action)))
+      || (operation === 'sideChat' && (payload.action === 'list' || payload.action === 'read'))
       || (operation === 'cliGui' && ['status', 'list', 'syncList', 'read', 'catalog', 'image', 'threadLinks']
         .includes(String(object(object(request.body).request).action)))
-      || (operation === 'guiGitSettings' && object(request.body).autoMessage === undefined)
-      || (operation === 'guiGitWorkspace' && object(object(request.body).request).operation === 'status')
+      || gitWorkflowRead(payload)
+      || (operation === 'guiGitSettings' && payload.autoMessage === undefined)
+      || (operation === 'guiGitWorkspace' && object(payload.request).operation === 'status')
       || (operation === DESKTOP_OPERATION && object(request.body).action === 'signal'));
     const entry: Cached = { fingerprint, result, expires: Date.now() + CACHE_TTL_MS, completed: false, readOnly };
     entry.terminalLink = terminalLinkRequest(request);
@@ -221,7 +252,9 @@ export class ChatOperations {
       // Range reads are repeatable; caching their payloads would retain an entire file in memory.
       // Upload chunks retry fixed ranges; retaining every acknowledgement would cap large uploads at 512 requests.
       // Conversation tool writes have durable host receipts. Reads can be large and change between calls.
-      if (operation === GUI_CONVERSATION_TOOL_OPERATION
+      if (operation === GUI_CONVERSATION_TOOL_OPERATION || operation === 'discoveryDocument'
+        || (operation === 'modelFingerprint' && readOnly)
+        || operation === ANDROID_DISPLAY && transientAndroidRequest(object(request.body).request)
         || operation === SYNC_OPERATION && ['read', 'write', 'list', 'homes']
         .includes(String(object(object(request.body).request).action))
         || operation === 'videoRead' || operation === 'fileRead' || operation === 'projectFileRead'
@@ -230,18 +263,22 @@ export class ChatOperations {
         || operation === 'processDetails' || operation === 'runningAgents' || operation === LIST_PORTS
         || operation === 'projectFileBlame'
         || operation === 'guiFilePreviewText'
-        || (operation === 'projectFileWrite' && typeof object(request.body).upload === 'object'
-          && object(request.body).upload !== null && !Array.isArray(object(request.body).upload)
-          && !(object(request.body).upload as Record<string, unknown>).finish)
+        || (operation === 'projectFileWrite' && typeof payload.upload === 'object'
+          && payload.upload !== null && !Array.isArray(payload.upload)
+          && !(payload.upload as Record<string, unknown>).finish)
         || (operation === 'guiTerminalSshFiles' && ['read', 'readChunk', 'list', 'uploadChunk']
           .includes(String(object(object(request.body).request).type)))
         || operation === 'guiTerminalSshProbe' || operation === 'guiTerminalSshProfiles' || operation === 'guiTerminalSshMonitor'
-        || (operation === 'guiTerminalRead' && object(request.body).cursor !== undefined)) this.cache.delete(cacheKey);
+        || (operation === 'guiTerminalRead' && payload.cursor !== undefined)) this.cache.delete(cacheKey);
     });
     return result;
   }
 
   release(owner?: string) {
+    this.agentCommands.release(owner);
+    this.remoteCua.release(owner);
+    if (owner === undefined) this.desktopReplies.clear(); else this.desktopReplies.delete(owner);
+    this.projectRelay?.release(owner);
     if (owner === undefined) this.directorySessions.clear(); else this.directorySessions.delete(owner);
     if (owner === undefined) this.cliDirectorySessions.clear(); else this.cliDirectorySessions.delete(owner);
     this.conversationSync.release(owner);
@@ -256,9 +293,56 @@ export class ChatOperations {
     }
   }
 
-  private async dispatch(request: RpcRequest, options: { mode: ConnectionMode; owner: string; terminalOwner: string }) {
+  watchProjectArchive(owner: string, ...args: Parameters<import('./archiveProgress').ProjectObserver>) {
+    if (!this.projectRelay) throw new Error(PROJECT_UNAVAILABLE);
+    return this.projectRelay.watchArchive(owner, ...args);
+  }
+
+  watchProjectTool(owner: string, ...args: Parameters<import('./projectToolUpdates').ProjectToolObserver>) {
+    if (!this.projectRelay) throw new Error(PROJECT_UNAVAILABLE);
+    return this.projectRelay.watchTool(owner, ...args);
+  }
+
+  /** Subscription reads are freshly evaluated and never populate the retry-response cache. */
+  readSubscription(body: Record<string, unknown>, mode: ConnectionMode, owner: string, terminalOwner: string,
+    official?: OfficialUsageCache) {
+    if (body.operation === TOKEN_SUMMARY_OPERATION) return readTokenSummary(body.weeks, official).then(encodeTokenSummary);
+    return this.dispatch({ kind: 'request', id: 'tool-update', method: 'request', body }, { mode, owner, terminalOwner });
+  }
+
+  private async dispatch(request: RpcRequest,
+    options: { mode: ConnectionMode; owner: string; terminalOwner: string }): Promise<unknown> {
     if (request.method === 'request') {
       const body = object(request.body);
+      if (body.operation === AGENT_STAGE) {
+        if (body.agentOperation === REMOTE_CUA_OPERATION) {
+          return this.remoteCua.stage(request, options.owner);
+        }
+        const session = this.directorySessions.get(options.owner);
+        if (!session) throw new Error(AGENT_UNCONFIRMED);
+        return this.agentCommands.stage(request, {
+          owner: options.owner, current: () => this.directorySessions.get(options.owner) === session,
+          dispatch: original => this.dispatch(original, options),
+        });
+      }
+      if (body.operation === AGENT_RESULT) return this.agentCommands.read(body.ticket, options.owner);
+      if (body.operation === AGENT_DISCARD) return this.agentCommands.discard(body.ticket, options.owner);
+      if (body.operation === 'agentProjectForward') {
+        if (!this.projectRelay) throw new Error(PROJECT_UNAVAILABLE);
+        return this.projectRelay.forward(options.owner, body);
+      }
+      if (body.operation === 'agentProjectUi') {
+        const input = await receiveProjectOperation(body);
+        return this.dispatch({ ...request, body: input }, options);
+      }
+      if (body.operation === 'agentProjectTool') {
+        const params = object(body.params);
+        if (params.name !== 'agent_project_call') throw new Error(PROJECT_UNAVAILABLE);
+        return invoke<unknown>('agent_project_tool', { request: params.arguments }).then(
+          (value): ConversationToolReply => ({ ok: true, value }),
+          (error: unknown): ConversationToolReply => ({ ok: false, error: operationError(error) }),
+        );
+      }
       if (body.operation === GUI_CONVERSATION_TOOL_OPERATION) {
         return invoke<unknown>('codex_gui_conversation_tool', { params: body.params }).then(
           (value): ConversationToolReply => ({ ok: true, value }),
@@ -266,13 +350,16 @@ export class ChatOperations {
         );
       }
       if (body.operation === 'claudeAccounts') return invoke('claude_account_request', { request: body.request });
+      if (body.operation === 'modelFingerprint') return invoke('model_fingerprint_request', { request: body.request });
       if (body.operation === 'antigravityAccounts') return invoke('antigravity_account_request', { request: body.request });
       if (body.operation === 'cliGui') {
         const cli = object(body.request);
         // Use the authenticated transport for the same upload policy as a native Codex send.
-        const request = cli.action === 'send' && cli.attachments !== undefined ? {
+        const sending = cli.action === 'send' || cli.action === 'editMessage';
+        const request = sending && cli.attachments !== undefined ? {
           ...cli, transferMode: options.mode === 'direct' ? 'direct' : 'relay',
-          attachments: remoteAttachments(cli.attachments, options.mode),
+          attachments: remoteAttachments(cli.attachments, options.mode,
+            cli.engine === 'claude' || cli.engine === 'gemini'),
         } : cli;
         const result = await invoke<unknown>('cli_gui_request', { request });
         if (result && typeof result === 'object' && 'checkpoint' in result) {
@@ -311,7 +398,10 @@ export class ChatOperations {
     { mode, owner, terminalOwner }: { mode: ConnectionMode; owner: string; terminalOwner: string }): Promise<unknown> {
     if (request.method === 'connect') {
       const result = await this.connect(request.body);
-      if (object(request.body).directorySyncV1 === true) this.directorySessions.set(owner, new Set());
+      if (isConversationToolsHandshake(request.body)) this.remoteCua.connect(owner);
+      if (object(request.body).directorySyncV1 === true && !this.directorySessions.has(owner)) {
+        this.directorySessions.set(owner, new Set());
+      }
       return result;
     }
     const body = { ...object(request.body) };
@@ -337,13 +427,13 @@ export class ChatOperations {
     if (request.method === 'request' && body.operation === 'delete') return deleteRemoteThread(body.threadId);
     if (request.method === 'request' && body.operation === 'threadPin') return pinRemoteThread(body);
     if (request.method === 'request'
-      && [PROJECT_PIN_OPERATION, PROJECT_REMOVE_OPERATION].includes(String(body.operation))) {
+      && [PROJECT_PIN_OPERATION, PROJECT_EDIT_OPERATION, PROJECT_REMOVE_OPERATION].includes(String(body.operation))) {
       return changeRemoteProject(body);
     }
     if (request.method === 'request' && body.operation === 'forkLatest') return forkRemoteConversation(body.threadId);
     if (request.method === 'request' && GUI_TOOL_OPERATIONS.has(String(body.operation))) {
       return String(body.operation).startsWith('guiTerminal')
-        ? this.terminals.request(body, terminalOwner) : guiToolRequest(body);
+        ? this.terminals.request(body, terminalOwner) : guiToolRequest(body, owner);
     }
     if (request.method === 'request'
       && [CONTEXT_READ_OPERATION, CONTEXT_WRITE_OPERATION].includes(String(body.operation))) {
@@ -445,21 +535,34 @@ export class ChatOperations {
       const { completedTurnSuggestion } = await import('../pages/codexGui/completedTurnSuggestion');
       return completedTurnSuggestion(body as Extract<Request, { operation: 'suggestNextPrompt' }>);
     }
-    if (body.operation === 'start' || body.operation === 'send') {
+    const sidePrompt = body.operation === 'sideChat' && (body.action === 'create' || body.action === 'send');
+    if (body.operation === 'start' || body.operation === 'send' || sidePrompt) {
       const settings = await guiComposer.validateSend({
+        ...(sidePrompt ? { sideChat: true } : {}),
         threadId: typeof body.threadId === 'string' ? body.threadId : undefined,
         model: typeof body.model === 'string' ? body.model : undefined,
         effort: typeof body.effort === 'string' ? body.effort : undefined,
       });
       body.model = settings.model;
-      if (body.operation === 'send') body.effort = settings.effort;
+      if (body.operation === 'send' || (sidePrompt && body.action === 'send')) body.effort = settings.effort;
+    }
+    if (body.operation === 'sideChat') {
+      // Resolve any project move on the host. A side chat never changes the session's primary view.
+      delete body.cwd;
+      if (body.action === 'create') applyProjectOverride(body);
+      if (body.action === 'send') {
+        body.transferMode = mode === 'direct' ? 'direct' : 'relay';
+        if (Array.isArray(body.images)) validateChatImages(body.images, mode);
+      }
+      const result = await guiApi.request(body as Extract<Request, { operation: 'sideChat' }>);
+      return typeof body.sideId === 'string' ? this.images.prepare(result, body.sideId) : result;
     }
     // The existing typed Rust boundary validates directories, thread ids, inputs and approval replies.
     const sidebarVersion = guiSidebar.version();
     if (body.operation === 'send' || body.operation === 'steer') {
       // Derive the upload provenance from this session, never from the remote request body.
       body.transferMode = mode === 'direct' ? 'direct' : 'relay';
-      if (body.attachments !== undefined) body.attachments = remoteAttachments(body.attachments, mode);
+      if (body.attachments !== undefined) body.attachments = remoteAttachments(body.attachments, mode, true);
     }
     if (body.operation === 'textPreview') body.maxBytes = textPreviewByteLimit(mode);
     if (body.operation === 'previewOpen') {
@@ -479,7 +582,8 @@ export class ChatOperations {
       : await guiApi.request(body as unknown as Request);
     completeRemoteThreadListWrite(body, result);
     // File documents must stay byte-faithful; conversation image rewriting would corrupt embedded data URLs.
-    if (['projectFileRead', 'projectFileBlame', 'projectFileWrite', 'projectEntryAction', 'savedTurnReview']
+    if (['discoveryDocument', 'projectFileRead', 'projectFileBlame', 'projectFileWrite',
+      'projectEntryAction', 'savedTurnReview']
       .includes(String(body.operation))) return result;
     this.titles.completed(body, result);
     if (body.operation === 'skills') return composerCatalog(result as SkillsResponse, body);
@@ -500,18 +604,27 @@ export class ChatOperations {
   private async connect(body: unknown) {
     validateChatHandshake(body);
     if (isConversationToolsHandshake(body)) {
-      return { protocolVersion: chatHandshake.protocolVersion, conversationToolsV1: true };
+      return { protocolVersion: chatHandshake.protocolVersion, conversationToolsV1: true,
+        conversationAccessV1: true, conversationAppendAccessV1: true,
+        agentProjectsV1: true, guiToolWatchV1: true, remoteCuaV1: true };
     }
     try {
       const approvals = await guiApi.connect({ reuseExisting: true });
       this.titles.refreshSettings();
       return { ...chatHandshake, approvals, fileBulkV1: true, filePreviewsV1: true, htmlFileStreamsV1: true,
-        portStreamsV1: true, portManagerV1: true, conversationViewsV1: true, taskRecoveryV1: true,
-        runningAgentsV1: true, conversationToolsV1: true, phoneChatsV1: true };
+        portStreamsV1: true, portManagerV1: true, androidDisplayV1: true, guiToolWatchV1: true,
+        conversationViewsV1: true, taskRecoveryV1: true, planModeV1: true,
+        sideChatV1: true, sideChatInputsV1: true, sideChatAccessV1: true,
+        runningAgentsV1: true, conversationToolsV1: true, phoneChatsV1: true, agentCommandsV1: true,
+        agentProjectsV1: true, codexProjectsV1: true, geminiProjectsV1: true };
     } catch (error) { throw new Error(guiConnectionError(error)); }
   }
 
   prepareEvent(event: GuiEvent) {
+    if (event.method === 'thread/sideChat') {
+      const child = event.params.sideChat?.params.threadId;
+      return child ? this.images.prepare(event, child) : event;
+    }
     receiveRemoteThreadListEvent(event);
     chatDirectory.receive(event);
     this.liveHistory.receive(event);

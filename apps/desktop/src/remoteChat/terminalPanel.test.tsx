@@ -7,7 +7,13 @@ import type { TerminalInfo } from '../../../../shared/terminal/types';
 
 const info = { id: 'retained', cwd: '/original-project', shell: 'bash' };
 function fixture() {
-  const client = { list: vi.fn(async (): Promise<TerminalInfo[]> => [info]),
+  let push!: (sessions: TerminalInfo[]) => void;
+  const stop = vi.fn();
+  const client = { watch: <T,>(input: Record<string, unknown>, receive: (value: T) => void) => {
+    expect(input.operation).toBe('guiTerminalList');
+    push = data => receive(data as T);
+    return stop;
+  }, list: vi.fn(async (): Promise<TerminalInfo[]> => [info]),
     open: vi.fn(async () => ({ ...info, id: 'new' })), close: vi.fn(async () => {}),
     read: vi.fn(async () => ({ found: true, cursor: 0, truncated: false, events: [] })),
     write: vi.fn(async () => {}), resize: vi.fn(async () => {}) };
@@ -16,7 +22,7 @@ function fixture() {
   function Fixture({ connected, cwd }: { connected: boolean; cwd: string }) {
     panel = useRemoteTerminalPanel({ client, cwd, connected }); return null;
   }
-  return { client, panel: () => panel, root,
+  return { client, push: (sessions: TerminalInfo[]) => push(sessions), stop, panel: () => panel, root,
     render: (connected = true, cwd = info.cwd) => act(async () => root.render(<Fixture connected={connected} cwd={cwd} />)) };
 }
 vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -30,13 +36,11 @@ it('discovers ordinary shells from another viewer and preserves the selected liv
     await test.render();
     await act(async () => test.panel().toggle());
     const attached = test.panel().tabs[0].session;
-    test.client.list.mockResolvedValue([info, other]);
-    await act(async () => vi.advanceTimersByTimeAsync(2000));
+    await act(async () => test.push([info, other]));
     expect(test.panel().tabs.map(tab => tab.id)).toEqual([info.id, other.id]);
     expect(test.panel().tabs[0].session).toBe(attached);
     expect(test.panel().selected).toBe(info.id);
-    test.client.list.mockResolvedValue([other]);
-    await act(async () => vi.advanceTimersByTimeAsync(2000));
+    await act(async () => test.push([other]));
     expect(test.panel().selected).toBe(other.id);
     await act(async () => test.panel().hide());
     test.client.list.mockResolvedValue([info]);
@@ -54,15 +58,14 @@ it('refreshes hidden scripts without overlapping reads and stops refreshing afte
   test.client.list.mockResolvedValue([script]);
   try {
     await test.render();
-    let finish!: (sessions: TerminalInfo[]) => void;
-    test.client.list.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
     await act(async () => vi.advanceTimersByTimeAsync(6000));
-    expect(test.client.list).toHaveBeenCalledTimes(2);
+    expect(test.client.list).toHaveBeenCalledOnce();
     expect(test.panel().open).toBe(false);
-    await act(async () => finish([{ ...script, exited: true }]));
+    await act(async () => test.push([{ ...script, exited: true }]));
     expect(test.panel().tabs[0].exited).toBe(true);
+    expect(test.stop).toHaveBeenCalledOnce();
     await act(async () => vi.advanceTimersByTimeAsync(4000));
-    expect(test.client.list).toHaveBeenCalledTimes(2);
+    expect(test.client.list).toHaveBeenCalledOnce();
   } finally { await act(async () => test.root.unmount()); vi.useRealTimers(); }
 });
 
@@ -72,11 +75,9 @@ it('ignores a script status refresh that finishes after disconnecting', async ()
   test.client.list.mockResolvedValue([{ ...info, npmScript: 'dev' }]);
   try {
     await test.render();
-    let finish!: (sessions: TerminalInfo[]) => void;
-    test.client.list.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
-    await act(async () => vi.advanceTimersByTimeAsync(2000));
     await test.render(false);
-    await act(async () => finish([]));
+    expect(test.stop).toHaveBeenCalledOnce();
+    await act(async () => test.push([]));
     expect(test.panel().tabs).toHaveLength(1);
   } finally { await act(async () => test.root.unmount()); vi.useRealTimers(); }
 });

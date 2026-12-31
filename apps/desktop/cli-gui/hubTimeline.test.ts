@@ -5,8 +5,10 @@ import { conversationThread, timelineTurns } from '../../../shared/cli-gui/threa
 import type { CliHistory, CliSession, ThreadLink } from '../../../shared/cli-gui/types';
 import { linkedRunningConversations } from '../../../shared/conversation/runningConversationEntries';
 import { linkedDirectory } from '../../../shared/cli-gui/linkedDirectory';
-import { hubServiceIds } from '../../../shared/cli-gui/hubSession';
+import { hubServiceIds, hubSpeedThreadId } from '../../../shared/cli-gui/hubSession';
 import { CliController } from '../../../shared/cli-gui/controller';
+import { cliSettingsFields } from '../../../shared/cli-gui/settingsFields';
+import { DEFAULT_COMPOSER } from '../../../shared/remote-chat/composer';
 import { emptySidebar, threadPresentation } from '../../../shared/remote-chat/sidebar';
 import type { Thread, Turn } from '../../../shared/conversation/types';
 import { timelineEntry } from './mapping';
@@ -67,18 +69,42 @@ it('routes context, project files and metrics independently from the conversatio
   const other = { ...session('gemini'), metricsSessionId: 'gemini-route' };
   const key = 'cli:claude:claude-id';
   const ids = () => hubServiceIds(controller.getSnapshot(), key);
+  const speed = () => hubSpeedThreadId(controller.getSnapshot(), key);
+  expect(hubSpeedThreadId(undefined, null)).toBeNull();
+  expect(hubSpeedThreadId(undefined, 'standalone')).toBe('standalone');
   expect(hubServiceIds(undefined, 'standalone')).toEqual({
     codexId: 'standalone', contextId: 'standalone', metricsId: 'standalone',
   });
   controller.patch({ origin, selected: origin, links: [], engine: 'codex' });
+  expect(speed()).toBeUndefined();
   expect(ids()).toEqual({ codexId: null, contextId: null, metricsId: null });
   controller.patch({ links: [{ sessions: link.sessions, segments: [{ engine: 'claude', through: 1 },
     { engine: 'gemini', through: 1 }, { engine: 'codex' }] }], sessions: [other] });
   expect(ids()).toEqual({ codexId: 'original', contextId: 'original', metricsId: 'original' });
+  expect(speed()).toBe('original');
   controller.patch({ engine: 'gemini' });
   expect(ids()).toEqual({ codexId: 'original', contextId: null, metricsId: 'gemini-route' });
+  expect(speed()).toBe('gemini-route');
   controller.patch({ engine: 'claude' });
   expect(ids()).toEqual({ codexId: 'original', contextId: null, metricsId: 'claude-route' });
+  expect(speed()).toBe('claude-route');
+  controller.patch({ selected: session('claude'), origin: session('claude'), links: [] });
+  expect(speed()).toBeUndefined();
+});
+
+it('offers the same three mobile speed choices only for a proxy-backed agent or its new draft', () => {
+  const controller = new CliController({ subscribe: () => () => {}, request: async () => { throw new Error(); } });
+  const catalog = { status: 'ready' as const, models: [], modes: [], usesGuiModels: true };
+  controller.patch({ engine: 'claude', catalog });
+  expect(hubSpeedThreadId(controller.getSnapshot(), null)).toBeNull();
+  const fields = cliSettingsFields(controller.getSnapshot(), true, { ...DEFAULT_COMPOSER, speed: 'fast' });
+  expect(fields.map(item => item.field)).toEqual(['model', 'effort', 'speed', 'access']);
+  expect(fields[2].value).toBe('fast');
+  expect(fields[2].options.map(option => option.value)).toEqual(['normal', 'fast', 'ultrafast']);
+  controller.patch({ catalog: { ...catalog, usesGuiModels: false } });
+  expect(hubSpeedThreadId(controller.getSnapshot(), null)).toBeUndefined();
+  expect(cliSettingsFields(controller.getSnapshot(), true, DEFAULT_COMPOSER).map(item => item.field))
+    .toEqual(['model', 'effort', 'access']);
 });
 
 it('passes only public replies, applied paths and plans and never recursively replays hidden payloads', () => {

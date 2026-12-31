@@ -9,14 +9,14 @@ use std::time::Duration;
 
 #[test]
 fn independent_reads_overlap_but_exclude_mutations_until_both_complete() {
-    let lock = RwLock::new(());
+    let lock = RwLock::default();
     std::thread::scope(|scope| {
         let (entered, received) = mpsc::channel();
         let (release, released) = mpsc::channel();
         let first = lock.read().unwrap();
         let shared = &lock;
         let worker = scope.spawn(move || {
-            with_guard(shared, Access::Read, || {
+            with_guard(shared, Access::Read, None, |_| {
                 entered.send(()).unwrap();
                 released.recv_timeout(Duration::from_secs(5)).unwrap();
                 Ok(())
@@ -38,8 +38,8 @@ fn independent_reads_overlap_but_exclude_mutations_until_both_complete() {
 
 #[test]
 fn mutation_guard_excludes_readers_and_writers_and_releases_on_error() {
-    let lock = RwLock::new(());
-    let result: super::Result<()> = with_guard(&lock, Access::Write, || {
+    let lock = RwLock::default();
+    let result: super::Result<()> = with_guard(&lock, Access::Write, None, |_| {
         assert!(lock.try_read().is_err());
         assert!(lock.try_write().is_err());
         Err(GitError::Changed)
@@ -87,4 +87,65 @@ fn assert_access(mut value: serde_json::Value, access: Access) {
     let request: Request =
         serde_json::from_value(value.clone()).unwrap_or_else(|error| panic!("{value}: {error}"));
     assert_eq!(request.access(), access, "{value}");
+}
+
+#[test]
+fn workflow_operations_require_the_declared_access_mode() {
+    assert_access(
+        json!({"operation":"sync","request":{"action":"clone","url":"https://example.org/repo.git"}}),
+        Access::Checkout,
+    );
+    for (operation, payload) in [
+        ("staging", json!({"action":"options"})),
+        ("sync", json!({"action":"inspect"})),
+        ("timeline", json!({"action":"search","skip":0,"filters":{}})),
+        ("workspace", json!({"action":"trees"})),
+        ("workspace", json!({"action":"saves"})),
+        (
+            "workspace",
+            json!({"action":"treeFiles","pair":{"left":"","right":"other"}}),
+        ),
+    ] {
+        assert_access(
+            json!({"operation":operation,"request":payload}),
+            Access::Read,
+        );
+    }
+    for (operation, payload) in [
+        ("staging", json!({"action":"stage","files":[]})),
+        (
+            "sync",
+            json!({"action":"createBranch","branch":"feature","from":"abc","checkout":true}),
+        ),
+        (
+            "timeline",
+            json!({"action":"integration","mode":"abort","version":"v1"}),
+        ),
+        (
+            "workspace",
+            json!({"action":"newTree","branch":"test","base":"abc","existing":false}),
+        ),
+        (
+            "workspace",
+            json!({"action":"applyPatch","input":{"patch":"x","version":"1"}}),
+        ),
+        (
+            "workspace",
+            json!({"action":"prCheckout","pr":{"number":1,"oid":"abc"},"head":"def"}),
+        ),
+    ] {
+        assert_access(
+            json!({"operation":operation,"request":payload}),
+            Access::Write,
+        );
+    }
+    assert_access(
+        json!({"operation":"workspace","request":{"action":"pullRequest","number":1}}),
+        Access::Unlocked,
+    );
+    for operation in ["timeline", "workspace", "staging", "sync"] {
+        assert!(serde_json::from_value::<Request>(json!({
+            "operation":operation,"cwd":"/project","request":{"action":"exec","args":["checkout","main"]}
+        })).is_err());
+    }
 }

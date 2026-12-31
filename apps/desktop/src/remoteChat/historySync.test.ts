@@ -10,6 +10,19 @@ const thread: Thread = { id: 'chat', preview: '', cwd: '', updatedAt: 1,
     { id: 'answer', type: 'agentMessage', text: 'already synchronized answer '.repeat(1000) },
   ] }] };
 
+it('does not restore a stopped countdown from an in-flight initial history delta', async () => {
+  const selected = { ...thread, turns: [] };
+  const waiting = { ...thread, turns: [{ ...thread.turns![0], status: 'failed',
+    connectionRetry: { errorId: 'err', attempt: 2, retryAtMs: Date.now() + 3000 } }] };
+  const reader = new HistoryReader(async () => ({ ...historyDelta(waiting), page: { hasMore: false } }));
+  const read = reader.read(selected, {});
+  reader.retries.receive({ method: 'turn/connectionRetry/cleared', params: {
+    threadId: thread.id, turnId: 'turn', errorId: 'err',
+  } });
+  expect((await read).thread.turns?.[0].connectionRetry).toBeUndefined();
+  expect((await reader.read(selected, {})).thread.turns?.[0].connectionRetry).toBeDefined();
+});
+
 it('sends no message bodies on an unchanged poll or after a PC restart', () => {
   const delta = historyDelta(structuredClone(thread), historyVersion(thread));
   expect(delta.turns).toEqual([]);

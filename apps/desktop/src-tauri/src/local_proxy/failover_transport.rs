@@ -57,6 +57,16 @@ pub(super) fn record(error: Option<&Error>) {
     });
 }
 
+/// Once a WebSocket frame has been handed to the writer, lack of a reply can't
+/// establish that a model, tool or other billable work did not start.
+pub(super) fn record_ambiguous_send() {
+    CURRENT.with_borrow_mut(|current| {
+        if let Some(failure) = current {
+            *failure = Some(NetworkFailure { replay_safe: false });
+        }
+    });
+}
+
 fn classify(error: &Error) -> Option<NetworkFailure> {
     let replay_safe = match error {
         Error::Http { source, sent_bytes } if !source.is_builder() => {

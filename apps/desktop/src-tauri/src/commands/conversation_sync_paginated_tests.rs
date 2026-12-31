@@ -115,6 +115,37 @@ fn proxy_round_trip_preserves_paginated_parent_bytes_and_child_cutoff() {
 }
 
 #[test]
+fn official_proxy_and_live_switches_preserve_parent_and_child_bytes() {
+    for compressed in [false, true] {
+        let (home, path, before) = paginated_sync_fixture(compressed);
+        let child = home.path().join("child.jsonl");
+        let child_before = fs::read(&child).unwrap();
+        fs::write(
+            home.path().join("config.toml"),
+            "model_provider='openai'\nopenai_base_url='http://127.0.0.1:42000/codex-switch-official/v1'\n",
+        ).unwrap();
+        let updated = sync_conversation_metadata_if_present_with_progress(home.path(), &mut |_, _| {})
+            .unwrap();
+        assert_eq!(updated.rollout_files_updated, 0);
+        assert_paginated_sync_routing(home.path(), OFFICIAL_CONVERSATION_PROVIDER);
+        Connection::open(home.path().join("state_5.sqlite")).unwrap()
+            .execute("UPDATE threads SET rollout_path = NULL WHERE id = 'child'", []).unwrap();
+        crate::commands::sync_live_proxy_provider(home.path(), false).unwrap();
+        assert_paginated_sync_routing(home.path(), LOCAL_PROXY_CONVERSATION_PROVIDER);
+        crate::commands::sync_live_proxy_provider(home.path(), true).unwrap();
+        assert_paginated_sync_routing(home.path(), OFFICIAL_CONVERSATION_PROVIDER);
+        // A thread created just before shutdown may still lack a rollout path.
+        fs::remove_file(home.path().join("config.toml")).unwrap();
+        crate::commands::sync_conversation_metadata_if_present(home.path()).unwrap();
+        assert_paginated_sync_routing(home.path(), LOCAL_PROXY_CONVERSATION_PROVIDER);
+        restore_conversation_metadata_if_present(home.path()).unwrap();
+        assert_paginated_sync_routing(home.path(), OFFICIAL_CONVERSATION_PROVIDER);
+        assert_eq!(fs::read(path).unwrap(), before);
+        assert_eq!(fs::read(child).unwrap(), child_before);
+    }
+}
+
+#[test]
 fn failed_proxy_transition_keeps_paginated_bytes_and_routing() {
     let (home, parent, before) = paginated_sync_fixture(false);
     fs::write(home.path().join("child.jsonl"), "invalid metadata\n").unwrap();

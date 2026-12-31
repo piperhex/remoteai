@@ -7,7 +7,7 @@ use tokio::process::{Child, Command};
 static SPAWN_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// Keep concurrent remote commands from inheriting each other's capture pipes on macOS.
-pub(super) async fn spawn(command: &mut Command) -> std::io::Result<Child> {
+pub(crate) async fn spawn(command: &mut Command) -> std::io::Result<Child> {
     // macOS creates pipes and sets CLOEXEC separately (rust-lang/rust#95584).
     // Only process creation is serialized; commands execute and drain concurrently.
     #[cfg(target_os = "macos")]
@@ -31,14 +31,16 @@ pub(super) fn project_script(command: &str) -> String {
 
 pub(super) struct ProcessTree {
     #[cfg(windows)]
-    _job: std::os::windows::io::OwnedHandle,
+    job: std::os::windows::io::OwnedHandle,
 }
 
 impl ProcessTree {
-    /// Close the Windows job before draining pipes; Unix cancellation uses the process group below.
-    pub(super) fn finish(self) {
+    /// Only Windows needs to retain a job handle for surviving child processes.
+    pub(super) fn has_background_processes(&self) -> Result<bool> {
         #[cfg(windows)]
-        drop(self._job);
+        return super::windows_job::active(&self.job);
+        #[cfg(not(windows))]
+        Ok(false)
     }
 }
 
@@ -46,7 +48,7 @@ pub(super) fn track(child: &Child) -> Result<ProcessTree> {
     #[cfg(windows)]
     {
         Ok(ProcessTree {
-            _job: super::windows_job::track(child)?,
+            job: super::windows_job::track(child)?,
         })
     }
     #[cfg(not(windows))]
@@ -98,7 +100,7 @@ pub(super) fn command(shell: &Shell, script: &str) -> Result<Command> {
     Ok(command)
 }
 
-pub(super) async fn stop(child: &mut Child, pid: u32) {
+pub(crate) async fn stop(child: &mut Child, pid: u32) {
     #[cfg(windows)]
     let result = {
         let system = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());

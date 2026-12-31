@@ -9,34 +9,38 @@ import { createDesktopSshProfiles } from '../../../api/sshProfiles';
 import type { GuiCloudIdentity } from '../../../../../../shared/conversation/remote/types';
 import { browserDirectoryStorage } from '../../../../../../shared/chat/directory/storage';
 
-const HISTORY_REFRESH_MS = 15_000;
+type GuiTarget = ChatTarget & {
+  localAgent?: boolean;
+  localConnection?: ConstructorParameters<typeof ChatController>[0];
+};
 
 export function useRemoteGui(identity: GuiCloudIdentity, deviceId: string, active: boolean,
-  options: boolean | ChatTarget = active) {
-  const { selected = active, phone, drafts } = typeof options === 'boolean' ? { selected: options } : options;
+  options: boolean | GuiTarget = active) {
+  const { selected = active, phone, drafts, localAgent, localConnection, documentChat } =
+    typeof options === 'boolean' ? { selected: options } : options;
   const controller = useMemo(() => {
-    const value = new ChatController(events => desktopChatConnection(identity, deviceId, events),
+    const target = { localAgent, documentChat };
+    const connect = localConnection ?? (events => desktopChatConnection(identity, deviceId, events, target));
+    const value = new ChatController(connect,
       undefined, createBrowserHistoryVersions(), { sshProfiles: createDesktopSshProfiles(identity), drafts });
     if (phone) value.setPhone(phone);
-    value.directoryStorage = browserDirectoryStorage(JSON.stringify([identity.baseUrl, identity.userId]),
-      chatStorageId(deviceId, phone));
+    value.documentChat = !!documentChat;
+    if (!documentChat) value.directoryStorage = browserDirectoryStorage(
+      JSON.stringify([identity.baseUrl, identity.userId]), chatStorageId(deviceId, phone));
     return value;
-  }, [identity.baseUrl, identity.userId, deviceId, phone?.deviceId, drafts]);
+  }, [identity.baseUrl, identity.userId, deviceId, phone?.deviceId, drafts, localAgent, localConnection, documentChat]);
   useEffect(() => { if (phone) controller.setPhone(phone); }, [controller, phone]);
   controller.deferToolDetails = true;
   controller.pagedTurnReviews = true;
   controller.deferProcessDetails = true;
   const state = useSyncExternalStore(controller.subscribe, controller.snapshot);
   useActiveChatPolicy(active, state.mode);
-  // Page navigation pauses polling; only leaving this computer releases its resident history.
+  // Keep resident history until the user leaves the computer. The live session pushes deltas.
   useEffect(() => { controller.setHistoryActive(selected); }, [controller, selected]);
   useEffect(() => { controller.start(); return () => controller.stop(); }, [controller]);
   useEffect(() => {
     if (!active || !state.ready) return;
-    const refresh = () => { void controller.refreshSelected(); };
-    refresh();
-    const timer = setInterval(refresh, HISTORY_REFRESH_MS);
-    return () => clearInterval(timer);
+    void controller.refreshSelected();
   }, [active, state.ready, controller]);
   return { controller, state, foreground: true };
 }

@@ -114,6 +114,17 @@ test('the toolbar icon opens a native side panel', () => {
   assert.deepEqual(globalThis.panelBehavior, { openPanelOnActionClick: true });
 });
 
+test('permission and host changes notify local settings without broadcasting origins or grants', async () => {
+  const events = [];
+  chrome.runtime.sendMessage = async message => { events.push(message); };
+  await popup({ operation: 'pause', paused: true });
+  await popup({ operation: 'revoke', origin: 'https://example.test' });
+  chrome.permissions.onRemoved.emit({ origins: ['https://example.test/*'] });
+  port.onDisconnect.emit();
+  await flush();
+  assert.deepEqual(events, Array.from({ length: 4 }, () => ({ type: 'control-status-changed' })));
+});
+
 test('remote chat frames and page scripts cannot change browser permissions', async () => {
   for (const sender of [
     { id: 'fixture', url: 'https://codex.onepiper.cloud/web/' },

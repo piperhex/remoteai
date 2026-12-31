@@ -14,14 +14,16 @@ const fixture = vi.hoisted(() => ({ current: null as GuiComputer | null, mounts:
 vi.mock('../../api/backend', () => ({ isDesktopApp: true, hasLocalBackend: true }));
 vi.mock('../../../../../shared/platform/localBackend', async () => await import('../../api/backend'));
 const computers = () => ({
-  current: fixture.current, identity: fixture.identity, devices: [office, home], mappingDevices: [],
+  current: fixture.current, workspaceHost: fixture.current, identity: fixture.identity,
+  devices: [office, home], mappingDevices: [],
   choose: fixture.choose, authenticated: !!fixture.identity, loading: false, error: '', refresh() {}, login() {},
 });
 vi.mock('./useGuiLayout', () => ({ useGuiLayout: () => ({ focused: false, onToggleFocus() {} }) }));
 vi.mock('./useGuiAccountSelection', () => ({ useGuiAccountSelection: () => ({ accounts: [], providers: [] }) }));
 vi.mock('./ProxyAccountPicker', () => ({ ProxyAccountPicker: () => null }));
-vi.mock('./remote/RemoteGuiWorkspace', () => ({ default: function RemoteConversation({ device, active, selected }: {
-  device: GuiComputer; active: boolean; selected: boolean;
+vi.mock('./remote/RemoteGuiWorkspace', () => ({ default: function RemoteConversation({ device, active, selected,
+  onToolHost }: {
+  device: GuiComputer; active: boolean; selected: boolean; onToolHost?: unknown;
 }) {
   const [draft, setDraft] = useState(`draft for ${device.deviceId}`);
   const [reply, setReply] = useState('streaming');
@@ -29,7 +31,8 @@ vi.mock('./remote/RemoteGuiWorkspace', () => ({ default: function RemoteConversa
     fixture.remoteMounts(device.deviceId); fixture.replies.set(device.deviceId, setReply);
     return () => { fixture.remoteStops(device.deviceId); fixture.replies.delete(device.deviceId); };
   }, [device.deviceId]);
-  return <div data-remote-device={device.deviceId} data-active={active} data-selected={selected}>
+  return <div data-remote-device={device.deviceId} data-active={active} data-selected={selected}
+    data-tools={!!onToolHost}>
     <input value={draft} onChange={event => setDraft(event.target.value)} /><output>{reply}</output>
   </div>;
 } }));
@@ -46,8 +49,10 @@ vi.mock('../CodexGuiPage', () => ({ CodexGuiPage: function LocalConversation({ a
 
 let root: Root;
 let host: HTMLDivElement;
-const render = () => act(async () => root.render(<GuiWorkspace active={fixture.active} accounts={[]} providers={[]}
-  computers={computers()}
+const render = (agent?: GuiComputer, tools?: GuiComputer) => act(async () => root.render(<GuiWorkspace
+  active={fixture.active} accounts={[]} providers={[]} onToolHost={tools ? vi.fn() : undefined}
+  toolDeviceId={tools?.deviceId}
+  computers={{ ...computers(), workspaceHost: agent ?? fixture.current }}
   notificationTarget={fixture.notificationTarget}
   privacyMode={false} loading={false} plugins={{ authenticated: true, baseUrl: 'https://fixture.test',
     currentUserId: 'owner', onLogin() {}, notify() {}, t: text => text }} />));
@@ -73,6 +78,30 @@ it('returns to the local host for a notification without preventing later remote
   fixture.current = home; await render();
   expect(fixture.choose).toHaveBeenCalledOnce();
   expect(host.querySelector('[data-local-active="false"]')).not.toBeNull();
+});
+
+it('opens the project computer connection only when needed for ports', async () => {
+  fixture.current = home;
+  await render(office);
+  expect(fixture.remoteMounts.mock.calls.flat()).toEqual(['one']);
+  fixture.active = false;
+  await render(office, fixture.current);
+  expect(host.querySelector('[data-tools="true"]')?.getAttribute('data-remote-device')).toBe('two');
+  expect(host.querySelector('[data-selected="true"]')?.getAttribute('data-remote-device')).toBe('one');
+  fixture.active = true;
+  await render(office);
+  expect(host.querySelector('[data-tools="true"]')).toBeNull();
+  expect(fixture.remoteMounts.mock.calls.flat()).toEqual(['one', 'two']);
+});
+
+it('connects Android display to an independent computer while Agent Hub stays local', async () => {
+  fixture.active = false;
+  await render(undefined, home);
+  expect(host.querySelector('[data-tools="true"]')?.getAttribute('data-remote-device')).toBe('two');
+  expect(host.querySelector('[data-selected="true"]')).toBeNull();
+  expect(fixture.choose).not.toHaveBeenCalled();
+  await render();
+  expect(host.querySelector('[data-tools="true"]')).toBeNull();
 });
 
 it('opens a pet task on its originating remote computer and never routes across cloud accounts', async () => {

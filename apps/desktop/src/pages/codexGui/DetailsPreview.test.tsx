@@ -6,6 +6,7 @@ import { DetailsWorkspace } from "../../../../../shared/conversation/DetailsWork
 import { ConversationChangesButton } from "../../../../../shared/conversation/ConversationChangesButton";
 import { MessageLink } from "../../../../../shared/conversation/MessageLink";
 import { filePreviewApi, type FilePreviewData } from "../../../../../shared/file-preview/workspace/api";
+import { PreviewContent } from "../../../../../shared/file-preview/workspace/PreviewContent";
 import { invoke } from '@tauri-apps/api/core';
 import { DetailsContext } from "../../../../../shared/conversation/detailsContext";
 
@@ -166,6 +167,36 @@ it("keeps the latest click when different file reads finish out of order", async
   expect(filePreviewApi.close).toHaveBeenCalledWith("first");
 });
 
+it.each(["video", "audio"] as const)("pauses a retained %s resource on dismissal and detachment", async kind => {
+  const file = { ...data, kind, name: "download", text: null, url: "blob:sample" };
+  function Download() {
+    const panel = useContext(DetailsContext);
+    return <button id="open-download" onClick={() => panel?.openResource?.({
+      key: file.name, title: file.name, url: "file:///Downloads/sample",
+      render: () => <PreviewContent data={file} source={false} />,
+    })} />;
+  }
+  await act(async () => root.render(<DetailsWorkspace selected="first" active><Download /></DetailsWorkspace>));
+  const open = () => act(async () => host.querySelector<HTMLButtonElement>("#open-download")!.click());
+  await open();
+  const media = host.querySelector(kind)!;
+  let paused = false;
+  vi.spyOn(media, "paused", "get").mockImplementation(() => paused);
+  vi.spyOn(media, "pause").mockImplementation(() => { paused = true; });
+  await click("关闭详情抽屉");
+  expect(media.paused).toBe(true);
+  const play = () => { paused = false; media.dispatchEvent(new Event("play")); };
+  play();
+  expect(media.paused).toBe(true);
+  await open();
+  expect(host.querySelector(kind)).toBe(media);
+  play();
+  expect(media.paused).toBe(false);
+  await act(async () => root.render(<Fixture selected="other" />));
+  expect(media.isConnected).toBe(false);
+  expect(media.paused).toBe(true);
+});
+
 it("opens websites in the same drawer and hides their native content on minimize and page changes", async () => {
   const nextFrame = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 30)); });
   await click("预览文件：./readme.md");
@@ -179,7 +210,9 @@ it("opens websites in the same drawer and hides their native content on minimize
     url: "https://example.com/page", visible: true,
   }));
   await click("最小化详情抽屉"); await nextFrame();
-  expect(websitePreviewApi.sync).toHaveBeenLastCalledWith(expect.objectContaining({ visible: false }));
+  expect(websitePreviewApi.sync).toHaveBeenLastCalledWith(expect.objectContaining({
+    visible: false, suspendMedia: true,
+  }));
   await act(async () => [...host.querySelectorAll("button")].find(button => button.textContent === "恢复预览")!.click());
   await nextFrame();
   expect(websitePreviewApi.sync).toHaveBeenLastCalledWith(expect.objectContaining({ visible: true }));
@@ -187,11 +220,15 @@ it("opens websites in the same drawer and hides their native content on minimize
   dialog.setAttribute("aria-modal", "true");
   vi.spyOn(dialog, "getClientRects").mockReturnValue([new DOMRect(0, 0, 800, 600)] as unknown as DOMRectList);
   await act(async () => { document.body.append(dialog); }); await nextFrame();
-  expect(websitePreviewApi.sync).toHaveBeenLastCalledWith(expect.objectContaining({ visible: false }));
+  expect(websitePreviewApi.sync).toHaveBeenLastCalledWith(expect.objectContaining({
+    visible: false, suspendMedia: false,
+  }));
   await act(async () => dialog.remove()); await nextFrame();
   expect(websitePreviewApi.sync).toHaveBeenLastCalledWith(expect.objectContaining({ visible: true }));
   await act(async () => root.render(<Fixture active={false} />)); await nextFrame();
-  expect(websitePreviewApi.sync).toHaveBeenLastCalledWith(expect.objectContaining({ visible: false }));
+  expect(websitePreviewApi.sync).toHaveBeenLastCalledWith(expect.objectContaining({
+    visible: false, suspendMedia: true,
+  }));
   await act(async () => root.render(<Fixture selected="other" />));
   expect(websitePreviewApi.close).toHaveBeenCalledOnce();
 });

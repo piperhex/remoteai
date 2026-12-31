@@ -1,6 +1,5 @@
-import { resources as clientResources } from '@remoteai/i18n/client';
-const russian: Readonly<Record<string, string>> = clientResources.ru;
 // @vitest-environment jsdom
+import { resources } from '@remoteai/i18n/client';
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -16,7 +15,7 @@ vi.mock("../../../../shared/clipboard", () => ({ copyText: clipboard.copyText })
 
 // A backend message with an upstream Russian entry; the component must not show the Chinese source.
 const BACKEND_MESSAGE = "无法读取配置";
-const translated = russian["client.configEditor.couldNotLoadConfiguration"];
+const translated = resources.ru["client.configEditor.couldNotLoadConfiguration"];
 
 let container: HTMLDivElement;
 let root: Root;

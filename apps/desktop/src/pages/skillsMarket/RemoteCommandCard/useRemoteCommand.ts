@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { remoteCommandAction, remoteCommandStatus, type RemoteCommandAction, type RemoteCommandStatus }
   from "../../../api/remoteCommand";
 
-const REFRESH_INTERVAL_MS = 5000;
+import { watchLocalGuiTool } from "../../../api/guiToolUpdates";
 
 export function useRemoteCommand(homeId: string, active: boolean) {
   const [status, setStatus] = useState<RemoteCommandStatus | null>(null);
@@ -16,12 +16,12 @@ export function useRemoteCommand(homeId: string, active: boolean) {
   const pendingRefresh = useRef<(() => void) | null>(null);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (pushed?: RemoteCommandStatus) => {
     if (loading.current || changing.current) return;
     loading.current = true;
     const started = revision.current;
     try {
-      const result = await remoteCommandStatus(homeId);
+      const result = pushed ?? await remoteCommandStatus(homeId);
       if (mounted.current && started === revision.current) {
         setStatus(result);
         if (!actionError.current) setError("");
@@ -38,15 +38,17 @@ export function useRemoteCommand(homeId: string, active: boolean) {
 
   useEffect(() => {
     if (!active) return;
-    if (loading.current) pendingRefresh.current = () => void refresh();
-    else void refresh();
-    const timer = setInterval(() => void refresh(), REFRESH_INTERVAL_MS);
+    const accept = (next?: RemoteCommandStatus) => {
+      if (loading.current) pendingRefresh.current = () => void refresh(next);
+      else void refresh(next);
+    };
+    const stop = watchLocalGuiTool<RemoteCommandStatus>({ operation: "remoteCommandStatus", homeId }, accept, () => accept());
     return () => {
-      clearInterval(timer);
+      stop();
       pendingRefresh.current = null;
       revision.current += 1;
     };
-  }, [active, refresh]);
+  }, [active, refresh, homeId]);
 
   const run = async (action: RemoteCommandAction) => {
     if (changing.current) return;

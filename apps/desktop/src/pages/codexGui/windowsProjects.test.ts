@@ -11,7 +11,7 @@ import { projectThreadGroups } from '../../../../../shared/remote-chat/sidebar';
 import type { Thread } from '../../../../../shared/conversation/types';
 import { GuiController } from './controller';
 import { initialState } from './preferences';
-import { codexIndex } from './projectIndex';
+import { codexIndex, pinnedChatCounts } from './projectIndex';
 import { SidebarBridge } from './sidebarBridge';
 import { threadGroups } from './threadGroups';
 
@@ -63,6 +63,17 @@ it('keeps the same heading when a live update changes the spelling after paging'
   expect(index.select({ keys: [projectKey(path)], limit: 30 }, 30)).toEqual([]);
   expect(hasProjectPath(state.pinnedProjects, extended)).toBe(true);
   expect(hasProjectPath(state.pinnedProjects, other)).toBe(false);
+});
+
+it('counts separate pins even on unloaded pages without double counting pins kept under their project', () => {
+  const threads = [thread('loaded', extended), thread('grouped', other), thread('regular', path)];
+  const state = { ...initialState(), threads, pins: ['loaded', 'cold', 'grouped'],
+    grouping: { groups: [{ id: 'work', name: 'Work', parentId: null }], projects: { [other]: 'work' }, threads: {} } };
+  const index = codexIndex([...threads, thread('cold', variant)], state, false, true);
+  const id = sectionId(projectKey(path));
+  expect([...pinnedChatCounts(state)]).toEqual([[id, 1]]);
+  expect([...pinnedChatCounts(state, index)]).toEqual([[id, 2]]);
+  expect(index.entry(projectKey(other))?.count).toBe(1);
 });
 
 it('reassigns a project once while retaining individual conversation overrides', () => {

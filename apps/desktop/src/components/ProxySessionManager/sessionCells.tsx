@@ -27,8 +27,8 @@ export function maskEmail(value?: string | null) {
   return `${visible}${local.length > visible.length ? "•••" : ""}@${domain}`;
 }
 
-export function formatResponseTime(value: number) {
-  return value < 1_000 ? `${value} ms` : `${(value / 1_000).toFixed(1)} s`;
+export function formatResponseTime(value: number, secondsPrecision = 1) {
+  return value < 1_000 ? `${value} ms` : `${(value / 1_000).toFixed(secondsPrecision)} s`;
 }
 
 export function SessionTokenChart({ session, t }: { session: ProxySession; t: Translate }) {

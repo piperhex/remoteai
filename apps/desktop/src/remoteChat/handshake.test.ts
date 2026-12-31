@@ -19,8 +19,11 @@ it('reuses the desktop session and preserves pending approvals when a phone conn
   expect(chatApprovals(result.data)).toEqual(approvals);
   expect(guiApi.connect).toHaveBeenCalledExactlyOnceWith({ reuseExisting: true });
   expect(result.data).toEqual({ ...chatHandshake, fileBulkV1: true, filePreviewsV1: true,
-    htmlFileStreamsV1: true, portStreamsV1: true, portManagerV1: true, conversationViewsV1: true, taskRecoveryV1: true,
-    runningAgentsV1: true, conversationToolsV1: true, phoneChatsV1: true, approvals });
+    htmlFileStreamsV1: true, portStreamsV1: true, portManagerV1: true, androidDisplayV1: true, guiToolWatchV1: true,
+    conversationViewsV1: true, taskRecoveryV1: true, planModeV1: true,
+    sideChatV1: true, sideChatInputsV1: true, sideChatAccessV1: true,
+    runningAgentsV1: true, conversationToolsV1: true, phoneChatsV1: true, agentCommandsV1: true,
+    agentProjectsV1: true, codexProjectsV1: true, geminiProjectsV1: true, approvals });
 });
 
 it('keeps the original approvals response for clients without directory or phone capabilities', async () => {
@@ -43,7 +46,9 @@ it.each([undefined, { protocolVersion: 2 }, { protocolVersion: '1' }, null, {}])
 it('negotiates conversation tools without starting the interactive GUI or exposing pending approvals', async () => {
   const result = await new ChatOperations().execute({ kind: 'request', id: 'tool-connect', method: 'connect',
     body: { protocolVersion: chatHandshake.protocolVersion, conversationToolsOnly: true } });
-  expect(result.data).toEqual({ protocolVersion: chatHandshake.protocolVersion, conversationToolsV1: true });
+  expect(result.data).toEqual({ protocolVersion: chatHandshake.protocolVersion, conversationToolsV1: true,
+    conversationAccessV1: true, conversationAppendAccessV1: true,
+    agentProjectsV1: true, guiToolWatchV1: true, remoteCuaV1: true });
   expect(guiApi.connect).not.toHaveBeenCalled();
 });
 

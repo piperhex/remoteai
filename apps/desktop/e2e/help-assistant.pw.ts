@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { hostedEventsFixture } from '../scripts/hosted-ws-fixture.mjs';
 
 async function expectReadableQuestion(panel: Locator) {
   const colors = await panel.getByRole('log').locator('article').first().evaluate((element) => {
@@ -21,10 +22,11 @@ async function expectReadableQuestion(panel: Locator) {
 async function mockBackend(page: Page, options: {
   status?: string; wait?: Promise<void>; questions?: { zh: string; en: string }[];
 } = {}) {
-  const events: { name: string; payload: { requestId: string; text: string } }[] = [];
+  const events = hostedEventsFixture();
+  await events.route(page);
   let requestId = '';
-  let sequence = 0;
-  const stats = { asks: 0, polls: 0, installs: 0, connections: 0, requests: [] as unknown[],
+  const stats = { asks: 0, reads: 0, watches: 0, installs: 0, connections: 0, requests: [] as unknown[],
+    sessions() { events.pushWatch('proxySessions', []); },
     progress: (text: string) => events.push({ name: 'remote-ai-help-progress', payload: { requestId, text } }) };
   let status = options.status ?? 'ready';
   await page.route('https://fonts.googleapis.com/**', (route) => route.abort());
@@ -39,11 +41,12 @@ async function mockBackend(page: Page, options: {
       stats.installs++; status = 'initializeRequired'; result = { version: '0.99.0' };
     }
     if (command === 'codex_gui_connect') { stats.connections++; status = 'accountRequired'; result = []; }
-    if (command === 'codex_gui_events') {
-      sequence += events.length;
-      result = { cursor: { streamId: 'test', sequence }, reset: false, events: events.splice(0) };
-    }
-    if (command === 'list_proxy_sessions') { stats.polls++; result = []; }
+    if (command === 'set_gui_tool_watch') events.watch(route.request().postDataJSON().args, (input: { operation: string }) => {
+      if (input.operation !== 'proxySessions') return;
+      stats.watches++;
+      return [];
+    });
+    if (command === 'list_proxy_sessions') { stats.reads++; result = []; }
     if (command === 'remote_ai_help_ask') {
       requestId = route.request().postDataJSON().args.request.requestId as string;
       stats.asks++; stats.requests.push(route.request().postDataJSON()); await options.wait;
@@ -55,7 +58,7 @@ async function mockBackend(page: Page, options: {
   return stats;
 }
 
-test('configured questions send immediately while polling remains responsive', async ({ page }) => {
+test('configured questions send immediately while proxy snapshots arrive', async ({ page }) => {
   let release = () => {};
   const wait = new Promise<void>((resolve) => { release = resolve; });
   const stats = await mockBackend(page, { wait, questions: [{ zh: '帮我检查当前设置', en: 'Check my settings' }] });
@@ -68,7 +71,9 @@ test('configured questions send immediately while polling remains responsive', a
   expect(stats.requests[0]).toMatchObject({ args: { request: { question: '帮我检查当前设置' } } });
   await expect(panel.getByRole('button', { name: '停止', exact: true })).toBeVisible();
   try {
-    await expect.poll(() => stats.polls).toBeGreaterThan(1);
+    await expect.poll(() => stats.watches).toBe(1);
+    stats.sessions();
+    expect(stats.reads).toBe(0);
     await page.getByRole('button', { name: 'Click 0', exact: true }).click();
     await expect(panel).not.toBeVisible();
   } finally { release(); }
@@ -76,7 +81,7 @@ test('configured questions send immediately while polling remains responsive', a
   await expect(panel).toContainText('可以在 Codex 页面选择账户');
 });
 
-test('help remains responsive during requests and session polling on every sidebar page', async ({ page }) => {
+test('help remains responsive during requests and session pushes on every sidebar page', async ({ page }) => {
   let release = () => {};
   const wait = new Promise<void>((resolve) => { release = resolve; });
   const stats = await mockBackend(page, { wait });
@@ -98,7 +103,9 @@ test('help remains responsive during requests and session polling on every sideb
       await page.getByRole('button', { name: `Click ${count}`, exact: true }).click({ timeout: 2_000 });
       await expect(panel).not.toBeVisible();
     }
-    await expect.poll(() => stats.polls).toBeGreaterThanOrEqual(3);
+    await expect.poll(() => stats.watches).toBe(1);
+    stats.sessions();
+    expect(stats.reads).toBe(0);
     expect(stats.asks).toBe(1);
     for (const menu of await page.locator('aside button').all()) {
       await menu.click();

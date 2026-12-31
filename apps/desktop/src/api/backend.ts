@@ -387,6 +387,7 @@ function readPreviewProviders(): Provider[] {
         modelApiFormats: normalizeModelApiFormats(models, provider.modelApiFormats),
         imageInputModels: normalizeModelSubset(models, provider.imageInputModels),
         imageInputModelsConfigured: Boolean(provider.imageInputModelsConfigured),
+        imageUploadEnabled: provider.imageUploadEnabled === true,
         contextWindow: provider.contextWindow ?? null,
         modelSelectionControlledByCodex: kind === "openai"
           ? true
@@ -423,12 +424,13 @@ function previewLocalProxyStatus(): LocalProxyStatus {
     : 0;
   const running = port > 0 && window.localStorage.getItem(LOCAL_PROXY_PREVIEW_KEY) === "true";
   const storedTier = window.localStorage.getItem(LOCAL_PROXY_SERVICE_TIER_PREVIEW_KEY);
-  const serviceTier = running && (storedTier === "ultrafast" || storedTier === "priority") ? storedTier : "default";
+  const serviceTier = running && (storedTier === "follow" || storedTier === "ultrafast" || storedTier === "priority")
+    ? storedTier : "default";
   return {
     activeProviderGroup: window.localStorage.getItem(ACTIVE_GROUP_PREVIEW_KEY),
     running,
     serviceTier,
-    fastModeEnabled: serviceTier !== "default",
+    fastModeEnabled: serviceTier === "priority" || serviceTier === "ultrafast",
     fastModeAvailable: running,
     address: window.localStorage.getItem(LOCAL_PROXY_LISTEN_ALL_INTERFACES_PREVIEW_KEY) === "true" ? "0.0.0.0" : "127.0.0.1",
     port,
@@ -790,13 +792,14 @@ export async function saveProviderProfile(provider: ProviderInput): Promise<Prov
     const model = selectedModel || (models[0] ?? "");
     const apiFormat = kind === "openai" ? "openaiResponses" : provider.apiFormat;
     const requestOptions = retainedRequestOptions(existing, provider);
+    const baseUrl = requestOptions?.useFullUrl ? provider.baseUrl.trim() : provider.baseUrl.trim().replace(/\/+$/, "");
     const next: Provider = {
       balanceScript: provider.clearBalanceScript ? null : provider.balanceScript ?? existing?.balanceScript ?? null,
       id: existing?.id ?? provider.id ?? randomUUID(),
       kind,
       name: provider.name.trim(),
       group: kind === "custom" ? provider.group?.trim() || existing?.group || "" : "",
-      baseUrl: requestOptions?.useFullUrl ? provider.baseUrl.trim() : provider.baseUrl.trim().replace(/\/+$/, ""),
+      baseUrl,
       model,
       models,
       modelReasoningEfforts: normalizeModelReasoningEfforts(models, provider.modelReasoningEfforts),
@@ -807,6 +810,8 @@ export async function saveProviderProfile(provider: ProviderInput): Promise<Prov
       imageInputModelsConfigured: provider.imageInputModelsConfigured
         ?? existing?.imageInputModelsConfigured
         ?? false,
+      imageUploadEnabled: provider.imageUploadEnabled
+        ?? (existing?.baseUrl === baseUrl && existing.imageUploadEnabled === true),
       contextWindow: provider.contextWindow ?? null,
       modelSelectionControlledByCodex: kind === "openai"
         ? true
@@ -1009,16 +1014,19 @@ async function performProviderBalanceQuery(id: string): Promise<ProviderBalance>
   return invoke<ProviderBalance>("query_provider_balance", { id });
 }
 
+export function publishProviderBalance(id: string, balance: ProviderBalance) {
+  window.dispatchEvent(new CustomEvent<ProviderBalanceEventDetail>(PROVIDER_BALANCE_EVENT, {
+    detail: { id, balance },
+  }));
+}
+
 export function queryProviderBalance(id: string): Promise<ProviderBalance> {
   const pending = providerBalanceRequests.get(id);
   if (pending) return pending;
 
   const request = performProviderBalanceQuery(id)
     .then((balance) => {
-      window.dispatchEvent(new CustomEvent<ProviderBalanceEventDetail>(
-        PROVIDER_BALANCE_EVENT,
-        { detail: { id, balance } },
-      ));
+      publishProviderBalance(id, balance);
       return balance;
     })
     .finally(() => providerBalanceRequests.delete(id));
@@ -2805,7 +2813,7 @@ export async function fetchCloudCurrencyRates(): Promise<CloudCurrencyRates> {
   return includeBaseCurrency(await response.json() as CloudCurrencyRates);
 }
 
-function includeBaseCurrency(rates: CloudCurrencyRates): CloudCurrencyRates {
+export function includeBaseCurrency(rates: CloudCurrencyRates): CloudCurrencyRates {
   const result = {
     ...rates,
     currencies: [

@@ -1,4 +1,4 @@
-import { Button, Tabs } from "antd";
+import { Button, Segmented } from "antd";
 import { FileDown } from "lucide-react";
 import { useViewActive } from "../../../../../shared/RetainedView";
 import { ProxySessionManager } from "../../components/ProxySessionManager";
@@ -21,29 +21,22 @@ interface LogDiagnosticsPageProps {
 export function LogDiagnosticsPage({ activeTab, language, onTabChange, t, onOpenCleanup,
   onExportLogs, exportingLogs }: LogDiagnosticsPageProps) {
   const active = useViewActive();
+  const showErrors = activeTab === "errorLogs";
   return (
-    <Tabs className={styles.tabs} activeKey={activeTab} destroyOnHidden animated={false}
-      style={active ? undefined : { display: "none" }}
-      renderTabBar={(props, TabBar) => (
-        <div className={`topbar ${styles.header}`} data-tauri-drag-region>
-          <div className={styles.heading}>
-            <span className="eyebrow">{t("logDiagnostics.eyebrow")}</span>
-            <h1>{t("logDiagnostics.title")}</h1>
-          </div>
-          <TabBar {...props} className={styles.tabBar} />
-          {activeTab === "errorLogs" && <Button className={styles.exportButton} icon={<FileDown size={16} />}
-            loading={exportingLogs} onClick={onExportLogs}>{t("settings.logs.export")}</Button>}
-        </div>
-      )}
-      onChange={(key) => onTabChange(key as LogDiagnosticsTab)} items={[
-        {
-          key: "errorLogs", label: t("errorLogs.title"),
-          children: <ErrorLogsPage language={language} t={t} />,
-        },
-        {
-          key: "proxySessions", label: t("nav.proxySessions"),
-          children: <ProxySessionManager t={t} onOpenCleanup={onOpenCleanup} />,
-        },
-      ]} />
+    <div className={styles.page} hidden={!active}>
+      <div className={`topbar ${styles.header}`} data-tauri-drag-region>
+        <Segmented<LogDiagnosticsTab> className={styles.switcher} size="large" shape="round"
+          name="log-view" aria-label={t("logDiagnostics.title")} value={activeTab} onChange={onTabChange}
+          options={[
+            { value: "errorLogs", label: t("errorLogs.title") },
+            { value: "proxySessions", label: t("nav.proxySessions") },
+          ]} />
+        {showErrors && <Button icon={<FileDown size={16} />} loading={exportingLogs} onClick={onExportLogs}>
+          {t("settings.logs.export")}
+        </Button>}
+      </div>
+      {showErrors ? <ErrorLogsPage language={language} t={t} />
+        : <ProxySessionManager t={t} onOpenCleanup={onOpenCleanup} />}
+    </div>
   );
 }

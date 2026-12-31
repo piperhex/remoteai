@@ -1,0 +1,75 @@
+.pptxv-field-range {
+  display: grid;
+  grid-template-columns: minmax(0, 6em) minmax(0, 1fr);
+  gap: 12px;
+  min-height: var(--tool-height);
+  .pptxv-field-label { color: var(--tool-text); }
+  &:focus-within .pptxv-field-range-readout { color: var(--tool-accent); background: var(--tool-selected); }
+}
+.pptxv-field-range-row {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  min-width: 0;
+}
+.pptxv-field-range-readout {
+  min-width: 4.3em;
+  max-width: 42%;
+  padding: .25em .45em;
+  font-size: var(--tool-label);
+  font-weight: 550;
+  color: var(--tool-text);
+  background: var(--tool-field);
+  border-radius: 7px;
+  text-align: center;
+  overflow-wrap: anywhere;
+  transition: var(--tool-transition);
+}
+.pptxv-inspector-grid .pptxv-field-range {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+}
+@media (max-width: 360px) {
+  .pptxv-field-range { grid-template-columns: minmax(0, 1fr); gap: 0; }
+}
+.pptxv-field-range-row input[type=range] { .presentation-slider(); }
+.presentation-slider() {
+  min-width: 0;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  height: var(--tool-height);
+  color: var(--tool-accent);
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+  touch-action: pan-y;
+  -webkit-appearance: none;
+  appearance: none;
+  &::-webkit-slider-runnable-track {
+    height: 5px;
+    border-radius: 99px;
+    background: linear-gradient(to right, currentColor 0 var(--progress), var(--tool-line) var(--progress) 100%);
+  }
+  &::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 16px;
+    height: 16px;
+    margin-top: -5.5px;
+    border: 2px solid var(--tool-accent);
+    background: var(--tool-bg);
+    box-shadow: 0 1px 4px rgb(12 39 42 / 20%);
+    border-radius: 50%;
+    transition: var(--tool-transition);
+  }
+  &:enabled:is(:hover, :focus-visible, :active)::-webkit-slider-thumb {
+    box-shadow: var(--tool-focus);
+    transform: scale(1.1);
+  }
+  &:enabled:active::-webkit-slider-thumb { background: var(--tool-accent); }
+  &:disabled { opacity: .5; cursor: default; }
+  @media (forced-colors: active) { appearance: auto; }
+  @supports not selector(::-webkit-slider-thumb) { appearance: auto; }
+}

@@ -64,6 +64,35 @@ it('preserves project membership on failure and allows retry', async () => {
   await expect(changeRemoteProject({ operation: 'guiProjectRemove', cwd: '/project' })).resolves.toBeTruthy();
 });
 
+it('routes a project edit once and publishes the new label, path and pins to other sidebars', async () => {
+  controller.projectActions.pin(thread.cwd);
+  const operations = new ChatOperations();
+  const project = { name: 'Workspace', previousName: 'project', path: '/workspace' };
+  const request = { kind: 'request' as const, method: 'request' as const, id: 'edit',
+    body: { operation: 'guiProjectEdit', cwd: thread.cwd, project } };
+  vi.mocked(guiApi.request).mockImplementation(async body => {
+    if (body.operation === 'projectDirectories') return { directory: body.directory };
+    if (body.operation === 'projectThreadIndex') return body.archived ? [] : [thread];
+    throw new Error('Unexpected operation');
+  });
+  const result = await operations.execute(request);
+  expect(result).toMatchObject({ data: { pinnedProjects: [project.path], pins: ['current'],
+    threads: { current: { cwd: project.path, projectName: project.name } } } });
+  expect(controller.getSnapshot().selected).toBe('current');
+  expect(initialState().projectOverrides).toEqual({ current: project.path });
+  await operations.execute(request);
+  expect(guiApi.request).toHaveBeenCalledTimes(3);
+});
+
+it.each([null, { name: undefined }, { name: ' ' }, { name: 'a'.repeat(121) }, { previousName: '' },
+  { path: undefined }, { path: 'bad\0path' }, { path: ['/a', '/b'] }])(
+  'rejects malformed edits before opening directories: %j', async invalid => {
+    const project = invalid ? { name: 'test', previousName: 'project', path: '/workspace', ...invalid } : null;
+    await expect(changeRemoteProject({ operation: 'guiProjectEdit', cwd: thread.cwd, project }))
+      .rejects.toThrow('couldNotSaveTheProject');
+    expect(guiApi.request).not.toHaveBeenCalled();
+  });
+
 it.each([{ cwd: '' }, { cwd: 5 }, { cwd: '/project', pinned: 'true' }, { cwd: 'x'.repeat(4097) }])(
   'rejects malformed project mutations: %j', async body => {
     await expect(changeRemoteProject({ operation: 'guiProjectPin', pinned: true, ...body }))

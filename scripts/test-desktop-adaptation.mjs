@@ -7,12 +7,15 @@ await prepareDesktopVideoRuntime();
 const runtime = resolve('apps/desktop/src-tauri/resources/remote-desktop/runtime');
 const fixture = resolve('.codex-tmp/remote-desktop-runtime/native-build/Release/desktop-video-fixture.exe');
 
-async function measure(backend) {
-  const sender = spawn(fixture, [backend, 'baseline', 'rate'], {
+const roi = process.argv.includes('--roi');
+
+async function measure(backend, codec = 'h264') {
+  const sender = spawn(fixture, [backend, roi ? 'roi' : 'baseline', 'rate', codec], {
     windowsHide: true, env: { ...process.env, PATH: `${runtime};${process.env.PATH}` },
   });
   const decoder = spawn(resolve(runtime, 'ffmpeg.exe'), ['-hide_banner', '-loglevel', 'error',
-    '-f', 'h264', '-i', 'pipe:0', '-f', 'rawvideo', '-pix_fmt', 'rgb24', 'pipe:1'], { windowsHide: true });
+    '-xerror', '-f', codec === 'h265' ? 'hevc' : 'h264', '-i', 'pipe:0',
+    '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-fps_mode', 'passthrough', 'pipe:1'], { windowsHide: true });
   let encoded = Buffer.alloc(0), decoded = 0, log = '', frames = 0;
   let lowBytes = 0, highBytes = 0;
   const started = performance.now();
@@ -36,8 +39,8 @@ async function measure(backend) {
     bytes.writeUInt32LE(0x32575343, 0); bytes.writeUInt32LE(bitrate, 4); bytes.writeUInt32LE(fps, 8);
     sender.stdin.write(bytes);
   };
-  const timers = [setTimeout(() => command(400_000, 15), 2200),
-    setTimeout(() => command(3_000_000, 60), 4800), setTimeout(() => command(0, 0), 6000)];
+  const timers = [setTimeout(() => command(roi ? 200_000 : 400_000, 15), 2200),
+    setTimeout(() => command(roi ? 450_000 : 3_000_000, 60), 4800), setTimeout(() => command(0, 0), 6000)];
   const exit = child => new Promise((resolveExit, reject) => {
     child.once('error', reject); child.once('exit', code => resolveExit(code));
   });
@@ -50,10 +53,18 @@ async function measure(backend) {
     assert.ok(frames > 100 && decoded > 640 * 360 * 3 * 100, 'Video must continue decoding through updates');
     assert.ok(log.includes('controlApplied fps=15') && log.includes('controlApplied fps=60'), log);
     assert.ok(lowBytes < highBytes, `Rate reduction must affect real output: ${lowBytes} >= ${highBytes}`);
-    console.log(JSON.stringify({ backend, frames, highBytes, lowBytes, sameProcess: true }));
+    const regionFrames = Number(log.match(/regionFrames=(\d+)/)?.[1]);
+    if (roi) {
+      assert.match(log, /roi=nvenc/);
+      assert.doesNotMatch(log, /roi off/);
+      assert.ok(regionFrames > 100, log);
+      assert.equal(decoded, frames * 640 * 360 * 3, 'Every frame including rate transitions must decode');
+    }
+    console.log(JSON.stringify({ backend, codec, frames, highBytes, lowBytes, sameProcess: true, regionFrames }));
   } finally {
     timers.forEach(clearTimeout); clearTimeout(timeout); sender.kill(); decoder.kill();
   }
 }
 await measure('gpu');
-await measure('gdi');
+if (roi) await measure('gpu', 'h265');
+else await measure('gdi');

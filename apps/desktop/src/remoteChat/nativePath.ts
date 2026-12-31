@@ -7,7 +7,7 @@ export const createDesktopNativePath: NativePathFactory = options => new NativeP
     const events = new IpcChannel<NativePathEvent>();
     events.onmessage = callback;
     return invoke<string>('remote_native_path_open', {
-      request: { sessionId: input.sessionId, bulk: Boolean(input.bulkChannel) }, events,
+      request: { sessionId: input.sessionId, secondary: input.secondary, bulk: Boolean(input.bulkChannel) }, events,
     });
   },
   send: (id, text) => invoke('remote_native_path_send', { request: { id, text } }),

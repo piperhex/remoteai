@@ -23,9 +23,10 @@ export async function forkRemoteConversation(threadId: unknown) {
   }
   if (state.queued[threadId]?.length) throw new Error('请先发送或删除待发送消息。');
   if (!turn) throw new Error('这条对话还没有可用于创建分支的消息。');
+  const access = controller.modelSettings.scopedAccess(threadId);
   const { thread } = await guiApi.request<{ thread: Thread }>({ operation: 'fork', threadId, turnId: turn.id,
-    access: state.settings.access, cwd: state.projectOverrides[threadId] });
-  controller.modelSettings.created(thread.id, selection);
+    access: controller.modelSettings.access(threadId), cwd: state.projectOverrides[threadId] });
+  controller.modelSettings.created(thread.id, { ...selection, ...(access && { access }) });
   await controller.modelSettings.ready(thread.id);
   controller.receiveThreadListEvent({ method: 'thread/started', params: { thread } });
   void controller.refresh(false, false);

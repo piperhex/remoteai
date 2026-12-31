@@ -133,13 +133,19 @@ std::wstring privacy_device_instance() {
     if (RegGetValueW(HKEY_LOCAL_MACHINE, registry, L"Instance", RRF_RT_REG_SZ, nullptr, value.data(), &bytes)) return {};
     return value.data();
 }
-void ensure_privacy_driver() {
+void require_owned_driver() {
     const auto devices = driver_devices();
     // Installation belongs to the separate, interactive setup process, never a capture transaction.
     if (devices.empty()) throw std::runtime_error("privacy driver installation required");
     if (devices.size() != 1 || _wcsicmp(devices[0].c_str(), privacy_device_instance().c_str()))
         throw std::runtime_error("virtual driver owned by another application");
     if (restart_pending()) throw std::runtime_error("privacy driver restart pending");
+}
+
+void configure_driver_folder(const std::filesystem::path& folder) { configure_driver(folder); }
+
+void ensure_privacy_driver() {
+    require_owned_driver();
     const auto folder = machine_display_driver_directory();
     // Older installations used the configuration beside the application.
     configure_driver(std::filesystem::is_regular_file(folder / L"vdd_settings.xml")

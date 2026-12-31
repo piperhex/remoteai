@@ -4,6 +4,7 @@ import { fromByteArray, toByteArray } from 'base64-js';
 import { ATTACHMENT_CHUNK_BYTES } from '../../../../../shared/lounge/attachments';
 import { getInterfaceLanguage, setInterfaceLanguage } from '../../../../../shared/localization/interfaceLanguage';
 import { displayText } from '../../../../../shared/localization/messages';
+import { publishClientUpdate } from '../../../../../shared/realtime/topicStore';
 import type { ReplicaChange, ReplicaEntry, ReplicaSource } from '../../../../../shared/replicas/model';
 import { createWorkbookLibrary } from '../../../../../shared/workbooks/library';
 import { maxWorkbookBytes, type WorkbookInfo } from '../../../../../shared/workbooks/model';
@@ -119,6 +120,9 @@ it('exports an uncached package and preserves its key when renamed before transf
   await other.library.refresh();
   expect(entries.get(id)).toMatchObject({ title: '预算', versionKey: entry.versionKey, revision: 2 });
   expect(other.peers.openReader).not.toHaveBeenCalled();
+  expect(await other.library.copyForReference(id)).toEqual({ name: '预算.xlsx', bytes: book() });
+  expect(other.files.save).not.toHaveBeenCalled();
+  expect(other.library.current).toBeUndefined();
   await other.library.exportFile(id);
   expect(other.files.save).toHaveBeenCalledWith('预算.xlsx', book());
   expect(other.library.current).toBeUndefined();
@@ -323,7 +327,12 @@ it('publishes legacy files in order after restarting offline without opening the
     await vi.advanceTimersByTimeAsync(1000);
     expect(entries.size).toBe(0);
     expect(next.library.offline).toBe(true);
-    await vi.advanceTimersByTimeAsync(30_000);
+    const failedAttempts = directory.list.mock.calls.length;
+    publishClientUpdate('directories', { changed: ['notes'] });
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(directory.list).toHaveBeenCalledTimes(failedAttempts);
+    publishClientUpdate('directories', { changed: ['workbooks'] });
+    await vi.advanceTimersByTimeAsync(1000);
     expect([...entries.keys()]).toEqual([oldest.id, newest.id]);
     expect(next.library.loaded).toBe(false);
     expect(next.library.offline).toBe(false);
@@ -332,6 +341,31 @@ it('publishes legacy files in order after restarting offline without opening the
     const calls = directory.list.mock.calls.length;
     await vi.advanceTimersByTimeAsync(60_000);
     expect(directory.list).toHaveBeenCalledTimes(calls);
+  } finally { vi.useRealTimers(); }
+});
+
+it('opens the full list when a background sync finishes during the first disk read', async () => {
+  vi.useFakeTimers();
+  try {
+    const { publish, device } = account();
+    const saved = await publish();
+    saved.detach();
+    const pending = info();
+    await saved.store.write(pending, book(2));
+    const snapshot = await saved.db.list();
+    const { db, library } = device(saved);
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    vi.spyOn(db, 'list').mockImplementationOnce(async () => { await gate; return snapshot; });
+    const opening = library.refresh();
+    await vi.advanceTimersByTimeAsync(1000);
+    await vi.waitFor(() => expect(library.rows[0]?.sync?.remote?.id).toBe(pending.id));
+    release();
+    await opening;
+    expect(library.loaded).toBe(true);
+    expect(library.rows.map(row => row.sync?.remote?.id).sort()).toEqual([saved.id, pending.id].sort());
+    await library.open(saved.id);
+    expect(library.current?.id).toBe(saved.id);
   } finally { vi.useRealTimers(); }
 });
 

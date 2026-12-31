@@ -32,8 +32,13 @@ async function prepare() {
   await fs.cp(source, extension, { recursive: true });
   const background = path.join(extension, 'background.js');
   // Never connect an isolated UI test to the user's installed native host or account.
-  await fs.writeFile(background, `chrome.runtime.connectNative = () => ({
-    onMessage: { addListener() {} }, onDisconnect: { addListener() {} }, postMessage() {} });\n`
+  await fs.writeFile(background, `globalThis.statusReads = 0;
+    chrome.runtime.onMessage.addListener(message => {
+      if (message.operation === 'status') globalThis.statusReads++;
+    });
+    chrome.runtime.connectNative = () => ({
+      onMessage: { addListener() {} }, onDisconnect: { addListener(fn) { globalThis.disconnectHost = fn; } },
+      postMessage() {} });\n`
     + await fs.readFile(background, 'utf8'));
   await fs.writeFile(path.join(extension, 'test-open.html'),
     '<button id="open">Open panel</button><button id="close">Close panel</button><script src="test-open.js"></script>');
@@ -111,6 +116,17 @@ async function verifySettings(panel, worker) {
   await until(() => worker.evaluate(async () =>
     (await chrome.storage.local.get('profileName')).profileName === '侧栏测试'));
   await verifySettingsSizes(panel);
+  const reads = await worker.evaluate(() => globalThis.statusReads);
+  assert.ok(reads > 0);
+  await delay(4500);
+  assert.equal(await worker.evaluate(() => globalThis.statusReads), reads, 'idle settings must not poll the worker');
+  await worker.evaluate(() => globalThis.disconnectHost());
+  await until(() => panel.evaluate(`document.querySelector('#settings').contentDocument.querySelector('#status')
+    .textContent === chrome.i18n.getMessage('statusDisconnected')`));
+  await screenshot(panel, 'settings-disconnected');
+  await panel.evaluate(`document.querySelector('#settings').contentDocument.querySelector('#connect').click()`);
+  await until(() => panel.evaluate(`document.querySelector('#settings').contentDocument.querySelector('#status')
+    .textContent === chrome.i18n.getMessage('statusPaused')`));
   await panel.evaluate(`document.querySelector('#settings-toggle').click()`);
 }
 
@@ -129,6 +145,7 @@ async function verifySettingsSizes(panel) {
 }
 
 async function verifyFrame(panel, chat, page) {
+  await until(() => chat.evaluate(`Boolean(document.querySelector('textarea'))`));
   await chat.evaluate(`document.querySelector('textarea').value = '保留这段草稿'; window.scrollTo(0, 600)`);
   await page.evaluate(() => window.scrollTo(0, 300));
   assert.equal(await chat.evaluate('scrollY'), 600);

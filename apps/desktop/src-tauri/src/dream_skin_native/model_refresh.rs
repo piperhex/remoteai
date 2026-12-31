@@ -192,7 +192,7 @@ fn codex_model_refresh_expression(request: &crate::codex_runtime::ModelRefreshRe
   const matchesConfigQuery = query => Array.isArray(query.queryKey) && (
     query.queryKey[0] === "user-saved-config" ||
     (query.queryKey[0] === "config" &&
-      (query.queryKey[1] === "user" || query.queryKey[1] === "read-response"))
+      ["effective", "layered-response", "user", "read-response"].includes(query.queryKey[1]))
   );
 {speed_selector_overlay}
 {composer_status_setup}

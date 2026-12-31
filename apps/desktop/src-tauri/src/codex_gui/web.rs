@@ -10,10 +10,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager};
 
+mod observer;
+pub(crate) use observer::{observer, stop_observers, HostedConnection, Observer};
+
 const MAX_EVENTS: usize = 4096;
 const MAX_EVENT_BYTES: usize = 8 * 1024 * 1024;
 
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Cursor {
     stream_id: String,
@@ -29,7 +32,7 @@ pub(crate) struct WebEvent {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct EventBatch {
-    cursor: Cursor,
+    pub(crate) cursor: Cursor,
     reset: bool,
     events: Vec<WebEvent>,
     wait_supported: bool,
@@ -108,7 +111,17 @@ pub(crate) struct WebEventState(
     Mutex<HashSet<String>>,
     Mutex<HashSet<String>>,
     Condvar,
+    std::sync::OnceLock<tokio::sync::watch::Sender<()>>,
+    observer::Registry,
 );
+
+/// Subscribe before taking a cursor snapshot so a concurrent publish cannot be lost.
+pub(crate) fn pushed<R: tauri::Runtime>(app: &AppHandle<R>) -> tokio::sync::watch::Receiver<()> {
+    app.state::<WebEventState>()
+        .4
+        .get_or_init(|| tokio::sync::watch::channel(()).0)
+        .subscribe()
+}
 
 #[tauri::command]
 pub(crate) async fn codex_gui_watch(
@@ -213,8 +226,22 @@ fn record_event(state: &WebEventState, event: WebEvent) {
         Ok(mut log) => {
             log.push(event, bytes);
             state.3.notify_all();
+            if let Some(push) = state.4.get() {
+                push.send_replace(());
+            }
         }
         Err(_) => eprintln!("Codex GUI browser event log is unavailable"),
+    };
+}
+
+/// Do not replay the previous cloud login's private snapshots after an identity change.
+pub(crate) fn forget_events<R: tauri::Runtime>(app: &AppHandle<R>, name: &str) {
+    let Some(state) = app.try_state::<WebEventState>() else {
+        return;
+    };
+    if let Ok(mut log) = state.0.lock() {
+        log.entries.retain(|entry| entry.event.name != name);
+        log.bytes = log.entries.iter().map(|entry| entry.bytes).sum();
     };
 }
 
@@ -227,8 +254,8 @@ pub(crate) fn poll(
     poll_wait(app, cursor, viewed, None)
 }
 
-pub(crate) fn poll_wait(
-    app: &AppHandle,
+pub(crate) fn poll_wait<R: tauri::Runtime>(
+    app: &AppHandle<R>,
     cursor: Option<Cursor>,
     viewed: Option<Vec<String>>,
     wait_ms: Option<u64>,
@@ -276,6 +303,7 @@ pub(crate) fn install_backend_events(app: &AppHandle) {
         "accounts-changed",
         "login-status",
         "token-usage-updated",
+        "local-proxy-lan-keys-updated",
         "providers-changed",
         "cloud-session-expired",
         "theme-color-changed",

@@ -2,10 +2,39 @@ import { expect, test, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { enterDiscovery } from './mind-map-support';
 import {
-  back, body, capture, create, Directory, entry, expectNoteInsets, frame, rows, startNotes, sync, visit,
+  back, body, capture, create, Directory, entry, expectNoteInsets, frame, noteMenuItems, rows, startNotes, sync, visit,
 } from './notes-support';
 
 test.use({ hasTouch: true });
+
+for (const size of [14, 18]) {
+  test(`phone library titles use one or two lines at font size ${size}`, async ({ page }) => {
+    const cloud = new Directory();
+    const folder = { id: randomUUID(), parentId: '', title: '项目资料与各部门共享的产品设计评审归档文件夹' };
+    cloud.tree = { revision: 1, folders: [folder], placements: [] };
+    cloud.seed(1, '周报');
+    cloud.seed(1, 'ProductEngineeringRoadmap'.repeat(3) + 'Milestones');
+    await page.setViewportSize({ width: 320, height: 680 });
+    await startNotes(page, { mode: 'phone', cloud, size });
+    await visit(page, 'phone');
+
+    for (const { title } of [folder, ...cloud.entries.values()]) {
+      const name = page.getByRole('treeitem', { name: title, exact: true }).locator('strong');
+      await expect(name).toHaveText(title);
+      const metrics = await name.evaluate(element => {
+        const style = getComputedStyle(element);
+        const lines = element.getBoundingClientRect().height / parseFloat(style.lineHeight);
+        return { font: parseFloat(style.fontSize), lines, overflow: element.scrollWidth - element.clientWidth };
+      });
+      expect(metrics.font).toBeCloseTo(15 * size / 14);
+      expect(metrics.lines).toBeCloseTo(title.startsWith('周报') ? 1 : 2, 1);
+      expect(metrics.overflow).toBeLessThanOrEqual(1);
+    }
+    await page.getByRole('searchbox').fill('Milestones');
+    await expect(rows(page)).toHaveCount(1);
+    await expect(rows(page)).toContainText('Milestones');
+  });
+}
 
 async function swipeUp(page: Page, x: number, from: number, to: number, count: number) {
   const session = await page.context().newCDPSession(page);
@@ -92,7 +121,7 @@ for (const mode of ['local', 'remote', 'web', 'phone'] as const) {
       await capture(page, label + '-fits');
       await rows(page).first().click({ button: 'right' });
       const actions = page.locator('.notes-file-menu').getByRole('menuitem');
-      await expect(actions).toHaveText(['重命名', '导入 Markdown', '导出 Markdown', '删除']);
+      await expect(actions).toHaveText(noteMenuItems);
       await actions.last().click({ trial: true, timeout: 5000 });
       for (const action of await actions.all()) {
         await expect(action).toBeInViewport({ ratio: .99 });

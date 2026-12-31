@@ -46,9 +46,12 @@
     -webkit-backdrop-filter: var(--gui-chat-backdrop); backdrop-filter: var(--gui-chat-backdrop); }
   .chat-code-block, .chat-capsule { background: var(--bg); border-color: var(--line); }
   .chat-code-block > header { color: var(--ink); }
-  .chat-text-action, .chat-turn-duration, .chat-activity, .chat-process-prose, .chat-desktop-work button {
-    color: var(--muted); font-size: calc(var(--gui-font-size, 14px) - 2px); }
+  .chat-text-action { color: var(--muted); font-size: calc(var(--gui-font-size, 14px) - 2px); }
+  .chat-turn-duration, .chat-activity, .chat-process-prose, .chat-desktop-work button {
+    color: var(--gui-process-ink); font-size: calc(var(--gui-font-size, 14px) - 2px); }
+  :root[data-theme='dark'] & .chat-work-summary button { color: var(--gui-process-ink); }
   .chat-processing-status { width: 100%; padding: 8px 0; align-self: stretch;
+    --chat-muted: var(--gui-process-ink);
     font-size: calc(var(--gui-font-size, 14px) - 2px); }
   .chat-changes-pill {
     justify-content: center; gap: 4px 8px; max-width: min(100%, 400px); padding: 7px 12px;
@@ -65,6 +68,11 @@
     width: min(100%, 920px); padding: 0 28px 14px; align-self: center; }
   .chat-composer, .chat-queue { background: var(--gui-composer-surface); }
   .chat-composer { color: var(--ink); font-size: var(--gui-font-size, 14px); }
+  :root[data-theme='dark'] & .chat-prompt-suggestion {
+    color: inherit;
+    > span { opacity: .65; }
+    &:hover { background: color-mix(in srgb, currentColor 7%, transparent); }
+  }
   .chat-composer textarea { background: transparent; color: var(--ink); font-size: var(--gui-font-size, 14px); }
   // The composer draws its own placeholder; native text would overlap it at larger font sizes.
   .chat-composer textarea::placeholder { color: transparent; }

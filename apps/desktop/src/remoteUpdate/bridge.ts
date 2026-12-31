@@ -8,6 +8,9 @@ interface UpdateRequest { commandId: string; action: UpdateAction; version?: str
 
 export async function startRemoteUpdateBridge() {
   const service = new RemoteUpdateService(await getVersion(), {
+    notify: status => {
+      void emit('remote-app-update-progress', status).catch(() => { /* Reconnect reads the latest snapshot. */ });
+    },
     check: () => checkForUpdate({ force: true, replacePending: true }),
     download: downloadAvailableUpdate,
     install: installDownloadedUpdate,

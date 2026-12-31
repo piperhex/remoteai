@@ -81,7 +81,24 @@ it('keeps input and retry available while a mobile save fails, without overlappi
   expect(invoke).toHaveBeenCalledTimes(2);
   await act(async () => { fail(new Error('private host path')); expect(await saving).toBe(false); });
   expect(editor.value).toBe('512');
-  expect(editor.error).toBe('未能保存或应用上下文设置，请重试；若对话已暂停，可点击继续。');
-  vi.mocked(invoke).mockResolvedValueOnce({ capacity: 512_000 });
-  await act(async () => { expect(await editor.save()).toBe(true); });
+  expect(editor.error).toBe('client.chatSettings.context.saveFailed');
+  const onNextTurn = vi.fn();
+  vi.mocked(invoke).mockResolvedValueOnce({ capacity: 512_000, update: 'nextTurn' });
+  await act(async () => { expect(await editor.save(onNextTurn)).toBe(true); });
+  expect(onNextTurn).toHaveBeenCalledOnce();
+});
+
+it('passes next-turn support through the mobile transport and keeps older update results compatible', async () => {
+  const api = controller().contextSettings;
+  vi.mocked(invoke).mockResolvedValue({ capacity: 128_000, appliesNextTurn: true });
+  await act(async () => root.render(<Probe threadId="one" api={api} />));
+  expect(editor.hint).toBe('client.chatSettings.context.nextTurnHint');
+  const onNextTurn = vi.fn();
+  for (const update of ['applied', 'continued', 'paused', 'resumeFailed']) {
+    vi.mocked(invoke).mockResolvedValueOnce({ capacity: 128_000, update });
+    await act(async () => {
+      expect(await editor.save(onNextTurn)).toBe(['applied', 'continued'].includes(update));
+    });
+  }
+  expect(onNextTurn).not.toHaveBeenCalled();
 });

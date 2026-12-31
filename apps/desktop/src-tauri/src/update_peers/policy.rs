@@ -45,6 +45,10 @@ impl Default for Preferences {
 }
 
 impl Preferences {
+    pub(crate) fn is_valid(&self) -> bool {
+        self.validate().is_ok()
+    }
+
     fn validate(&self) -> Result<()> {
         if self.upload_kib_per_second != 0
             && !(MIN_UPLOAD_KIB_PER_SECOND..=MAX_UPLOAD_KIB_PER_SECOND)

@@ -3,8 +3,12 @@ import type { LoungeSyncBroker } from '../../../shared/lounge/testing/syncBroker
 import { setupLounge } from './lounge-support';
 
 export async function enterDeletionLounge(page: Page, mode: string) {
-  if (mode !== 'mobile') return page.getByRole('button', { name: '在线交流', exact: true }).click();
-  await page.locator('.mobile-tabbar').getByText('发现', { exact: true }).click();
+  if (mode !== 'mobile') {
+    await page.getByRole('button', { name: '在线交流', exact: true }).click();
+    await expect(page.locator('.lounge-connection')).toHaveClass(/is-connected/);
+    return;
+  }
+  await page.getByRole('tab', { name: '发现', exact: true }).click();
   await page.locator('.discovery-lounge').click();
 }
 
@@ -13,6 +17,10 @@ export async function deletionDevice(page: Page, mode: string, broker?: LoungeSy
   const relay = await setupLounge(page, web);
   if (broker) {
     relay.enableDeviceSync();
+    // As in the history-removal fixture, use the browser transport in Chromium without native IPC.
+    if (!web) await page.route('**/src/remoteChat/sessionCipher.ts*', route => route.fulfill({
+      contentType: 'application/javascript', body: 'export const desktopSessionCrypto = {};',
+    }));
     await page.routeWebSocket('**/device-chat', route => {
       const client = broker.attach({ send: data => route.send(typeof data === 'string' ? data : Buffer.from(data)),
         close: () => route.close({ code: 1001 }) });

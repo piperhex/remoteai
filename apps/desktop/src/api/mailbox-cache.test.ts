@@ -184,7 +184,7 @@ describe('device mailbox cache', () => {
     } finally { stop(); }
   });
 
-  it('updates a linked inbox while away and coalesces repeated lifecycle events', async () => {
+  it('updates a linked inbox from a push while away and coalesces repeated lifecycle events', async () => {
     const { storage } = disk();
     const { client, providers, messages } = session(storage);
     const inbox = new MailboxSession(client, storage);
@@ -199,6 +199,8 @@ describe('device mailbox cache', () => {
       visible = false;
       clock.mockReturnValue(now + 120_000);
       messages.mockResolvedValue({ messages: rows(2), next: '', total: 2 });
+      client.inboxUnread.receive({ counts: { a: 0, b: 0 }, versions: { a: '1.0', b: '2.1' } });
+      client.inboxUnread.receive({ counts: { a: 0, b: 1 }, versions: { a: '1.0', b: '2.2' } });
       wake();
       wake();
       await vi.waitFor(() => expect(inbox.store.snapshot().total).toBe(2));

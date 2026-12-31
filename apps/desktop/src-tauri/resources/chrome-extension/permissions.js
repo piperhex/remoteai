@@ -7,6 +7,12 @@ const REQUEST_TIMEOUT_MS = 120000;
 let paused = false;
 let mutation = Promise.resolve();
 
+// Only the trusted settings page can read the details. No origins or grants are broadcast.
+export async function notifyStatusChanged() {
+  try { await chrome.runtime.sendMessage({ type: 'control-status-changed' }); }
+  catch { /* No settings page is open. */ }
+}
+
 function change(operation) {
   const next = mutation.catch(() => {}).then(operation);
   mutation = next;
@@ -44,6 +50,7 @@ export function setSiteAccessMode(allowAll) {
   return change(async () => {
     await chrome.storage.local.set({ siteAccessMode: allowAll ? 'all' : 'ask' });
     for (const item of pending.values()) item.finish(false);
+    void notifyStatusChanged();
   });
 }
 
@@ -135,10 +142,12 @@ export function revoke(value) {
     const { sessionGrants = [] } = await chrome.storage.session.get('sessionGrants');
     await chrome.storage.local.set({ siteGrants: siteGrants.filter((grant) => grant.origin !== origin) });
     await chrome.storage.session.set({ sessionGrants: sessionGrants.filter((grant) => grant.origin !== origin) });
+    void notifyStatusChanged();
   });
 }
 
 async function refreshBadge() {
+  void notifyStatusChanged();
   await chrome.action.setBadgeText({ text: pending.size ? '!' : paused ? 'Ⅱ' : '' });
   await chrome.action.setBadgeBackgroundColor({ color: pending.size ? '#c26b17' : '#5d726e' });
 }

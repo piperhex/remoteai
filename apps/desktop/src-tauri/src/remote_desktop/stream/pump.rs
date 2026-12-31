@@ -14,8 +14,7 @@ struct Progress {
     sampled: Instant,
     report_due: Instant,
     delivery: Delivery,
-    frames: u32,
-    bytes: usize,
+    sequence: u32,
     rate: super::rate_control::RateController,
 }
 
@@ -24,16 +23,13 @@ impl Progress {
         self.started = Instant::now();
         self.sampled = self.started;
         self.delivery = Delivery::default();
-        self.frames = 0;
-        self.bytes = 0;
     }
 
     fn observe(&mut self, stream: &Stream) -> Option<super::model::Profile> {
         let peer = stream.peer.borrow();
         let delivery = peer.pacer.take_sample();
         self.delivery.merge(delivery);
-        let seconds = self.sampled.elapsed().as_secs_f64();
-        let bitrate = (std::mem::take(&mut self.bytes) as f64 * 8.0 / seconds) as u32;
+        let bitrate = delivery.bitrate(self.sampled.elapsed());
         self.sampled = Instant::now();
         let feedback = *peer.feedback.borrow();
         self.rate.observe(feedback, bitrate, delivery)
@@ -104,8 +100,9 @@ async fn video(
         sampled: Instant::now(),
         report_due: Instant::now() + REPORT_INTERVAL,
         delivery: Delivery::default(),
-        frames: 0,
-        bytes: 0,
+        // Several displays can share a chat session. Start each stream at an
+        // independent number without putting any display identity on the wire.
+        sequence: uuid::Uuid::new_v4().as_u128() as u32,
         rate: super::rate_control::RateController::new(*settings.borrow()),
     };
     let profile = *settings.borrow();
@@ -122,10 +119,15 @@ async fn video(
             },
             _ = peers.changed() => {
                 feedback = peers.borrow_and_update().feedback.clone();
-                progress.rate.reset_network(); progress.reset();
+                let restore = progress.rate.reset_network();
+                progress.reset();
                 keyframe_version = feedback.borrow().keyframes;
                 peers.borrow().pacer.take_sample();
-                encoder.request_keyframe().await?;
+                if let Some(profile) = restore {
+                    reconfigure(stream, &path, encoder, profile).await?;
+                } else {
+                    encoder.request_keyframe().await?;
+                }
             },
             changed = feedback.changed() => {
                 if changed.is_err() {
@@ -166,9 +168,7 @@ async fn video(
                     Err(error) => return Err(error),
                 };
                 let bytes = frame.len();
-                progress.bytes += bytes;
                 send_frame(stream, frame, encoder.bitrate).await?;
-                progress.frames += 1;
                 // Only Windows has a legacy FFmpeg fallback. Restarting it for
                 // every probe would cost more latency than the probe saves.
                 #[cfg(windows)]
@@ -227,6 +227,7 @@ async fn monitor(
     let next = progress.observe(stream);
     if Instant::now() >= progress.report_due {
         maintain_access(stream).await?;
+        progress.sequence = progress.sequence.wrapping_add(1);
         report(stream, encoder, progress).await?;
         progress.reset();
         progress.report_due = progress.started + REPORT_INTERVAL;
@@ -238,6 +239,11 @@ async fn monitor(
     }
     if let Some(profile) = next {
         reconfigure(stream, path, encoder, profile).await?;
+    } else {
+        let feedback = *stream.peer.borrow().feedback.borrow();
+        if progress.rate.take_refresh(feedback) {
+            encoder.request_keyframe().await?;
+        }
     }
     Ok(())
 }
@@ -273,6 +279,47 @@ pub(super) async fn send_frame(stream: &Stream, data: Vec<u8>, bitrate: u32) -> 
     result
 }
 
+fn sender_stats(
+    progress: &Progress,
+    elapsed: Duration,
+    feedback: super::feedback::Feedback,
+) -> super::model::VideoSenderStats {
+    // Omit expired RR measurements instead of reporting a stale zero-loss path.
+    let receipt = feedback
+        .progress
+        .filter(|r| r.received_at.elapsed() <= REPORT_INTERVAL);
+    let delivery = progress.delivery;
+    super::model::VideoSenderStats {
+        sample: progress.sequence,
+        duration_ms: elapsed.as_millis() as u64,
+        sent_bps: delivery.bitrate(elapsed),
+        min_target_bps: delivery.min_target_bps,
+        packets: delivery.packets,
+        repair_requests: delivery.repair_requests,
+        repairs: delivery.repairs,
+        peak_write_ms: delivery.peak_write.as_millis() as u64,
+        peak_frame_ms: delivery.peak_frame.as_millis() as u64,
+        rtt_ms: feedback
+            .rtt
+            .filter(|r| r.received_at.elapsed() <= REPORT_INTERVAL)
+            .map(|r| r.value.as_millis() as u64),
+        ack_lag_ms: receipt.map(|r| {
+            r.received_at
+                .saturating_duration_since(r.value.sent)
+                .as_millis() as u64
+        }),
+        pending_bytes: receipt.map(|r| r.value.pending),
+        loss_basis_points: feedback
+            .loss
+            .filter(|r| r.received_at.elapsed() <= REPORT_INTERVAL)
+            .map(|r| (r.value * 10_000.0).round() as u32),
+        capacity_bps: feedback
+            .capacity
+            .filter(|r| r.received_at.elapsed() <= REPORT_INTERVAL)
+            .map(|r| r.value),
+    }
+}
+
 async fn report(stream: &Stream, encoder: &Encoder, progress: &Progress) -> Result<()> {
     use super::model::Connection;
     use webrtc::ice_transport::ice_candidate_type::RTCIceCandidateType;
@@ -292,33 +339,23 @@ async fn report(stream: &Stream, encoder: &Encoder, progress: &Progress) -> Resu
             }
         });
     let audio = Some(*stream.audio.lock().await);
-    let stats = {
-        let mut current = stream.stats.lock().await;
-        let stats = StreamStats {
-            encoder: encoder.info(),
-            fps: (f64::from(progress.frames) / progress.started.elapsed().as_secs_f64()).round(),
-            width: encoder.width,
-            height: encoder.height,
-            bitrate: encoder.bitrate,
-            closed: false,
-            connection,
-            audio,
-            ice: peer.ice.lock().await.clone(),
-        };
-        *current = stats.clone();
-        stats
+    let ice = peer.ice.lock().await.clone();
+    let elapsed = progress.started.elapsed();
+    let stats = StreamStats {
+        encoder: encoder.info(),
+        fps: (progress.delivery.frames as f64 / elapsed.as_secs_f64()).round(),
+        width: encoder.width,
+        height: encoder.height,
+        bitrate: encoder.bitrate,
+        closed: false,
+        connection,
+        audio,
+        video_sender: Some(sender_stats(progress, elapsed, *peer.feedback.borrow())),
+        ice,
     };
+    *stream.stats.lock().await = stats.clone();
     let mut message = serde_json::to_value(&stats).map_err(|_| DesktopError::Platform)?;
     message["kind"] = "stats".into();
-    let delivery = progress.delivery;
-    message["videoSender"] = serde_json::json!({
-        "packets": delivery.packets,
-        "repairRequests": delivery.repair_requests,
-        "repairs": delivery.repairs,
-        "peakWriteMs": delivery.peak_write.as_millis(),
-        "peakFrameMs": delivery.peak_frame.as_millis(),
-        "rttMs": peer.feedback.borrow().rtt.map(|rtt| rtt.value.as_millis()),
-    });
     let sent = peer.controls.send_text(message.to_string()).await;
     if Arc::ptr_eq(&stream.peer.borrow(), &peer)
         && !(sent.is_err() && super::relay::recover(stream, &peer).await)

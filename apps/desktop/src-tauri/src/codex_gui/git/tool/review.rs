@@ -6,6 +6,7 @@ use std::path::Path;
 mod checks;
 mod github;
 mod revision;
+pub(super) use revision::validate_index;
 mod store;
 #[cfg(test)]
 mod tests;
@@ -18,6 +19,7 @@ mod tests;
 )]
 pub(crate) enum Action {
     Snapshot,
+    CommitSnapshot,
     Run {
         check: checks::Kind,
         revision: String,
@@ -46,16 +48,42 @@ pub(crate) struct Snapshot {
     checks: Vec<store::Check>,
 }
 
-pub(super) fn execute(cwd: &str, data: &Path, request: Action) -> Result<Response> {
+impl Action {
+    pub(super) fn changes_worktree(&self) -> bool {
+        matches!(
+            self,
+            Self::Run {
+                check: checks::Kind::Format,
+                ..
+            }
+        )
+    }
+}
+
+pub(super) fn execute(
+    cwd: &str,
+    data: &Path,
+    request: Action,
+    reservation: Option<crate::codex_gui::workspace_activity::WorkspaceChange>,
+) -> Result<Response> {
     let cwd = directory(cwd)?;
     let root = repository(&cwd)?;
     let storage = store::location(data, &cwd)?;
     match request {
-        Action::Snapshot => Ok(Response::Snapshot(Snapshot {
-            revision: revision::read(&root)?,
-            commands: checks::discover(&cwd)?,
-            checks: store::read(&storage)?,
-        })),
+        Action::Snapshot | Action::CommitSnapshot => {
+            let mut commands = checks::discover(&cwd)?;
+            let mut checks = store::read(&storage)?;
+            if matches!(request, Action::Snapshot) {
+                // Older task review clients expect exactly the original three check kinds.
+                commands.retain(|item| !item.kind.formatter());
+                checks.retain(|item| !item.kind.formatter());
+            }
+            Ok(Response::Snapshot(Snapshot {
+                revision: revision::read(&root)?,
+                commands,
+                checks,
+            }))
+        }
         Action::Run { check, revision } => checks::start(
             &cwd,
             &root,
@@ -63,6 +91,7 @@ pub(super) fn execute(cwd: &str, data: &Path, request: Action) -> Result<Respons
             checks::Start {
                 kind: check,
                 expected: &revision,
+                reservation,
             },
         )
         .map(Response::Check),

@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { guiApi } from '../../../../../shared/conversation/api';
 import { GuiController } from './controller';
-import { GuiModelCatalog, MODEL_CATALOG_RETRY_MS } from './modelCatalog';
+import { GuiModelCatalog } from './modelCatalog';
 import { ComposerBridge } from './composerBridge';
 import { ChatController } from '../../../../../shared/remote-chat/client/controller';
 import { chatHandshake } from '../../../../../shared/remote-chat/handshake';
@@ -61,25 +61,25 @@ it('recovers the host through remote reads without reconnecting the phone or com
   expect(vi.mocked(guiApi.request).mock.calls.filter(([body]) => body.operation === 'models')).toHaveLength(3);
 });
 
-it('automatically retries initial failure and removes the retry timer after success', async () => {
+it('recovers from initial failure on an account event without a timed request', async () => {
   const { catalog: value, accept } = catalog();
   await expect(value.invalidate()).rejects.toThrow('initial catalog failure');
   vi.mocked(guiApi.request).mockResolvedValue(page);
-  await vi.advanceTimersByTimeAsync(MODEL_CATALOG_RETRY_MS);
+  await vi.advanceTimersByTimeAsync(600_000);
+  expect(guiApi.request).toHaveBeenCalledOnce();
+  await value.accountChanged(2);
   expect(accept).toHaveBeenCalledExactlyOnceWith([model]);
   await expect(value.ready()).resolves.toBeUndefined();
   expect(vi.getTimerCount()).toBe(0);
 });
 
-it('backs off repeated failures and cancels recovery when the session is suspended', async () => {
+it('waits for events or manual retry after failure and never reads a suspended session', async () => {
   const { catalog: value } = catalog();
   await expect(value.invalidate()).rejects.toThrow();
-  await vi.advanceTimersByTimeAsync(MODEL_CATALOG_RETRY_MS);
-  expect(guiApi.request).toHaveBeenCalledTimes(2);
-  await vi.advanceTimersByTimeAsync(MODEL_CATALOG_RETRY_MS);
-  expect(guiApi.request).toHaveBeenCalledTimes(2);
-  await vi.advanceTimersByTimeAsync(MODEL_CATALOG_RETRY_MS);
-  expect(guiApi.request).toHaveBeenCalledTimes(3);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(guiApi.request).toHaveBeenCalledOnce();
+  await expect(value.refresh()).rejects.toThrow();
+  await expect(value.accountChanged(1)).rejects.toThrow();
   value.suspend();
   await vi.advanceTimersByTimeAsync(60_000);
   expect(guiApi.request).toHaveBeenCalledTimes(3);
@@ -94,7 +94,7 @@ it('shares passive recovery but lets manual refresh supersede it immediately', a
   const reads = [value.recover(), value.recover()];
   expect(guiApi.request).toHaveBeenCalledTimes(2);
   reads.push(value.refresh());
-  await vi.advanceTimersByTimeAsync(MODEL_CATALOG_RETRY_MS);
+  await vi.advanceTimersByTimeAsync(3000);
   expect(guiApi.request).toHaveBeenCalledTimes(3);
   finish(page);
   await Promise.all(reads);
@@ -111,18 +111,22 @@ it.each(['failure', 'empty', 'stalled'] as const)(
       vi.mocked(guiApi.request).mockImplementation(() => new Promise(resolve => { finish = resolve; }));
     }
     const loading = value.invalidate();
-    await vi.advanceTimersByTimeAsync(MODEL_CATALOG_RETRY_MS);
+    await vi.advanceTimersByTimeAsync(3000);
     await loading;
     await expect(value.ready()).resolves.toBeUndefined();
     expect(accept).toHaveBeenCalledExactlyOnceWith([model]);
     const guard = value.guard();
     if (failure === 'stalled') {
-      await vi.advanceTimersByTimeAsync(MODEL_CATALOG_RETRY_MS * 3);
+      await vi.advanceTimersByTimeAsync(3000 * 3);
       expect(guiApi.request).toHaveBeenCalledOnce();
       finish?.(page);
     }
     vi.mocked(guiApi.request).mockResolvedValue(page);
+    const attempts = vi.mocked(guiApi.request).mock.calls.length;
     await vi.advanceTimersByTimeAsync(30_000);
+    expect(guiApi.request).toHaveBeenCalledTimes(attempts);
+    await value.refresh();
+    expect(guiApi.request).toHaveBeenCalledTimes(attempts + 1);
     expect(guard()).toBe(true);
     expect(accept).toHaveBeenCalledOnce();
     expect(vi.getTimerCount()).toBe(0);
@@ -148,7 +152,7 @@ it.each([false, true])('clears only the recovered model error, preserving a newe
   expect(pc.getSnapshot().error).toBe('model read failed');
   if (newerError) pc.report('another operation failed');
   vi.mocked(guiApi.request).mockResolvedValue(page);
-  await vi.advanceTimersByTimeAsync(MODEL_CATALOG_RETRY_MS);
+  await pc.modelCatalog.accountChanged();
   expect(pc.getSnapshot().error).toBe(newerError ? 'another operation failed' : '');
   expect(pc.getSnapshot().modelCatalogError).toBe('');
 });
@@ -170,7 +174,7 @@ it('starts a new Provider capability check without waiting for the previous sour
   expect(accept).toHaveBeenCalledExactlyOnceWith([next]);
   expect(guiApi.request).toHaveBeenCalledTimes(2);
   finish(page);
-  await vi.advanceTimersByTimeAsync(MODEL_CATALOG_RETRY_MS);
+  await vi.advanceTimersByTimeAsync(3000);
   expect(guiApi.request).toHaveBeenCalledTimes(2);
   expect(accept).toHaveBeenCalledOnce();
   expect(vi.getTimerCount()).toBe(0);

@@ -6,7 +6,7 @@ import { invoke } from "../../api/backend";
 import { setGuiLanguage } from "../../../../../shared/localization/uiText";
 import CozePage from "./CozePage";
 
-vi.mock("../../api/backend", () => ({ invoke: vi.fn(), isDesktopApp: true }));
+vi.mock("../../api/backend", () => ({ invoke: vi.fn(), isDesktopApp: true, hasLocalBackend: false }));
 vi.mock('../../../../../shared/platform/localBackend', async () => await import('../../api/backend'));
 let host: HTMLDivElement;
 let root: Root;

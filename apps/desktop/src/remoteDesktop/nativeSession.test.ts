@@ -1,16 +1,24 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { invoke } from '@tauri-apps/api/core';
 import { NativeDesktopSession } from './nativeSession';
+import { watchLocalGuiTool } from '../api/guiToolUpdates';
 import { DEFAULT_SETTINGS, validateSettings } from '../../../../shared/remote-desktop/protocol';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
+const subscriptions = vi.hoisted(() => {
+  const stop = vi.fn();
+  const watch = vi.fn((_body: Record<string, unknown>, _receive: (value: unknown) => void, _error: () => void) => stop);
+  return { watch, stop };
+});
+vi.mock('../api/guiToolUpdates', () => ({ watchLocalGuiTool: subscriptions.watch }));
+const latest = () => subscriptions.watch.mock.calls.at(-1)!;
 const call = vi.mocked(invoke);
 it('reports privacy applied by the host before its first video offer without a viewer-side toggle', async () => {
   const original = call.getMockImplementation()!;
   call.mockImplementation(async (command, args) => command === 'remote_desktop_stream_open'
     ? { sdp: 'private-offer', displayState: { privacyScreen: true, displayId: 'private', displays: [] } }
     : original(command, args));
-  const session = new NativeDesktopSession(DEFAULT_SETTINGS, []);
+  const session = new NativeDesktopSession(watchLocalGuiTool, DEFAULT_SETTINGS, []);
   await expect(session.open()).resolves.toMatchObject({ sdp: 'private-offer', privacyScreen: true, displayId: 'private' });
   expect(call.mock.calls.some(([command]) => command === 'remote_desktop_privacy')).toBe(false);
   await session.close();
@@ -20,7 +28,7 @@ it('routes security changes to the active native lease and rejects writes after 
   const state = { lockOnDisconnect: true, muteHost: false };
   call.mockImplementation(async (command, args) => command === 'remote_desktop_security'
     ? state : original(command, args));
-  const session = new NativeDesktopSession(DEFAULT_SETTINGS, []);
+  const session = new NativeDesktopSession(watchLocalGuiTool, DEFAULT_SETTINGS, []);
   await session.open();
   await expect(session.security({ lockOnDisconnect: true })).resolves.toEqual(state);
   expect(call).toHaveBeenCalledWith('remote_desktop_security', {
@@ -36,7 +44,7 @@ it.each([false, true])('resizes a privacy=%s desktop and updates capture without
   call.mockImplementation(async (command, args) => command === 'remote_desktop_privacy'
     ? { pending: false, ticket: 'size', snapshot: { privacyScreen, displayId: display.id,
       displays: [display], resolutions: [resolution] } } : original(command, args));
-  const session = new NativeDesktopSession(DEFAULT_SETTINGS, []);
+  const session = new NativeDesktopSession(watchLocalGuiTool, DEFAULT_SETTINGS, []);
   await session.open();
   await expect(session.resolution(resolution)).resolves.toMatchObject({ privacyScreen, displays: [display] });
   expect(call).toHaveBeenCalledWith('remote_desktop_privacy', { id: 'native-lease', resolution });
@@ -54,7 +62,7 @@ it('does not touch privacy during ordinary sessions and preserves the native lea
     }
     return original(command, args);
   });
-  const session = new NativeDesktopSession(DEFAULT_SETTINGS, []);
+  const session = new NativeDesktopSession(watchLocalGuiTool, DEFAULT_SETTINGS, []);
   await session.open(); await session.update(DEFAULT_SETTINGS);
   expect(call.mock.calls.some(([command]) => command === 'remote_desktop_privacy')).toBe(false);
   await expect(session.privacy(true)).resolves.toMatchObject({ privacyScreen: true });
@@ -64,20 +72,20 @@ it('does not touch privacy during ordinary sessions and preserves the native lea
   await session.close();
 });
 
-it('polls a pending privacy transition without a long-running IPC call', async () => {
+it('subscribes to a pending privacy transition without querying its ticket', async () => {
   const original = call.getMockImplementation()!;
   call.mockImplementation(async (command, args) => {
     if (command !== 'remote_desktop_privacy') return original(command, args);
-    if ((args as { ticket?: string }).ticket) return { ticket: 'test', pending: false,
-      snapshot: { privacyScreen: true, displayId: 'private', displays: [] } };
     return { ticket: 'test', pending: true };
   });
-  const session = new NativeDesktopSession(DEFAULT_SETTINGS, []);
+  const session = new NativeDesktopSession(watchLocalGuiTool, DEFAULT_SETTINGS, []);
   await session.open();
   const changing = session.privacy(true);
   await vi.advanceTimersByTimeAsync(250);
+  expect(latest()[0]).toEqual({ operation: 'remoteDesktopPrivacy', id: 'native-lease', ticket: 'test' });
+  latest()[1]({ ticket: 'test', pending: false, snapshot: { privacyScreen: true, displayId: 'private', displays: [] } });
   await expect(changing).resolves.toMatchObject({ privacyScreen: true });
-  expect(call).toHaveBeenCalledWith('remote_desktop_privacy', { id: 'native-lease', ticket: 'test' });
+  expect(call.mock.calls.filter(([command]) => command === 'remote_desktop_privacy')).toHaveLength(1);
   expect(session.closed).toBe(false);
   await session.close();
 });
@@ -93,21 +101,22 @@ it.each([
   call.mockImplementation(async (command, args) => {
     if (command !== 'remote_desktop_privacy') return original(command, args);
     if (!accepted) throw message;
-    if ((args as { ticket?: string }).ticket) throw new Error('lost reply');
     return { ticket: 'test', pending: true };
   });
-  const session = new NativeDesktopSession(DEFAULT_SETTINGS, []);
+  const session = new NativeDesktopSession(watchLocalGuiTool, DEFAULT_SETTINGS, []);
   await session.open();
   await expect(session.privacy(true)).rejects.toThrow(message);
   expect(session.closed).toBe(false);
   accepted = true;
   const changing = expect(session.privacy(true)).rejects.toThrow('client.remoteDesktop.privacyFailed');
-  await vi.advanceTimersByTimeAsync(250); await changing;
+  await vi.advanceTimersByTimeAsync(250);
+  latest()[2]();
+  await changing;
   expect(session.closed).toBe(true);
   expect(call).toHaveBeenCalledWith('remote_desktop_stream_close', { id: 'native-lease' });
 });
 it('starts automatic native capture at maximum quality and restores it after manual settings', async () => {
-  const session = new NativeDesktopSession(DEFAULT_SETTINGS, []);
+  const session = new NativeDesktopSession(watchLocalGuiTool, DEFAULT_SETTINGS, []);
   await session.open();
   const automatic = { width: 2560, fps: 60, bitrate: 12_000_000, codec: 'h264',
     adaptiveFps: true, adaptiveResolution: true };
@@ -124,7 +133,7 @@ it('starts automatic native capture at maximum quality and restores it after man
 });
 
 it('keeps automatic scaling below the compatibility cap without changing display or saving preferences', async () => {
-  const session = new NativeDesktopSession(DEFAULT_SETTINGS, []);
+  const session = new NativeDesktopSession(watchLocalGuiTool, DEFAULT_SETTINGS, []);
   await session.open();
   call.mockClear();
   await session.update(validateSettings({ quality: 'clear', fps: 120, adaptiveResolution: true }));
@@ -140,7 +149,7 @@ it('keeps automatic scaling below the compatibility cap without changing display
 });
 
 it('requests HEVC only for receivers that advertised it', async () => {
-  const session = new NativeDesktopSession({ ...DEFAULT_SETTINGS, videoCodecs: ['h265', 'h264'] }, []);
+  const session = new NativeDesktopSession(watchLocalGuiTool, { ...DEFAULT_SETTINGS, videoCodecs: ['h265', 'h264'] }, []);
   await session.open();
   expect(call).toHaveBeenCalledWith('remote_desktop_stream_open', { request: expect.objectContaining({
     profile: expect.objectContaining({ codec: 'h265' }),
@@ -148,7 +157,7 @@ it('requests HEVC only for receivers that advertised it', async () => {
   await session.close();
 });
 beforeEach(() => {
-  vi.useFakeTimers(); call.mockReset();
+  vi.useFakeTimers(); call.mockReset(); subscriptions.watch.mockClear(); subscriptions.stop.mockClear();
   call.mockImplementation(async command => {
     if (command === 'remote_desktop_stream_available') return true;
     if (command === 'remote_desktop_open') return 'native-lease';
@@ -172,7 +181,7 @@ it.each([
     if (error === false) return false;
     throw error;
   });
-  const session = new NativeDesktopSession(DEFAULT_SETTINGS, [], undefined, diagnostic);
+  const session = new NativeDesktopSession(watchLocalGuiTool, DEFAULT_SETTINGS, [], undefined, diagnostic);
   await expect(session.open()).rejects.toBeDefined();
   const failures = diagnostic.mock.calls.filter(([event]) => event === 'desktop-failed');
   expect(failures).toHaveLength(1);
@@ -190,7 +199,7 @@ it('reports safe platform and display metadata without names, IDs or credentials
       displays: [{ id: 'private-id', name: 'private-name' }], permissions: { enabled: true } };
     return original(command, args);
   });
-  const session = new NativeDesktopSession(DEFAULT_SETTINGS,
+  const session = new NativeDesktopSession(watchLocalGuiTool, DEFAULT_SETTINGS,
     [{ urls: 'turn:private.test', username: 'private-user', credential: 'private-secret' }], undefined, diagnostic);
   await session.open();
   expect(diagnostic).toHaveBeenCalledWith('desktop-stage', expect.objectContaining({
@@ -202,17 +211,16 @@ it('reports safe platform and display metadata without names, IDs or credentials
 
 it('renews only the authenticated expiry and closes when renewal is refused', async () => {
   const expiresAt = Date.now() + 30_000;
-  const session = new NativeDesktopSession(DEFAULT_SETTINGS, [], expiresAt);
+  const session = new NativeDesktopSession(watchLocalGuiTool, DEFAULT_SETTINGS, [], expiresAt);
   await session.open();
   expect(call).toHaveBeenCalledWith('remote_desktop_open', { displayId: undefined, expiresAt });
-  await vi.advanceTimersByTimeAsync(2000);
-  expect(call).toHaveBeenCalledWith('remote_desktop_renew', { id: 'native-lease', expiresAt });
-  const original = call.getMockImplementation()!;
-  call.mockImplementation(async (command, args) => {
-    if (command === 'remote_desktop_renew') throw new Error('expired');
-    return original(command, args);
-  });
-  await vi.advanceTimersByTimeAsync(2000);
+  expect(latest()[0]).toEqual({ operation: 'remoteDesktopStatus', id: 'native-lease', expiresAt });
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(call.mock.calls.some(([command]) => command === 'remote_desktop_renew')).toBe(false);
+  await session.renew(expiresAt + 1000);
+  expect(call).toHaveBeenCalledWith('remote_desktop_renew', { id: 'native-lease', expiresAt: expiresAt + 1000 });
+  expect(latest()[0].expiresAt).toEqual(expiresAt + 1000);
+  latest()[2]();
   expect(session.closed).toBe(true);
   expect(call).toHaveBeenCalledWith('remote_desktop_stream_close', { id: 'native-lease' });
 });
@@ -222,7 +230,7 @@ it('releases a lease returned after cancellation without starting capture', asyn
   call.mockImplementation(async command => command === 'remote_desktop_stream_available'
     ? true : command === 'remote_desktop_open' ? new Promise<string>(resolve => { resolveLease = resolve; }) : undefined);
   const diagnostic = vi.fn();
-  const session = new NativeDesktopSession(DEFAULT_SETTINGS, [], undefined, diagnostic);
+  const session = new NativeDesktopSession(watchLocalGuiTool, DEFAULT_SETTINGS, [], undefined, diagnostic);
   const opening = session.open();
   const rejected = expect(opening).rejects.toThrow('连接已结束');
   await vi.advanceTimersByTimeAsync(0);
@@ -244,27 +252,49 @@ it('waits for failed encoder cleanup before allowing the fallback to open', asyn
     }
     return original(command, args);
   });
-  const session = new NativeDesktopSession(DEFAULT_SETTINGS, []);
+  const session = new NativeDesktopSession(watchLocalGuiTool, DEFAULT_SETTINGS, []);
   const opening = session.open().catch(() => { events.push('fallback'); });
   await vi.advanceTimersByTimeAsync(50); await opening;
   expect(events).toEqual(['closed', 'fallback']);
 });
 
-it('passes authenticated TURN credentials and polls without overlap', async () => {
+it('reports a native video interval only once per sender update', async () => {
+  const diagnostic = vi.fn();
+  const original = call.getMockImplementation()!;
+  call.mockImplementation(async (command, args) => command === 'remote_desktop_open'
+    ? { id: 'native-lease', displays: [{ id: 'private', name: 'private', width: 3840, height: 2160, primary: true }] }
+    : original(command, args));
+  const session = new NativeDesktopSession(watchLocalGuiTool, DEFAULT_SETTINGS, [], undefined, diagnostic);
+  await session.open();
+  for (const sample of [2, 2, 3]) {
+    latest()[1]({ closed: false, bitrate: 2_520_000, connection: 'relay', videoSender: { sample, sentBps: 2_200_000 } });
+  }
+  await session.close();
+  await vi.advanceTimersByTimeAsync(4000);
+  const samples = diagnostic.mock.calls.filter(([event]) => event === 'desktop-video');
+  expect(samples.map(([, fields]) => fields.videoSample)).toEqual([2, 3]);
+  expect(samples[0][1]).toMatchObject({
+    mode: 'relay', targetBps: 2_520_000, sentBps: 2_200_000, sourceWidth: 3840, sourceHeight: 2160,
+  });
+  expect(JSON.stringify(samples)).not.toContain('private');
+});
+
+it('passes authenticated TURN credentials and receives a single stream status subscription', async () => {
   const ice = [{ urls: 'turn:relay.test:3479', username: 'temporary', credential: 'test-only' }];
-  const session = new NativeDesktopSession(DEFAULT_SETTINGS, ice);
+  const session = new NativeDesktopSession(watchLocalGuiTool, DEFAULT_SETTINGS, ice);
   expect(await session.open()).toEqual({ sdp: 'offer', iceServers: ice });
   expect(call).toHaveBeenCalledWith('remote_desktop_stream_open', { request: expect.objectContaining({
     iceServers: [{ ...ice[0], urls: [ice[0].urls] }],
   }) });
-  let resolveStatus!: (value: { closed: boolean }) => void;
-  call.mockImplementation(command => command === 'remote_desktop_stream_status'
-    ? new Promise(resolve => { resolveStatus = resolve; }) : Promise.resolve(undefined));
+  const notify = latest()[1];
   await vi.advanceTimersByTimeAsync(20_000);
-  expect(call.mock.calls.filter(([command]) => command === 'remote_desktop_stream_status')).toHaveLength(1);
-  session.close(); resolveStatus({ closed: false });
+  expect(subscriptions.watch).toHaveBeenCalledOnce();
+  expect(call.mock.calls.some(([command]) => command === 'remote_desktop_stream_status')).toBe(false);
+  await session.close();
+  notify({ closed: false });
   await vi.advanceTimersByTimeAsync(20_000);
-  expect(call.mock.calls.filter(([command]) => command === 'remote_desktop_stream_status')).toHaveLength(1);
+  expect(subscriptions.stop).toHaveBeenCalledOnce();
+  expect(subscriptions.watch).toHaveBeenCalledOnce();
 });
 
 it('opens the selected screen, returns discovery and waits for native close before another screen opens', async () => {
@@ -276,7 +306,7 @@ it('opens the selected screen, returns discovery and waits for native close befo
     if (command === 'remote_desktop_stream_close') return new Promise<void>(resolve => { release = resolve; });
     return original(command, args);
   });
-  const session = new NativeDesktopSession({ ...DEFAULT_SETTINGS, displayId: display.id }, []);
+  const session = new NativeDesktopSession(watchLocalGuiTool, { ...DEFAULT_SETTINGS, displayId: display.id }, []);
   expect(await session.open()).toMatchObject({ displays: [display], displayId: display.id });
   expect(call).toHaveBeenCalledWith('remote_desktop_open', { displayId: display.id });
   let closed = false;

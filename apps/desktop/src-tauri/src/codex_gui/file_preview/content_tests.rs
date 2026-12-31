@@ -15,6 +15,24 @@ fn workbooks_stream_from_the_scoped_url_without_decoding_binary_as_text() {
 }
 
 #[test]
+fn presentations_are_streamed_without_reading_binary_data_as_text() {
+    let directory = tempfile::tempdir().unwrap();
+    for name in ["年报.PPT", "季度进度.pPtX"] {
+        let path = directory.path().join(name);
+        let bytes = b"\0\xff\0\xff";
+        std::fs::write(&path, bytes).unwrap();
+        let data = load(&path).unwrap().unwrap();
+        assert_eq!(data.kind, PreviewKind::Presentation);
+        assert_eq!(data.size, Some(bytes.len() as u64));
+        assert!(data.text.is_none());
+        assert_eq!(serde_json::to_value(data).unwrap()["kind"], "presentation");
+    }
+    let path = directory.path().join("slides.pptx.exe");
+    std::fs::write(&path, b"\0\xff").unwrap();
+    assert!(load(&path).unwrap().is_none());
+}
+
+#[test]
 fn large_html_opens_without_materializing_source_in_the_preview_reply() {
     let directory = tempfile::tempdir().unwrap();
     for (name, size) in [

@@ -7,7 +7,11 @@ import type { ProxySessionLatencySummary } from "../types";
 import { EMPTY_PROXY_CONVERSATION_METRICS } from "../utils/proxyConversationMetrics";
 import { useRecentProxyConversationMetrics } from "./useRecentProxyConversationMetrics";
 
+import { updates } from "../remoteChat/toolFeed.fixture";
 vi.mock("../api/backend", () => ({ loadRecentProxySessionLatency: vi.fn() }));
+vi.mock("../api/guiToolUpdates", async () => ({
+  watchLocalGuiTool: (await import("../remoteChat/toolFeed.fixture")).initialAndUpdates,
+}));
 vi.mock('../../../../shared/platform/localBackend', async () => await import('../api/backend'));
 
 function Metrics({ enabled = true }: { enabled?: boolean }) {
@@ -15,7 +19,7 @@ function Metrics({ enabled = true }: { enabled?: boolean }) {
   return <span>{summary.totalOutputTokens}</span>;
 }
 
-describe("recent conversation metric polling", () => {
+describe("recent conversation metric subscription", () => {
   let container: HTMLDivElement;
   let root: Root;
   beforeEach(() => {
@@ -42,15 +46,16 @@ describe("recent conversation metric polling", () => {
     await act(async () => finish({ ...EMPTY_PROXY_CONVERSATION_METRICS, totalOutputTokens: 300 }));
     expect(container.textContent).toBe("300");
     await act(async () => vi.advanceTimersByTimeAsync(2_000));
-    expect(loadRecentProxySessionLatency).toHaveBeenCalledTimes(2);
+    expect(loadRecentProxySessionLatency).toHaveBeenCalledTimes(1);
     await act(async () => root.render(null));
-    await act(async () => finish({ ...EMPTY_PROXY_CONVERSATION_METRICS, totalOutputTokens: 600 }));
+    await act(async () => updates.push("recentLatency", { ...EMPTY_PROXY_CONVERSATION_METRICS, totalOutputTokens: 600 }));
+    expect(updates.watches.size).toBe(0);
     await act(async () => vi.advanceTimersByTimeAsync(4_000));
-    expect(loadRecentProxySessionLatency).toHaveBeenCalledTimes(2);
+    expect(loadRecentProxySessionLatency).toHaveBeenCalledTimes(1);
     expect(container.textContent).toBe("");
   });
 
-  it("polls only while the account toolbar shows the heatmap", async () => {
+  it("subscribes only while the account toolbar shows the heatmap", async () => {
     vi.mocked(loadRecentProxySessionLatency).mockResolvedValue(EMPTY_PROXY_CONVERSATION_METRICS);
     await act(async () => root.render(<Metrics enabled={false} />));
     await act(async () => vi.advanceTimersByTimeAsync(4_000));
@@ -68,9 +73,10 @@ describe("recent conversation metric polling", () => {
       .mockResolvedValueOnce({ ...EMPTY_PROXY_CONVERSATION_METRICS, totalOutputTokens: 600 });
     await act(async () => root.render(<Metrics />));
     expect(container.textContent).toBe("300");
-    await act(async () => vi.advanceTimersByTimeAsync(2_000));
+    await act(async () => root.render(<Metrics enabled={false} />));
+    await act(async () => root.render(<Metrics />));
     expect(container.textContent).toBe("0");
-    await act(async () => vi.advanceTimersByTimeAsync(2_000));
+    await act(async () => updates.push("recentLatency", { ...EMPTY_PROXY_CONVERSATION_METRICS, totalOutputTokens: 600 }));
     expect(container.textContent).toBe("600");
   });
 });

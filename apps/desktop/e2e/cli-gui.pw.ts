@@ -3,7 +3,7 @@ import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { createCliGuiFixture, sidebarCodexThread } from './cli-gui-fixture';
 
-import { localBackend } from './cli-gui-support';
+import { chooseFixtureProject, localBackend } from './cli-gui-support';
 
 const evidence = resolve('../../.codex-tmp/cli-install-composer-evidence');
 
@@ -70,8 +70,7 @@ for (const mode of ['local', 'remote', 'web']) {
           'https://code.claude.com/docs/en/setup#install-claude-code');
         await page.locator('header.workspace-toolbar').getByRole('button', { name: '更新 CLI', exact: true }).click();
         await expect(page.getByRole('link', { name: 'Claude Code 官方安装说明' })).not.toBeVisible();
-        await page.locator('.cli-gui-codex-content [data-project-bar] button[aria-haspopup="menu"]').first().click();
-        await page.getByRole('menuitemradio', { name: 'Remote AI', exact: true }).click();
+        await chooseFixtureProject(page);
         await expect(page.locator('.cli-gui-codex-content button').filter({ hasText: 'GPT-6' })).toBeVisible();
         await page.getByRole('textbox', { name: /^(聊天)?消息$/ }).fill('请检查共享组件并补充项目说明。');
         await page.getByRole('button', { name: '发送消息', exact: true }).click();

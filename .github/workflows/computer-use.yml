@@ -39,8 +39,8 @@ jobs:
       matrix:
         runner: [macos-15, macos-15-intel]
     runs-on: ${{ matrix.runner }}
-    # Cold Intel compilation took 40 minutes before tests; leave room for checks and cache publication.
-    timeout-minutes: ${{ matrix.runner == 'macos-15-intel' && 60 || 45 }}
+    # A cold Intel build can spend 38 minutes on setup and linting, then 26 minutes compiling tests.
+    timeout-minutes: ${{ matrix.runner == 'macos-15-intel' && 90 || 45 }}
     env:
       # Keep debug assertions, but avoid archiving full debug symbols for CI dependencies.
       CARGO_PROFILE_DEV_DEBUG: '0'
@@ -60,6 +60,7 @@ jobs:
           cache: npm
       - name: Initialize shared sources
         run: git submodule update --init shared
+      - run: node scripts/i18n-workspace.mjs
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy

@@ -95,10 +95,10 @@ it('keeps a stale snapshot on failure and drops it when a new device connects', 
     .mockRejectedValueOnce(new Error('offline')).mockReturnValueOnce(new Promise(done => { release = done; }));
   await show(read);
   expect(result.stale).toBe(false);
-  await advance(2000);
+  await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
   expect(result.stale).toBe(true);
   expect(result.byParent.get('parent')).toEqual([agent]);
-  await advance(2000);
+  await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
   await show(async () => [{ ...agent, id: 'replacement' }]);
   expect(result.stale).toBe(false);
   await act(async () => release([agent]));

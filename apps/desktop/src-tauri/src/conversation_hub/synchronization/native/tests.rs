@@ -149,6 +149,8 @@ fn job(offset: u64) -> Job {
         cancelled: AtomicBool::new(false),
         interrupt: Notify::new(),
         finished: Notify::new(),
+        changed: Notify::new(),
+        watching: Mutex::new(()),
         started: Instant::now(),
     }
 }

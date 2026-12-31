@@ -39,6 +39,25 @@ function server(retain: (entry: BrowserRecord) => boolean = () => true) {
 }
 
 describe('browser account data', () => {
+  it('waits for a pushed document or reconnected session after a failed read', async () => {
+    vi.useFakeTimers();
+    const cloud = server(), channel = cloud.connect();
+    const exchange = vi.spyOn(channel, 'exchange').mockRejectedValueOnce(new Error('unavailable'));
+    const store = new BrowserDataStore('alice', memory(), channel);
+    stops.push(store.start());
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(store.snapshot().status).toBe('offline');
+    expect(exchange).toHaveBeenCalledTimes(1);
+    channel.receive({ type: 'browser-data', document: cloud.document() });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(store.snapshot()).toMatchObject({ hydrated: true, status: 'synced' });
+    expect(exchange).toHaveBeenCalledTimes(1);
+    channel.disconnect();
+    channel.ready(true);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(exchange).toHaveBeenCalledTimes(2);
+  });
+
   it('keeps a visit omitted by a slow server clock searchable through restart and retry', async () => {
     vi.useFakeTimers();
     const cloud = server(entry => entry.kind !== 'visit' || entry.at <= Date.now() - 100);

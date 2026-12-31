@@ -118,10 +118,6 @@ fn write_proxy_account_state<R: Runtime>(
             restore_account_switch_state(paths, original.clone(), "account switch rollback");
             return Err(error);
         }
-        if let Err(error) = crate::providers::sync_local_proxy_openai_auth(&target) {
-            restore_account_switch_state(paths, original.clone(), "account switch rollback");
-            return Err(error);
-        }
     }
     Ok(())
 }

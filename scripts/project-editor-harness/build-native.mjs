@@ -12,8 +12,9 @@ const services = resolve(evidence, 'native-services');
 mkdirSync(services, { recursive: true });
 for (const file of ['project_editor.rs', 'local_file.rs']) copyFileSync(resolve(source, file), resolve(services, file));
 cpSync(resolve(source, 'project_editor'), resolve(services, 'project_editor'), { recursive: true });
+const adapters = resolve(import.meta.dirname, 'src/codex_gui.rs');
 writeFileSync(resolve(services, 'mod.rs'), 'mod project_editor;\nmod local_file;\n'
-  + readFileSync(resolve(import.meta.dirname, 'src/codex_gui.rs'), 'utf8'));
+  + `include!(${JSON.stringify(adapters)});\n`);
 const deps = resolve(root, 'apps/desktop/src-tauri/target/debug/deps');
 const newest = paths => paths.sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0];
 const arguments_ = ['--edition', '2021', resolve(import.meta.dirname, 'native-probe.rs'),

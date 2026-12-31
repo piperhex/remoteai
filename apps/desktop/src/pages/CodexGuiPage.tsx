@@ -35,6 +35,7 @@ import { canForkConversation } from "./codexGui/forkConversation";
 import { ThreadSidebar, threadTitle } from "./codexGui/ThreadSidebar";
 import { Composer, type ComposerHandle } from "./codexGui/Composer";
 import { ChatFileReferencesProvider } from '../../../../shared/chat/ChatFileReferences';
+import { WebhookDraftContext } from '../../../../shared/webhooks/useWebhookDraft';
 import { ImageAnnotationsProvider } from '../../../../shared/chat/ImageAnnotations';
 import { Messages } from "./codexGui/Messages";
 import { ConversationRetryProvider } from "./codexGui/ConversationRetryProvider";
@@ -44,6 +45,12 @@ import { CliVersionMenu, Installer } from "../../../../shared/conversation/Insta
 import { GuiSetupAlerts } from "./codexGui/GuiSetupAlerts";
 import { useCliInstaller } from "./codexGui/useCliInstaller";
 import { DetailsWorkspace } from "../../../../shared/conversation/DetailsWorkspace";
+import { SideChatWorkspace } from '../../../../shared/conversation/sideChat/SideChatWorkspace';
+import { PROJECT_PREFIX } from '../../../../shared/remote-chat/projectComputer';
+import { dictationClient } from './codexGui/dictation/client';
+import { readClipboardImages } from './codexGui/clipboardImages';
+import { readDroppedFiles, subscribeFileDrop } from './codexGui/fileDrop';
+import { guiApi } from '../../../../shared/conversation/api';
 import { ConversationChangesButton } from "../../../../shared/conversation/ConversationChangesButton";
 import { useGuiLayout } from "./codexGui/useGuiLayout";
 import { useConversationReadState } from "./codexGui/useConversationReadState";
@@ -74,6 +81,7 @@ const TerminalPanel = lazy(() => import("../../../../shared/terminal/views/Termi
 type CodexGuiPageProps = {
   phone?: import('../../../../shared/remote-chat/devices').ChatComputer;
   acceptBrowserAnnotation?: boolean;
+  acceptReference?: boolean;
   active: boolean; accountPicker: ReactNode; providers: Provider[]; aggregateApis: AggregateApi[];
   windowControls?: ReactNode; plugins: Omit<SkillsMarketPageProps, "active">;
   hostPicker?: ReactNode; accountRequired?: boolean;
@@ -94,7 +102,8 @@ export function CodexGuiPage(props: CodexGuiPageProps) {
   </CliGuiProvider>;
 }
 
-function Workspace({ active, acceptBrowserAnnotation, accountPicker, windowControls, plugins, hostPicker, notificationTarget, syncComputers,
+function Workspace({ active, acceptBrowserAnnotation, acceptReference, accountPicker, windowControls, plugins,
+  hostPicker, notificationTarget, syncComputers,
   focused, onToggleFocus, accountRequired: missingAccount = false }: CodexGuiPageProps & GuiFocusMode) {
   const language = useGuiLanguage();
   const cli = useCliGui()!;
@@ -103,7 +112,8 @@ function Workspace({ active, acceptBrowserAnnotation, accountPicker, windowContr
   const skinStyle = useDreamSkin(active);
   const [controller] = useState(getGuiController);
   const [view, setView] = useState<GuiView>("conversation");
-  const { state, visible } = useVisibleGuiState(controller, active, acceptBrowserAnnotation);
+  const observeDraft = acceptBrowserAnnotation || acceptReference;
+  const { state, visible } = useVisibleGuiState(controller, active, observeDraft);
   const hub = useLocalAgentHub(state, controller);
   const external = hub.external && view === "conversation";
   const conversationActive = visible && view === "conversation";
@@ -117,7 +127,14 @@ function Workspace({ active, acceptBrowserAnnotation, accountPicker, windowContr
     void controller.select(threadId);
   };
   const composer = useRef<ComposerHandle>(null);
-  useOpenNotifiedThread({ target: notificationTarget, ready: active && state.connection === "ready", controller,
+  useOpenNotifiedThread({ target: notificationTarget, controller,
+    ready: active && state.connection === "ready"
+      && (!notificationTarget?.draft || (!state.sending && !cli.state.busy && !state.phone)),
+    newDraft: cwd => {
+      cli.controller.newConversation(cwd);
+      controller.newConversation();
+      controller.setProject(cwd);
+    },
     showConversation: () => { cli?.controller.showCodex(); setView("conversation"); } });
   const [collapsed, setCollapsed] = useState(() => window.innerWidth < 900);
   const accounts = useOpenGuiAccountMenu(() => setCollapsed(false));
@@ -127,9 +144,9 @@ function Workspace({ active, acceptBrowserAnnotation, accountPicker, windowContr
   useTitleSettings(active, controller.titles.settings);
   useEffect(() => {
     if (isDesktopApp || !installer.version) return;
-    if (active || acceptBrowserAnnotation) void controller.connect();
+    if (active || observeDraft) void controller.connect();
     else controller.suspend();
-  }, [active, acceptBrowserAnnotation, controller, installer.version]);
+  }, [active, observeDraft, controller, installer.version]);
   const { visible: current, project, cwd: workspaceProject } = hub;
   const thread = hub.thread;
   const { codexActions } = hub;
@@ -166,6 +183,14 @@ function Workspace({ active, acceptBrowserAnnotation, accountPicker, windowContr
     <ImageAnnotationsProvider shareWithParent={acceptBrowserAnnotation}>
     <DetailsWorkspace readSavedReview={localGitClient.savedReview} active={workspaceActive}
       selected={hub.id}>
+    {!hub.external && !hub.state.origin && !state.archived && <SideChatWorkspace
+      client={guiApi} parentId={hub.codexId} connected={state.connection === 'ready'} models={state.models}
+      accessSupported={!workspaceProject.startsWith(PROJECT_PREFIX)} dictation={dictationClient}
+      refreshModels={() => controller.refreshModels().catch(controller.report)}
+      readClipboardImages={isDesktopApp ? readClipboardImages : undefined}
+      nativeFileDrop={isDesktopApp ? { subscribe: subscribeFileDrop, readFiles: readDroppedFiles } : undefined}
+      cwd={state.selected ? state.projectOverrides[state.selected] : undefined} settings={state.settings} />}
+    <WebhookDraftContext.Provider value={notificationTarget?.draft}>
     <ChatFileReferencesProvider>
     <div className={`${styles.page} ${collapsed ? styles.collapsed : ""}`}
       data-dream-skin={skinStyle ? "true" : undefined} style={skinStyle}>
@@ -205,11 +230,13 @@ function Workspace({ active, acceptBrowserAnnotation, accountPicker, windowContr
           onOpen={() => setView('conversation')} />
       </header>
       <div className="cli-gui-codex-content" data-engine={hub.engine}>
-      {cli.state.error && <Alert className={styles.error} message={cliErrorText(cli.state.error)}
-        type="error" closable onClose={() => cli.controller.patch({ error: '' })} />}
       {accountRequired && view === 'conversation' && installer.version && <GuiAccountNotice className={styles.error} />}
-      {error && <Alert className={styles.error} message={formatRemoteError(language, error)}
-        type="error" closable onClose={controller.clearError} />}
+      {(cli.state.error || error) && <div className={view === 'conversation' ? styles.conversationErrors : undefined}>
+        {cli.state.error && <Alert className={styles.error} message={cliErrorText(cli.state.error)}
+          type="error" closable onClose={() => cli.controller.patch({ error: '' })} />}
+        {error && <Alert className={styles.error} message={formatRemoteError(language, error)}
+          type="error" closable onClose={controller.clearError} />}
+      </div>}
       <GuiSetupAlerts computerUseSetup={state.computerUseSetup} computerUseProgress={state.computerUseProgress}
         unattendedSetup={state.unattendedSetup} />
       {navigationApproval && <button className={styles.pendingBanner} onClick={() => {
@@ -238,8 +265,9 @@ function Workspace({ active, acceptBrowserAnnotation, accountPicker, windowContr
           onLoadOlder={hub.attached ? async () => { await hub.loadOlder(); return undefined; }
             : controller.loadOlderHistory}
           retry={state.capacityRetry} onCancelRetry={() => controller.capacityRetry.cancel()}
-          editCwd={state.selected ? state.projectOverrides[state.selected] : undefined}
-          onEdit={codexActions ? controller.messageEditor.submit : undefined} editDisabled={!canEditMessage(state)}
+          editCwd={hub.cliEditor?.cwd ?? (state.selected ? state.projectOverrides[state.selected] : undefined)}
+          onEdit={codexActions ? controller.messageEditor.submit : hub.cliEditor?.submit}
+          editDisabled={hub.cliEditor?.disabled ?? !canEditMessage(state)}
           onDelete={codexActions ? controller.messageEditor.remove : undefined}
           onFork={codexActions && !hub.attached ? controller.forkConversation : undefined}
           forkDisabled={!canForkConversation(state)}
@@ -256,6 +284,7 @@ function Workspace({ active, acceptBrowserAnnotation, accountPicker, windowContr
               || Boolean(state.deleting) || state.compacting === state.selected} />
           <Composer ref={composer} hub={hub} state={hub.view} controller={controller} active={conversationActive}
             acceptBrowserAnnotation={acceptBrowserAnnotation}
+            acceptReference={acceptReference && view === 'conversation'}
             hostPicker={hostPicker} cliVersion={installer.version}
             chooseAccount={accountRequired && !external ? accounts.open : undefined} />
         </>} /></ConversationRetryProvider>}
@@ -268,7 +297,7 @@ function Workspace({ active, acceptBrowserAnnotation, accountPicker, windowContr
       </Suspense>}
     </div>
     </div>
-  </ChatFileReferencesProvider></DetailsWorkspace></ImageAnnotationsProvider>
+  </ChatFileReferencesProvider></WebhookDraftContext.Provider></DetailsWorkspace></ImageAnnotationsProvider>
   </TerminalWorkspaceProvider>
   </WorkspaceOperationContext.Provider></DiffTextContext.Provider></ImageAiContext.Provider>
   </DesktopUsageContext.Provider></ToolDetailsContext.Provider></ImageLoaderContext.Provider>;

@@ -37,7 +37,7 @@ export function RemoteCommandCard({ homeId, active, onBusyChange }: Props) {
     </div>
     <div className="skill-card-body">
       <div className="skill-card-title"><h3>{uiText("client.desktopBuiltinPlugins.remoteCommands")}</h3></div>
-      <p>{uiText("client.desktopBuiltinPlugins.letsAiRunCommandsAndTroubleshootAcrossComputersSignedIn")}</p>
+      <p className="skill-card-access">{uiText("client.remoteCommand.desktopAccess")}</p>
       <div className={styles.status} role="status">{statusText(status)}</div>
       {error && <div className={styles.error} role="alert">{displayError(error)}</div>}
       <div className="skill-card-meta"><span>Remote AI</span><span>{uiText("client.desktopBuiltinPlugins.remoteDiagnostics")}</span></div>

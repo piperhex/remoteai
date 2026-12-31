@@ -13,8 +13,8 @@ export function loadGrouping() {
   catch { return readGrouping(undefined); }
 }
 
-function saveGrouping(grouping: Grouping) {
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(grouping)); }
+export function saveGrouping(grouping: Grouping, storage?: Pick<Storage, 'setItem'>) {
+  try { (storage ?? localStorage).setItem(STORAGE_KEY, JSON.stringify(grouping)); }
   catch { throw new Error('client.groups.saveFailed'); }
 }
 

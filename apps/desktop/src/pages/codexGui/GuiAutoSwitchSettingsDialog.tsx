@@ -21,11 +21,15 @@ import { invoke } from '../../api/backend';
 import { GuiAutoSwitchPanel } from "./GuiAutoSwitchPanel";
 import { GuiAppearanceSettings } from "../../../../../shared/conversation/GuiAppearanceSettings";
 import { GuiMessageSettings } from "../../../../../shared/conversation/GuiMessageSettings";
+import { hasLocalBackend } from "../../../../../shared/platform/localBackend";
+import { LocalAgentSetting } from "./remote/LocalAgentSetting";
 import { P2pSettingsPanel } from "../../../../../shared/conversation/P2pSettingsPanel";
 import { localP2p } from "../../remoteChat/p2pSettings";
 import { GuiThemeSettings } from "./GuiThemeSettings";
 import { GuiSkinSettings } from "./GuiSkinSettings";
 import { GuiSystemPromptSettings } from "./GuiSystemPromptSettings";
+import { ProxyTransportSettings } from "../../../../../shared/conversation/ProxyTransportSettings";
+import { proxySettings } from "../../api/proxySettings";
 import { GuiModelContextSettings } from "./GuiModelContextSettings";
 import styles from "./GuiAutoSwitchSettingsDialog.module.less";
 
@@ -44,6 +48,7 @@ const localHome: HomeClient = {
 
 const sections = [
   { key: "accounts", label: "client.workspaceSettings.automaticAccountSwitching", icon: ArrowLeftRight },
+  { key: "proxy", label: "client.proxyWebSocket.tab", icon: Settings2 },
   { key: "images", label: "client.imageGeneration.title", icon: ImagePlus },
   { key: "home", label: "client.agentHubHome.title", icon: FolderOpen },
   { key: "codexConfig", label: "nav.codexConfig", icon: FileSliders },
@@ -52,7 +57,7 @@ const sections = [
   { key: "p2p", label: "client.p2p.tab", icon: Network },
   { key: "appearance", label: "client.workspaceSettings.appearance.785d65", icon: Type },
   { key: "theme", label: "client.configLabels.theme", icon: Palette },
-  { key: "skin", label: "client.workspaceSettings.theme", icon: Image },
+  { key: "skin", label: "client.workspaceSettings.skinTab", icon: Image },
   { key: "systemPrompts", label: "client.workspaceSettings.systemPrompts", icon: MessageSquareText },
 ] as const;
 
@@ -86,13 +91,15 @@ export function GuiAutoSwitchSettingsDialog({
   };
   const panels = {
     accounts: accountPanel(),
+    proxy: tab === "proxy" && <ProxyTransportSettings api={client ?? proxySettings}
+      scope={client ? undefined : 'agentHub'} />,
     images: tab === 'images' && <ImageAccountSettings api={client ? client.images : localImages}
       privacyMode={privacyMode} textOnly={textOnly} />,
     home: tab === "home" && <AgentHubHomeSettings client={client ? client.home : localHome} />,
     codexConfig: tab === "codexConfig" &&
       <CodexConfigEditor client={client ? client.codexConfig : agentHubCodexConfig} />,
     context: tab === "context" && <GuiModelContextSettings api={client?.context} />,
-    messages: <GuiMessageSettings />,
+    messages: <><GuiMessageSettings />{tab === "messages" && hasLocalBackend && <LocalAgentSetting />}</>,
     p2p: tab === "p2p" && <P2pSettingsPanel local={localP2p} remote={client?.p2p} />,
     appearance: <GuiAppearanceSettings />,
     theme: <GuiThemeSettings />,
@@ -122,8 +129,7 @@ export function GuiAutoSwitchSettingsDialog({
       </>}</div>
     </div>}>
     <Tabs activeKey={tab} onChange={setTab} tabPosition={screens.md ? "left" : "top"} className={styles.tabs}
-      items={sections.filter(({ key }) => !client || (key !== 'theme' && key !== 'skin'))
-        .map(({ key, label, icon: Icon }) => ({ key, disabled: editor.saving,
+      items={sections.map(({ key, label, icon: Icon }) => ({ key, disabled: editor.saving,
         label: <span className={styles.navLabel}><Icon size={17} strokeWidth={1.7} aria-hidden="true" />
           {key === "codexConfig" ? desktopText[language][label] : displayText(label)}</span>,
         children: key === "codexConfig" || key === "p2p" ? panels[key] : section(key),

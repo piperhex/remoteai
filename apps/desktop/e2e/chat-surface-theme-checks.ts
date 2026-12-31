@@ -21,7 +21,9 @@ export async function assertSurfaceReadable(nodes: Locator) {
       return .2126 * red + .7152 * green + .0722 * blue;
     };
     const background = luminance(context.getImageData(0, 0, 1, 1).data);
-    context.fillStyle = getComputedStyle(element).color;
+    const style = getComputedStyle(element);
+    context.globalAlpha = Number(style.opacity);
+    context.fillStyle = style.color;
     context.fillRect(0, 0, 1, 1);
     const foreground = luminance(context.getImageData(0, 0, 1, 1).data);
     return { text: element.textContent, contrast: (Math.max(background, foreground) + .05)
@@ -39,8 +41,12 @@ async function checkHealth(page: Page, info: TestInfo) {
   const panel = page.locator('.connection-health-sheet');
   await expect(panel.locator('.connection-health-direct')).toBeVisible();
   await expect(panel).not.toHaveClass(/ant-zoom-(appear|enter)/);
-  await assertSurfaceReadable(panel.locator('strong, h3, dt, dd span, p'));
-  await page.screenshot({ path: info.outputPath('connection-health.png') });
+  const transport = panel.locator('.connection-health-direct h3 .connection-health-transport');
+  const mesh = new URL(page.url()).searchParams.get('transport') === 'mesh';
+  await expect(transport).toHaveText(mesh ? 'EasyTier' : 'WebRTC');
+  await assertSurfaceReadable(panel.locator('strong, h3, .connection-health-transport, dt, dd span, p'));
+  await transport.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('connection-health.png'), caret: 'initial' });
   await page.getByRole('button', { name: '关闭', exact: true }).click();
 }
 
@@ -66,6 +72,15 @@ async function checkComputers(page: Page, info: TestInfo, local: boolean) {
   await expect(panel).toBeHidden();
 }
 
+function optionColors(option: Locator) {
+  return option.evaluate(node => {
+    const { backgroundColor, boxShadow } = getComputedStyle(node);
+    const title = getComputedStyle(node.querySelector('strong')!).color;
+    const detail = getComputedStyle(node.querySelector('strong + small')!).color;
+    return { backgroundColor, boxShadow, title, detail };
+  });
+}
+
 async function checkCommands(page: Page, info: TestInfo, local: boolean) {
   const input = page.getByRole('textbox', { name: local ? '消息' : '聊天消息', exact: true });
   await input.fill('/');
@@ -73,7 +88,31 @@ async function checkCommands(page: Page, info: TestInfo, local: boolean) {
   if (local) await input.press('ArrowDown');
   await expect(selected).toContainText('目标');
   await assertSurfaceReadable(selected.locator('strong, small'));
-  await page.screenshot({ path: info.outputPath('command-selected.png') });
+  await page.screenshot({ path: info.outputPath('command-selected.png'), caret: 'initial' });
+  const commandColors = await optionColors(selected);
+  const options = page.getByRole(local ? 'option' : 'menuitem');
+  const skill = options.filter({ hasText: 'code-review' });
+  await skill.hover();
+  const hoverColors = await optionColors(skill);
+  for (const [trigger, first, second, name] of [
+    [local ? '/review' : '$', 'code-review', 'design-review', 'skills'],
+    ['%', 'docs', 'README.md', 'file'],
+    ['@', '首页设计方案', '检查界面布局', 'conversation'],
+  ]) {
+    await input.fill(trigger);
+    await expect(selected).toContainText(first);
+    const next = options.filter({ hasText: second });
+    await next.hover();
+    expect(await optionColors(selected), `${name} selection`).toEqual(commandColors);
+    expect(await optionColors(next), `${name} hover`).toEqual(hoverColors);
+    await assertSurfaceReadable(selected.locator('strong, small'));
+    await assertSurfaceReadable(next.locator('strong, small'));
+    await page.screenshot({ path: info.outputPath(`${name}-selected-hover.png`), caret: 'initial' });
+    await input.press('ArrowDown');
+    await expect(selected).toContainText(second);
+    await input.press('Escape');
+    await expect(selected).toHaveCount(0);
+  }
   await input.fill('/design-review');
   await expect(selected).toContainText('design-review');
   await selected.hover();

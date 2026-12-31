@@ -1,11 +1,11 @@
 import { expect, test } from '@playwright/test';
+import { diagnosticsUpdates, sessions } from './diagnostics-updates';
 
 for (const mode of ['desktop-local', 'hosted-web'] as const) {
-  test(`${mode}: interaction and polling continue while cloud sync is pending`, async ({ page }) => {
+  test(`${mode}: interaction and session pushes continue while cloud sync is pending`, async ({ page }) => {
     let release = () => {};
     const gate = new Promise<void>(resolve => { release = resolve; });
     let syncCalls = 0;
-    let polls = 0;
     const errors: string[] = [];
     page.on('pageerror', error => errors.push(error.message));
     const invoke = async (command: string): Promise<unknown> => {
@@ -13,12 +13,7 @@ for (const mode of ['desktop-local', 'hosted-web'] as const) {
       if (command === 'get_cloud_auth_state') return { enabled: true, authenticated: true, userId: 'fixture' };
       if (command === 'list_accounts') return [];
       if (command === 'get_app_info') return { version: 'test', codexHome: 'C:/fixture' };
-      if (command === 'list_proxy_sessions') {
-        polls++;
-        return [{ id: 'active', client: 'codex_switch_gui', connectedAt: 1, lastSeenAt: 1,
-          activeRequests: 1, requestCount: polls, totalTokens: 0, inputTokens: 0,
-          outputTokens: 0, reasoningTokens: 0, cachedTokens: 0 }];
-      }
+      if (command === 'list_proxy_sessions') return [];
       return 1;
     };
     if (mode === 'desktop-local') {
@@ -28,20 +23,11 @@ for (const mode of ['desktop-local', 'hosted-web'] as const) {
         const body = (await response.text()).replace('<meta name="codex-switch-runtime" content="hosted">', '');
         await route.fulfill({ response, body });
       });
-      await page.exposeFunction('credentialFixtureInvoke', invoke);
-      await page.addInitScript(() => {
-        Object.defineProperty(window, '__TAURI_INTERNALS__', { value: {
-          invoke: (command: string) => Reflect.get(window, 'credentialFixtureInvoke')(command),
-          transformCallback: () => 1, unregisterCallback: () => {},
-          metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
-        } });
-      });
-    } else {
-      await page.route('**/__codex_switch__/api/invoke', async route => {
-        const { command } = route.request().postDataJSON() as { command: string };
-        await route.fulfill({ json: { ok: true, result: await invoke(command) } });
-      });
     }
+    const feed = await diagnosticsUpdates(page, {
+      native: mode === 'desktop-local', invoke,
+      snapshot: input => input.operation === 'proxySessions' ? sessions(1) : undefined,
+    });
     await page.route('https://fonts.googleapis.com/**', route => route.abort());
     try {
       await page.goto('/e2e/responsiveness-harness.html');
@@ -55,18 +41,27 @@ for (const mode of ['desktop-local', 'hosted-web'] as const) {
       });
       await expect.poll(() => syncCalls).toBe(1);
       await expect(page.locator('body')).toHaveAttribute('data-authenticated', 'true');
+      await expect(page.getByText('Session 1', { exact: true })).toBeVisible();
       await page.getByLabel('Draft').fill('Editing during a slow cloud sync');
       for (let count = 0; count < 5; count++) {
         await page.getByRole('button', { name: `Click ${count}`, exact: true }).click({ timeout: 2_000 });
       }
-      await expect.poll(() => polls).toBeGreaterThanOrEqual(3);
+      for (const count of [2, 3]) {
+        await feed.push('proxySessions', sessions(count));
+        await expect(page.getByText('Session ' + count, { exact: true })).toBeVisible();
+      }
+      await page.waitForTimeout(2_100);
+      expect(feed.commands).not.toContain('list_proxy_sessions');
+      expect(feed.count('proxySessions')).toBe(1);
       await expect(page.locator('body')).toHaveAttribute('data-cloud-sync', 'pending');
       await page.screenshot({ path: `../../.codex-tmp/task-b-${mode}-cloud-pending.png` });
       release();
       await expect(page.locator('body')).toHaveAttribute('data-cloud-sync', 'done');
       await expect(page.getByLabel('Draft')).toHaveValue('Editing during a slow cloud sync');
       expect(errors).toEqual([]);
-      console.info({ mode, syncCalls, polls });
+      await page.getByRole('button', { name: 'Toggle sessions' }).click();
+      await expect.poll(() => feed.count('proxySessions')).toBe(0);
+      expect(feed.commands).not.toContain('list_proxy_sessions');
     } finally { release(); }
   });
 }

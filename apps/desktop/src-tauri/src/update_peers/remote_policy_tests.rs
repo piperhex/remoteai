@@ -2,6 +2,26 @@ use super::*;
 use crate::update_peers::policy::SharingScope;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
+#[tokio::test]
+async fn pushed_policy_survives_reconnect_but_cannot_enable_sharing_for_another_server() {
+    let policy = Policy::new();
+    let settings = Policy::testing().preferences();
+    let base = "https://first.example/";
+    let other = "https://second.example/";
+    let mut source = Some((base.to_owned(), Source::Pushed(settings.clone())));
+    policy.select_server(Some(base.to_owned()));
+    apply(&policy, base, &mut source).await.unwrap();
+    assert_eq!(policy.preferences(), settings);
+    policy.select_server(Some(other.to_owned()));
+    apply(&policy, other, &mut source).await.unwrap();
+    assert!(!policy.allows_download());
+    policy.select_server(Some(base.to_owned()));
+    apply(&policy, base, &mut source).await.unwrap();
+    assert_eq!(policy.preferences(), settings);
+    apply(&policy, base, &mut None).await.unwrap();
+    assert!(!policy.allows_download());
+}
+
 async fn response(bodies: Vec<String>) -> (String, tokio::task::JoinHandle<()>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}/api", listener.local_addr().unwrap());

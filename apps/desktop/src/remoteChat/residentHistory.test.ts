@@ -68,6 +68,40 @@ it('reserves overlap for the current cursor even when the byte limit is reached 
   expect(timelineRequestErrors(source.turns[0])).toHaveLength(1);
 });
 
+it.each([false, true])('includes list indices and the partial turn marker in the content limit (older=%s)', older => {
+  const items = Array.from({ length: HISTORY_ENTRY_LIMIT }, (_, i) =>
+    ({ id: String(i).padStart(3, '0'), type: 'agentMessage', text: '' }));
+  const wrap = (rows: typeof items) => ({ ...thread, turns: [{ ...thread.turns![0], items: rows }] });
+  const remaining = HISTORY_CONTENT_CHARS - historyChars(wrap(items));
+  const filled = items.map((item, i) => ({ ...item, text: 'a'.repeat(
+    Math.floor(remaining / items.length) + (i === 1 ? remaining % items.length : 0)) }));
+  const full = wrap(filled);
+  expect(historyChars(full)).toBe(HISTORY_CONTENT_CHARS);
+  expect(residentHistory(full, older).cut).toBe(false);
+
+  const extra = { ...filled[0], id: 'end' };
+  const page = residentHistory(wrap([...filled, extra]), older);
+  expect(page.cut).toBe(true);
+  expect(historyChars(page.thread)).toBeLessThanOrEqual(HISTORY_CONTENT_CHARS);
+  expect(page.thread.turns![0].items).toHaveLength(HISTORY_ENTRY_LIMIT - 1);
+});
+
+it('can advance past consecutive replies just below half the limit including their enclosing turn', () => {
+  const text = 'b'.repeat(HISTORY_CONTENT_CHARS / 2 - 56);
+  const items = Array.from({ length: 8 }, (_, i) => ({ id: String(i), type: 'agentMessage', text }));
+  const source = { ...thread, turns: [{ ...thread.turns![0], items }] };
+  const start = { turnId: 'turn', itemId: '4' };
+  const previous = residentWindow(source, { older: true, start });
+  const next = residentWindow({ ...thread, turns: [{ ...thread.turns![0], historyStartsMidTurn: true,
+    items: items.slice(4) }] }, { newer: true, start });
+  for (const [page, neighbor] of [[previous, '3'], [next, '5']] as const) {
+    const rows = page.thread.turns![0].items;
+    expect(rows.map(row => row.id)).toEqual(expect.arrayContaining(['4', neighbor]));
+    expect(rows.find(row => row.id === '4')?.detailsRef).toEqual({ threadId: thread.id, ...start });
+    expect(historyChars(page.thread)).toBeLessThanOrEqual(HISTORY_CONTENT_CHARS);
+  }
+});
+
 function fragment(from: number, type = 'commandExecution'): ReadingWindow {
   const items = Array.from({ length: HISTORY_ENTRY_LIMIT }, (_, index) => ({ id: String(from + index), type }));
   const turn = { id: 'turn', status: 'failed', historyStartsMidTurn: from > 0, historyEndsMidTurn: true, items };
@@ -106,4 +140,43 @@ it('refuses to join unrelated, reordered or ordinary message pages', () => {
   expect(readingWindow(left, fragment(HISTORY_ENTRY_LIMIT + 1), 'older')).toBe(left);
   const messages = fragment(0, 'agentMessage');
   expect(readingWindow(messages, fragment(100, 'agentMessage'), 'older')).toBe(messages);
+});
+
+function acrossTurns(first: number, last: number): ReadingWindow {
+  const turns = Array.from({ length: 5 }, (_, id) => {
+    const from = Math.max(id * 4, first);
+    const to = Math.min((id + 1) * 4, last);
+    // Item IDs are local to the turn and intentionally repeat in other turns.
+    const items = Array.from({ length: Math.max(0, to - from) }, (_, i) =>
+      ({ id: String((from + i) % 4), type: 'commandExecution' }));
+    return { id: String(id), status: 'failed', historyStartsMidTurn: from > id * 4,
+      historyEndsMidTurn: to < (id + 1) * 4, items };
+  }).filter(turn => turn.items.length);
+  const part = { ...thread, turns };
+  return { thread: part, page: residentPage(part, first > 0) };
+}
+
+it.each([4, 6])('retains the entire overlap across turns from item %i in both directions', start => {
+  const left = acrossTurns(0, 14);
+  const right = acrossTurns(start, 20);
+  for (const direction of ['older', 'newer'] as const) {
+    const view = readingWindow(left, right, direction);
+    expect(view.display).toEqual(acrossTurns(0, 20).thread);
+    expect(view.thread).toBe(left.thread);
+    expect(view.page).toBe(left.page);
+  }
+});
+
+it('does not join pages when an intermediate turn or one of its items has changed', () => {
+  const left = acrossTurns(0, 14);
+  const missing = acrossTurns(6, 20);
+  missing.thread.turns!.splice(1, 1);
+  const shorter = acrossTurns(6, 20);
+  shorter.thread.turns![1].items.pop();
+  const longer = acrossTurns(6, 20);
+  longer.thread.turns![1].items.push({ id: 'stale', type: 'commandExecution' });
+  for (const right of [missing, shorter, longer]) {
+    expect(readingWindow(left, right, 'older')).toBe(left);
+    expect(readingWindow(left, right, 'newer')).toBe(right);
+  }
 });

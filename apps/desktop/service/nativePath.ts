@@ -11,7 +11,7 @@ export const createServiceNativePath: NativePathFactory = options => {
   let stopped = false;
   return new NativePath(options, {
     open: async (input, receive) => {
-      const id = await call<string>({ operation: 'open', config: {
+      const id = await call<string>({ operation: 'open', secondary: input.secondary, config: {
         ...input.config, sessionId: input.sessionId, desktop: true,
       } });
       const poll = async () => {

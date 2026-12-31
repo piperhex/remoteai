@@ -102,6 +102,20 @@ it("branches an unopened conversation at its latest turn using its own model cho
   controller.dispose();
 });
 
+it("keeps a restricted source's access on a fork without changing the draft", async () => {
+  const controller = new GuiController();
+  await controller.connect();
+  controller.settings({ access: "danger-full-access" });
+  controller.modelSettings.created(source.id, { model: "model", effort: "high", access: "read-only" });
+  expect(await controller.forkConversation(source.id)).toBe(true);
+  expect(guiApi.request).toHaveBeenCalledWith(expect.objectContaining({ operation: "fork",
+    threadId: source.id, access: "read-only" }));
+  expect(controller.getSnapshot().settings.access).toBe("read-only");
+  controller.newConversation();
+  expect(controller.getSnapshot().settings.access).toBe("danger-full-access");
+  controller.dispose();
+});
+
 it("refreshes cached history before choosing the latest branch point", async () => {
   const controller = await setup();
   const cached = controller.getSnapshot().conversations.source;

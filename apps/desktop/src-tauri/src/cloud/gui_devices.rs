@@ -13,8 +13,8 @@ pub(crate) struct GuiDevice {
     pub(crate) online: bool,
 }
 
-#[derive(Deserialize)]
-struct DevicesResponse {
+#[derive(Default, Deserialize)]
+pub(super) struct DevicesResponse {
     devices: Vec<GuiDevice>,
 }
 
@@ -23,6 +23,23 @@ struct DevicesResponse {
 pub(crate) struct GuiCloudIdentity {
     pub(crate) base_url: String,
     pub(crate) user_id: String,
+}
+
+/// Resolve both ends of a project connection from native state, never from a chat payload.
+pub(crate) fn project_identity<R: Runtime>(
+    app: &tauri::AppHandle<R>,
+) -> Result<(GuiCloudIdentity, String), String> {
+    let (settings, credentials) = cloud_snapshot(app)?;
+    if !cloud_state(&settings, &credentials).authenticated {
+        return Err(DirectoryError::Authentication.to_string());
+    }
+    let identity = GuiCloudIdentity {
+        base_url: base_url(&settings)?.to_owned(),
+        user_id: settings
+            .cloud_user_id
+            .ok_or_else(|| DirectoryError::Authentication.to_string())?,
+    };
+    Ok((identity, read_or_create_installation_state(app)?.device_id))
 }
 
 #[derive(Serialize)]
@@ -38,7 +55,7 @@ pub(crate) struct GuiDeviceDirectory {
 }
 
 #[derive(Debug, thiserror::Error)]
-enum DirectoryError {
+pub(super) enum DirectoryError {
     #[error("请重新登录后查看其他电脑。")]
     Authentication,
     #[error("暂时无法读取电脑列表，请重试。")]
@@ -70,6 +87,20 @@ fn read_directory<R: Runtime>(
 ) -> Result<GuiDeviceDirectory, DirectoryError> {
     let (mut settings, mut credentials) =
         cloud_snapshot(app).map_err(|_| DirectoryError::Unavailable)?;
+    let response = if cloud_state(&settings, &credentials).authenticated {
+        Some(load_devices(app, &mut settings, &mut credentials)?)
+    } else {
+        None
+    };
+    device_directory(app, &settings, response)
+}
+
+/// Use the same platform split and local device metadata for HTTP and pushed directories.
+pub(super) fn device_directory<R: Runtime>(
+    app: &tauri::AppHandle<R>,
+    settings: &AppSettings,
+    response: Option<DevicesResponse>,
+) -> Result<GuiDeviceDirectory, DirectoryError> {
     let installation =
         read_or_create_installation_state(app).map_err(|_| DirectoryError::Unavailable)?;
     let mut directory = GuiDeviceDirectory {
@@ -81,16 +112,16 @@ fn read_directory<R: Runtime>(
         devices: Vec::new(),
         phones: Vec::new(),
     };
-    if !cloud_state(&settings, &credentials).authenticated {
+    let Some(response) = response else {
         return Ok(directory);
-    }
-    let response = load_devices(app, &mut settings, &mut credentials)?;
+    };
     directory.identity = Some(GuiCloudIdentity {
-        base_url: base_url(&settings)
+        base_url: base_url(settings)
             .map_err(|_| DirectoryError::Authentication)?
             .to_owned(),
         user_id: settings
             .cloud_user_id
+            .clone()
             .ok_or(DirectoryError::Authentication)?,
     });
     for device in response.devices {

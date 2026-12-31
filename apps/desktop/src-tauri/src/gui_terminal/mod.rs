@@ -83,6 +83,7 @@ pub(crate) fn defer_exit(app: &AppHandle, api: &tauri::ExitRequestApi) -> bool {
             return;
         }
         crate::update_peers::checkpoint_shutdown();
+        app.state::<remoteai_android_display::Manager>().shutdown();
         state.shutdown();
         EXIT_READY.store(true, Ordering::Release);
         app.exit(0);

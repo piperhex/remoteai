@@ -33,9 +33,8 @@ impl Client {
         home: PathBuf,
         projectless_root: PathBuf,
     ) -> Result<Arc<Self>> {
-        let mut command = crate::codex_gui::cli_command::new(&executable.path);
         // Keep every override in the app-server argument scope; subcommand overrides replace root ones.
-        command.arg("app-server");
+        let mut command = crate::codex_gui::cli_command::app_server(&executable.path).await;
         crate::codex_gui::conversation_tools::configure(app.clone(), &mut command).await?;
         #[cfg(windows)]
         let plugin_host =
@@ -115,6 +114,7 @@ impl Client {
             .clone();
         let client = Arc::new(Self {
             workspaces: gui.workspaces.clone(),
+            side_chats: side_chat::SideChats::default(),
             title_jobs: Mutex::default(),
             title_writes: Mutex::default(),
             title_slots: tokio::sync::Semaphore::new(MAX_CONCURRENT_TITLE_JOBS),
@@ -135,8 +135,10 @@ impl Client {
             context_capacity: context_capacity::ContextCapacity::default(),
             context_usage: Mutex::default(),
             retry_schedules: Default::default(),
+            connection_retries: Default::default(),
             idle_threads: idle_threads::IdleThreads::default(),
             plugin_revision: Mutex::new(None),
+            project_loads: Default::default(),
             next_id: AtomicU64::new(1),
             alive: AtomicBool::new(true),
             events_enabled: AtomicBool::new(false),

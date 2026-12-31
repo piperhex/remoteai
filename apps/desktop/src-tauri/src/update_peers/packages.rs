@@ -124,6 +124,8 @@ pub(super) async fn download_recorded(
         return Err(Error::Unavailable);
     }
     let scope = service.policy.preferences().scope;
+    // Subscribe before requesting the initial leases. Availability may race their reply.
+    let peers = super::block_download::PeerWatch::new(service);
     let mut leases = match service.find_peers(&artifact.id).await {
         Ok(leases) => leases,
         Err(error) => {
@@ -146,7 +148,7 @@ pub(super) async fn download_recorded(
             super::block_download::download_recorded(
                 &mut leases,
                 artifact,
-                service,
+                peers,
                 (&mut *report, progress),
             )
             .await

@@ -118,6 +118,7 @@ export interface Provider {
   modelTokenCosts?: ModelTokenCosts;
   imageInputModels: string[];
   imageInputModelsConfigured: boolean;
+  imageUploadEnabled?: boolean;
   contextWindow?: number | null;
   modelSelectionControlledByCodex: boolean;
   fastModeEnabled: boolean;
@@ -125,6 +126,7 @@ export interface Provider {
   active: boolean;
   autoSwitchEnabled: boolean;
   hasApiKey: boolean;
+  supportsFingerprint?: boolean;
   supportsDirectSwitch: boolean;
   balancePlatform?: ProviderBalancePlatform | null;
   balanceQueryUrl?: string | null;
@@ -154,6 +156,7 @@ export interface ProviderInput {
   modelTokenCosts?: ModelTokenCosts;
   imageInputModels: string[];
   imageInputModelsConfigured?: boolean;
+  imageUploadEnabled?: boolean;
   contextWindow?: number | null;
   modelSelectionControlledByCodex: boolean;
   fastModeEnabled?: boolean;
@@ -263,7 +266,7 @@ export interface LocalProxyLanApiKeyInput {
   usageReviewThreshold?: number;
 }
 
-export type ProxyServiceTier = "default" | "priority" | "ultrafast";
+export type ProxyServiceTier = "follow" | "default" | "priority" | "ultrafast";
 
 export interface LocalProxyStatus {
   activeProviderGroup?: string | null;
@@ -374,6 +377,7 @@ export interface ProxySessionRequest {
     http?: ProxyHeaderFields & {
       method: string;
       path: string;
+      protocol?: "HTTP" | "WebSocket" | null;
       clientAddress?: string | null;
       headerRevision?: number;
     } | null;

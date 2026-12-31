@@ -18,11 +18,16 @@ export function conversationRetryState(state: GuiState) {
   };
 }
 
-export async function retryConversation(controller: GuiController, target: TurnRetryTarget): Promise<boolean> {
+export async function retryConversation(
+  controller: GuiController, target: TurnRetryTarget, cancel = false,
+): Promise<boolean> {
   const current = conversationRetryState(controller.getSnapshot());
   if (current.disabled || !sameRetryTarget(current.target, target)) return false;
+  if (cancel && !(target.errorId && target.retryAtMs)) return false;
   if (target.errorId) {
-    try { return await guiApi.request<boolean>({ ...target, operation: 'retryStream', errorId: target.errorId }); }
+    const { threadId, turnId, errorId } = target;
+    try { return await guiApi.request<boolean>({ operation: 'retryStream', threadId, turnId, errorId,
+      ...(cancel && { cancel }) }); }
     catch (error) { controller.report(error); return false; }
   }
   if (target.retryAtMs !== undefined) {
@@ -37,7 +42,7 @@ export function ConversationRetryProvider({ controller, state, children }: {
   controller: GuiController; state: GuiState; children: ReactNode;
 }) {
   return <TurnRetryProvider {...conversationRetryState(state)}
-    onRetry={target => retryConversation(controller, target)}>
+    onRetry={(target, cancel) => retryConversation(controller, target, cancel)}>
     {children}
   </TurnRetryProvider>;
 }

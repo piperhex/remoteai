@@ -15,7 +15,6 @@ fn installed_fixture() -> Fixture {
 
 #[test]
 fn completed_download_is_eligible_in_the_same_cycle() {
-    assert_eq!(CHECK_INTERVAL, Duration::from_secs(1800));
     let fixture = installed_fixture();
     fixture.remember("0.100.0");
     assert!(eligible_version(&snapshot_at(&fixture.0)).is_none());

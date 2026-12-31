@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { BASE_CURRENCY_RATE, fetchCloudCurrencyRates } from "../api/backend";
-import type { CloudCurrencyRate } from "../types";
+import type { CloudCurrencyRate, CloudCurrencyRates } from "../types";
+import { subscribeClientUpdate } from '../../../../shared/realtime/topicStore';
 import { saveTokenCostDisplaySettings, type TokenCostDisplaySettings } from "../utils/tokenCost";
 
 export function useTokenCostDisplayEditor(settings: TokenCostDisplaySettings) {
@@ -12,12 +13,20 @@ export function useTokenCostDisplayEditor(settings: TokenCostDisplaySettings) {
   const valid = Boolean(unit.trim() && usdMultiplier && Number.isFinite(usdMultiplier) && usdMultiplier > 0);
   useEffect(() => {
     let active = true;
-    void fetchCloudCurrencyRates().then((result) => {
-      if (active) setCurrencies(result.currencies);
+    let pushed = false;
+    const stop = subscribeClientUpdate('currency-rates', data => {
+      const rates = data as CloudCurrencyRates;
+      if (!Array.isArray(rates?.currencies)) return;
+      pushed = true;
+      setCurrencies(rates.currencies);
+      setLoading(false);
+    });
+    if (!pushed) void fetchCloudCurrencyRates().then((result) => {
+      if (active && !pushed) setCurrencies(result.currencies);
     }).catch(() => {
       // Custom units remain available when the currency list cannot be loaded.
     }).finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
+    return () => { active = false; stop(); };
   }, []);
   const save = () => {
     if (!valid || usdMultiplier == null) return false;

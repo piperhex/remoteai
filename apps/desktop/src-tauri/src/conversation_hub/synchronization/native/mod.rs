@@ -2,6 +2,7 @@
 pub(crate) mod bridge;
 #[cfg(all(test, windows))]
 pub(crate) mod fixture;
+pub(crate) mod progress;
 #[cfg(test)]
 mod tests;
 mod transfer;
@@ -48,10 +49,16 @@ struct Job {
     cancelled: AtomicBool,
     interrupt: Notify,
     finished: Notify,
+    changed: Notify,
+    watching: Mutex<()>,
     started: Instant,
 }
 
 impl Job {
+    fn advance(&self, offset: u64) {
+        self.written.store(offset, Ordering::Release);
+        self.changed.notify_waiters();
+    }
     fn finish(&self, result: Result<()>) {
         self.elapsed_ms
             .store(self.started.elapsed().as_millis() as u64, Ordering::Relaxed);
@@ -64,6 +71,7 @@ impl Job {
             Ordering::Release,
         );
         self.finished.notify_waiters();
+        self.changed.notify_waiters();
     }
     fn check(&self) -> Result<()> {
         if self.cancelled.load(Ordering::Acquire) {
@@ -98,6 +106,8 @@ impl State {
             cancelled: AtomicBool::new(false),
             interrupt: Notify::new(),
             finished: Notify::new(),
+            changed: Notify::new(),
+            watching: Mutex::new(()),
             started: Instant::now(),
         });
         jobs.insert(id.clone(), job.clone());
@@ -136,7 +146,7 @@ pub(crate) struct Progress {
 }
 
 fn authorize(window: &Webview) -> std::result::Result<(), String> {
-    if window.label() == "main" {
+    if window.label() == "main" && window.window().label() == "main" {
         Ok(())
     } else {
         Err(super::INVALID.into())
@@ -274,21 +284,7 @@ pub(crate) async fn codex_conversation_sync_native_poll(
     authorize(&window)?;
     let jobs = state.0.lock().await;
     let job = jobs.get(&id).ok_or_else(|| super::INVALID.to_owned())?;
-    let status = job.status.load(Ordering::Acquire);
-    Ok(Progress {
-        written: job.written.load(Ordering::Acquire),
-        finished: status != 0,
-        error: match status {
-            INVALID => Some(super::INVALID),
-            FAILED => Some(super::FAILED),
-            _ => None,
-        },
-        elapsed_ms: if status == 0 {
-            job.started.elapsed().as_millis()
-        } else {
-            u128::from(job.elapsed_ms.load(Ordering::Relaxed))
-        },
-    })
+    Ok(job.progress())
 }
 
 #[tauri::command]

@@ -26,12 +26,14 @@ pub(crate) fn restore_local_proxy_config_for_state<R: Runtime>(
 }
 
 pub(crate) fn apply_local_proxy_config_for_paths(paths: &Paths) -> Result<(), String> {
-    let state = read_state(paths);
-    sync_local_proxy_openai_auth_for_state(paths, &state)?;
-    backup_codex_config_if_needed(
-        paths,
-        state.active_provider_id.is_none() && state.active_provider_group.is_none(),
-    )?;
+    let state = try_read_state(paths)?;
+    // Hot provider switches leave the selected login file alone. A full
+    // restore also needs to prepare it for a newly enabled Codex home.
+    if state.local_proxy_openai_auth_account_id.is_some()
+        && (state.active_provider_group.is_some() || state.active_provider_id.is_some())
+    {
+        sync_local_proxy_openai_auth_for_state(paths, &state)?;
+    }
     if let Some(group) = state.active_provider_group.as_deref() {
         let providers = provider_group_profiles(paths, group)?;
         return write_provider_group_local_proxy_config(paths, group, &providers);
@@ -49,6 +51,81 @@ pub(crate) fn apply_local_proxy_config_for_paths(paths: &Paths) -> Result<(), St
     } else {
         write_official_local_proxy_config(paths)
     }
+}
+
+#[tauri::command]
+pub(crate) async fn set_provider_auto_switch_enabled<R: Runtime>(
+    app: tauri::AppHandle<R>,
+    id: String,
+    enabled: bool,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || set_fallback_provider(app, id, enabled))
+        .await
+        .map_err(|error| format!("Provider switch task failed: {error}"))?
+}
+
+fn set_fallback_provider<R: Runtime>(
+    app: tauri::AppHandle<R>,
+    id: String,
+    enabled: bool,
+) -> Result<(), String> {
+    let paths = resolve_paths(&app)?;
+    let provider = read_provider(&paths, &id)?;
+    if provider.kind != ProviderKind::Custom {
+        return Err("Automatic fallback is only available for third-party Providers".to_string());
+    }
+
+    let change = crate::storage::update_state(&paths, |state| {
+        if !enabled && state.auto_switch_provider_id.as_deref() != Some(&id) {
+            return Ok(None);
+        }
+        let original = state.clone();
+        state.auto_switch_provider_id = enabled.then_some(id);
+        Ok(Some((original, state.clone())))
+    })?;
+    if let Some((original, state)) = change {
+        refresh_official_route(&app, &paths, &original, &state)?;
+        emit_providers_changed(&app)?;
+    }
+    Ok(())
+}
+
+/// Re-evaluate the external Codex provider when a secondary route (images
+/// or a fallback) changes. Leave unrelated provider and Agent Hub files alone.
+pub(crate) fn refresh_official_route<R: Runtime>(
+    app: &tauri::AppHandle<R>,
+    paths: &Paths,
+    before: &ManagerStateFile,
+    after: &ManagerStateFile,
+) -> Result<(), String> {
+    use crate::local_proxy::{is_running, official_login::eligible};
+    if !is_running()
+        || eligible(paths, before) == eligible(paths, after)
+        || !crate::claude_code::should_write_codex_for_app(app)?
+    {
+        return Ok(());
+    }
+    if let Err(error) = restore_local_proxy_config_for_state(app) {
+        // The config write can wait on SQLite. Keep any account or route
+        // changes made by another worker in the meantime.
+        crate::storage::update_state(paths, |state| {
+            if state.auto_switch_provider_id == after.auto_switch_provider_id {
+                state.auto_switch_provider_id.clone_from(&before.auto_switch_provider_id);
+            }
+            if state.image_input_target == after.image_input_target {
+                state.image_input_target.clone_from(&before.image_input_target);
+            }
+            if state.image_output_target == after.image_output_target {
+                state.image_output_target.clone_from(&before.image_output_target);
+                state.image_generation_account_id.clone_from(&before.image_generation_account_id);
+            }
+            Ok(())
+        })?;
+        restore_local_proxy_config_for_state(app)?;
+        return Err(error);
+    }
+    refresh_official_codex_models();
+    Ok(())
 }
 
 pub(crate) fn ensure_local_proxy_compatible_for_state(paths: &Paths) -> Result<(), String> {
@@ -173,24 +250,14 @@ pub(crate) fn restore_default_official_config(paths: &Paths) -> Result<(), Strin
 }
 
 fn restore_official_config_with_model(paths: &Paths, model: Option<&str>) -> Result<(), String> {
-    let backup = paths
-        .config_backup
-        .exists()
-        .then(|| {
-            fs::read_to_string(&paths.config_backup)
-                .map_err(|error| format!("Failed to read Codex config backup: {error}"))
-        })
-        .transpose()?;
-    let current = if paths.current_config.exists() {
-        fs::read_to_string(&paths.current_config)
-            .map_err(|error| format!("Failed to read Codex config: {error}"))?
-    } else {
-        backup.clone().unwrap_or_default()
-    };
-    let official_config = codex_config::restore_official(&current, backup.as_deref(), model)
+    let _guard = crate::local_proxy::websocket_settings::config_guard()?;
+    let backup = read_config_if_present(&paths.config_backup)?;
+    let current = read_config_if_present(&paths.current_config)?;
+    let source = current.as_deref().or(backup.as_deref()).unwrap_or_default();
+    let official_config = codex_config::restore_official(source, backup.as_deref(), model)
         .map_err(|error| error.to_string())?;
     write_text_if_changed(&paths.current_config, &official_config)?;
-    if paths.config_backup.exists() {
+    if backup.is_some() {
         fs::remove_file(&paths.config_backup)
             .map_err(|error| format!("Failed to clear Codex config backup: {error}"))?;
     }

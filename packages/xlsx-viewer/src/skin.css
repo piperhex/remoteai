@@ -60,6 +60,17 @@
   [data-dialog="insert-function"] .xve-option { padding-block: 8px; }
 }
 .xve-frame .xst-tab.xst-active { color: var(--office-accent-ink); font-weight: 600; }
+.xg-view.xg-row-resize .xg-hdr-row { cursor: row-resize; }
+.xg-row-divider { display: none; }
+@media (any-pointer: coarse) {
+  /* Put the line on the grip itself so a touch directly on the border also resizes. */
+  :host(:not([preview])) .xg-hdr-row .xg-hd { border-bottom-width: 0; padding-bottom: 1px; }
+  :host(:not([preview])) .xg-row-divider {
+    display: block; position: absolute; inset: auto 0 0; height: min(5px, 35%); touch-action: none;
+    box-sizing: border-box; border-bottom: 1px solid; border-bottom-color: inherit;
+  }
+  :host(:not([preview])) .xg-row-divider.xg-top { inset: 0 0 auto; border: 0; }
+}
 :host([preview]) .xve-frame :is(.xve-ribbon, .xst-add, .xfb-actions, .xfb-fx) { display: none; }
 :host([preview]) .xg-field-input { caret-color: transparent; }
 :host([phone]) .xve-frame .xve-ribbon-actions { display: none; }

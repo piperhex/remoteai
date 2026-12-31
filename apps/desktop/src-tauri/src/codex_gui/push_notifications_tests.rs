@@ -12,6 +12,9 @@ fn publishes_only_actionable_metadata() {
     assert!(!value.contains("secret"));
     event.params["turn"]["status"] = "failed".into();
     assert_eq!(notice(&event, "engine-1").unwrap().kind, "failed");
+    event.params["turn"]["connectionRetry"] = serde_json::json!({"errorId":"err","attempt":1});
+    assert!(notice(&event, "engine-1").is_none());
+    event.params["turn"]["connectionRetry"] = serde_json::Value::Null;
     event.params["turn"]["status"] = "interrupted".into();
     assert!(notice(&event, "engine-1").is_none());
     event.method = "item/commandExecution/requestApproval".into();

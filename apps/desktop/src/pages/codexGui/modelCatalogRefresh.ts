@@ -1,22 +1,18 @@
 import { uiText } from "../../../../../shared/localization/uiText";
 import type { GuiModelCatalog } from "./modelCatalog";
-import { subscribeGuiEvent } from "../../../../../shared/conversation/webEvents";
+import { listenGuiEvent } from "../../../../../shared/conversation/backendEvents";
 import { subscribeToProviderEvents } from "../../api/backend";
 
-/** Only real account/Provider changes invalidate the catalog; time and hosted polls do not. */
+/** Refresh on source changes and reconnects. The Provider subscription already covers replay gaps. */
 export function watchModelCatalog(catalog: GuiModelCatalog, report: (error: unknown) => void) {
   let stopped = false;
-  let unsubscribe: (() => void) | undefined;
   const failed = () => { if (!stopped) report(uiText("client.conversation.couldNotUpdateTheModelListPleaseTryAgainShortly")); };
   const handleFailure = () => { /* The picker displays failures until recovery or an explicit retry. */ };
   const stopProviders = subscribeToProviderEvents(() => {
     if (!stopped) void catalog.invalidate().catch(handleFailure);
   });
-  void subscribeGuiEvent<{ revision?: number }>("codex-gui-account-changed", event => {
-    if (!stopped) void catalog.accountChanged(event?.revision)?.catch(handleFailure);
-  }).then((stop) => {
-    if (stopped) stop();
-    else unsubscribe = stop;
-  }).catch(failed);
-  return () => { stopped = true; stopProviders?.(); unsubscribe?.(); };
+  const unsubscribe = listenGuiEvent<{ revision?: number }>("codex-gui-account-changed", event => {
+    void catalog.accountChanged(event?.revision)?.catch(handleFailure);
+  }, { failed });
+  return () => { stopped = true; stopProviders?.(); unsubscribe(); };
 }

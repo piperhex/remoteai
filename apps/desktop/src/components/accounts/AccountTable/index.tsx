@@ -1,3 +1,4 @@
+import { watchLocalGuiTool } from "../../../api/guiToolUpdates";
 import { uiText } from '../../../../../../shared/localization/uiText';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTableScrollHeight } from '../../../hooks/useTableScrollHeight';
@@ -33,13 +34,15 @@ import type {
 } from "../../../types";
 import { accountExpirationDate } from "../../../utils/expiration";
 import { maskAccountEmail } from "../../../../../../shared/accounts/privacy";
+import { FingerprintButton } from "../../../../../../shared/accounts/fingerprint";
 import { accountSource, accountSourceLabel } from "../../../../../../shared/accounts/source";
 import {
   AntigravityWindowUsage, AntigravityUsageDetails, AntigravityCredits,
 } from "../../../../../../shared/accounts/AntigravityUsage";
 import { AntigravityAccountActions } from "../../../../../../shared/accounts/AntigravityAccountActions";
 import type { AntigravityManagement } from "../../../../../../shared/accounts/useAntigravityAccounts";
-import { accountUsageCell, antigravityTableRow, isAntigravityRow, type AccountTableRow } from "./rows";
+import { accountUsageCell, antigravityTableRow, isAntigravityRow, type AccountTableRow,
+  type AntigravityTableRow } from "./rows";
 import { ClaudeAccountActions } from "../ClaudeAccountActions";
 import { useThreadLongPress } from "../../../../../../shared/chat/useThreadLongPress";
 import { shouldShowUsageError } from "../../../utils/usageErrors";
@@ -432,8 +435,11 @@ export function AccountTable({
     // Persisted usage remains available while proxy status is loading or the proxy is stopped.
     if (!active) return undefined;
     let mounted = true;
+    let dirty = false;
     const refresh = async () => {
-      if (!mounted || accountUsageRefreshing.current) return;
+      if (!mounted) return;
+      if (accountUsageRefreshing.current) { dirty = true; return; }
+      dirty = false;
       accountUsageRefreshing.current = true;
       try {
         const today = new Date();
@@ -449,12 +455,11 @@ export function AccountTable({
       } finally {
         accountUsageRefreshing.current = false;
         // If pricing or visibility changed mid-request, refresh with the latest inputs after it settles.
-        if (!mounted) refreshCurrentAccountUsage.current?.();
+        if (!mounted || dirty) refreshCurrentAccountUsage.current?.();
       }
     };
     refreshCurrentAccountUsage.current = () => void refresh();
     void refresh();
-    const timer = window.setInterval(() => void refresh(), Math.max(1, tokenUsageRefreshSeconds) * 1000);
     const unsubscribe = subscribeToTokenUsageChanges(() => void refresh());
     const refreshStoredMultiplier = (event: StorageEvent) => {
       if (event.storageArea !== window.localStorage
@@ -472,7 +477,6 @@ export function AccountTable({
     return () => {
       mounted = false;
       refreshCurrentAccountUsage.current = null;
-      window.clearInterval(timer);
       unsubscribe();
       window.removeEventListener(TOKEN_COST_CUSTOM_RULES_EVENT, refresh);
       window.removeEventListener(TOKEN_COST_REFERENCE_MODEL_EVENT, refresh);
@@ -488,33 +492,22 @@ export function AccountTable({
       return undefined;
     }
     let mounted = true;
-    let refreshing = false;
-    const refresh = async () => {
-      if (refreshing) return;
-      refreshing = true;
-      try {
-        const accountIds = new Set(accounts.map((account) => account.id));
-        const counts: Record<string, number> = {};
-        (await loadProxySessions()).forEach((session) => {
-          const accountId = session.accountId;
-          if (session.concurrentRouted && session.activeRequests > 0
-            && accountId && accountIds.has(accountId)) {
-            counts[accountId] = (counts[accountId] ?? 0) + 1;
-          }
-        });
-        if (mounted) setAccountConversationCounts(counts);
-      } catch {
-        // Keep the last successful counts while the proxy session list is unavailable.
-      } finally {
-        refreshing = false;
-      }
+    const accountIds = new Set(accounts.map(account => account.id));
+    const accept = (sessions: Awaited<ReturnType<typeof loadProxySessions>>) => {
+      if (!mounted) return;
+      const counts: Record<string, number> = {};
+      sessions.forEach(session => {
+        const accountId = session.accountId;
+        if (session.concurrentRouted && session.activeRequests > 0 && accountId && accountIds.has(accountId)) {
+          counts[accountId] = (counts[accountId] ?? 0) + 1;
+        }
+      });
+      setAccountConversationCounts(counts);
     };
-    void refresh();
-    const timer = window.setInterval(() => void refresh(), 2_000);
-    return () => {
-      mounted = false;
-      window.clearInterval(timer);
-    };
+    const stop = watchLocalGuiTool({ operation: "proxySessions" }, accept, () => {
+      void loadProxySessions().then(accept).catch(() => undefined);
+    });
+    return () => { mounted = false; stop(); };
   }, [active, accounts, concurrentRoutingActive]);
   useEffect(() => {
     const accountIds = new Set(accounts.map((account) => account.id));
@@ -569,10 +562,8 @@ export function AccountTable({
       },
     });
   };
-  const accountSummaryLabel = (account: Account | null) => {
-    if (!account) return "-";
-    return privacyMode ? maskAccountEmail(account.email) : account.email;
-  };
+  const accountSummaryLabel = (account: { email: string }) =>
+    privacyMode ? maskAccountEmail(account.email) : account.email;
   const switchableAccounts = useMemo(
     () => getSwitchableAccounts(accounts, hotSwitchEnabled),
     [accounts, hotSwitchEnabled],
@@ -588,13 +579,30 @@ export function AccountTable({
   const accountSelectAccounts = activeAccount && !switchableAccountIds.has(activeAccount.id)
     ? [...switchableAccounts, activeAccount]
     : switchableAccounts;
-  const accountSelectOptions = accountSelectAccounts.filter(account => account.accountSource !== "claudeCode").map((account) => ({
-    label: accountSummaryLabel(account),
-    value: account.id,
-    disabled: !switchableAccountIds.has(account.id),
-  }));
-  const antigravityActions = (id: string, onChoose?: () => void) => antigravity &&
-    <AntigravityAccountActions manager={antigravity} id={id} label={t("table.moreActions")} onChoose={onChoose} />;
+  const managedAccounts = antigravity?.accounts.filter(account => account.proxyRunning !== undefined) ?? [];
+  const activeManaged = managedAccounts.find(account => account.active);
+  const currentAccount = activeManaged ?? activeAccount;
+  const switchingAccount = busyAccountId !== null || Boolean(antigravity?.busy);
+  const accountSelectOptions = [
+    ...accountSelectAccounts.filter(account => account.accountSource !== "claudeCode").map(account => ({
+      label: accountSummaryLabel(account), value: account.id, disabled: !switchableAccountIds.has(account.id),
+    })),
+    ...managedAccounts.map(account => ({
+      label: `${accountSummaryLabel(account)} · Antigravity`, value: account.id, disabled: !account.proxyRunning,
+    })),
+  ];
+  const changeCurrentAccount = (id?: string) => {
+    if (switchingAccount || id === currentAccount?.id) return;
+    if (!id) {
+      if (activeManaged) void antigravity?.perform("deactivate", activeManaged.id);
+      else if (activeAccount) onDeactivate(activeAccount.id);
+    } else if (managedAccounts.some(account => account.id === id)) {
+      void antigravity?.perform("activate", id);
+    } else onSwitch(id);
+  };
+  const antigravityActions = (account: AntigravityTableRow, onChoose?: () => void) => antigravity &&
+    <AntigravityAccountActions manager={antigravity} account={account} label={t("table.moreActions")}
+      labels={{ activate: t("table.switch"), deactivate: t("table.deactivate") }} onChoose={onChoose} />;
   const columns: ColumnsType<AccountTableRow> = [
     Table.EXPAND_COLUMN as ColumnsType<AccountTableRow>[number],
     {
@@ -797,10 +805,10 @@ export function AccountTable({
       )),
     }] : []),
     {
-      title: t("table.actions"), key: "actions", width: 95, align: "center", fixed: "right",
+      title: t("table.actions"), key: "actions", width: 144, align: "center", fixed: "right",
       className: "account-actions-column",
       render: (_, account) => {
-        if (isAntigravityRow(account)) return antigravityActions(account.id);
+        if (isAntigravityRow(account)) return antigravityActions(account);
         if (account.accountSource === "claudeCode") return <ClaudeAccountActions account={account}
           busy={busyAccountId === account.id} onSwitch={onSwitch} onDeactivate={onDeactivate}
           onRefresh={onRefresh} onDelete={onDelete} t={t} />;
@@ -839,6 +847,7 @@ export function AccountTable({
                 </span>
               </Tooltip>
             )}
+            {accountSource(account) === "codex" && <FingerprintButton source={{ kind: "official", id: account.id }} />}
             <Dropdown trigger={["click"]} placement="bottomRight"
               open={tableActionMenuAccountId === account.id}
               onOpenChange={(open) => setTableActionMenuAccountId(open ? account.id : null)}
@@ -1030,7 +1039,7 @@ export function AccountTable({
     const account = tableContextAccount;
     if (isAntigravityRow(account)) return <div ref={contextMenuRef} className="context-menu account-row-context-menu"
       style={{ left: contextMenu.x, top: contextMenu.y }}>
-      {antigravityActions(account.id, () => setContextMenu(null))}
+      {antigravityActions(account, () => setContextMenu(null))}
     </div>;
     if (account.accountSource === "claudeCode") return <div ref={contextMenuRef}
       className="context-menu account-row-context-menu" style={{ left: contextMenu.x, top: contextMenu.y }}>
@@ -1185,18 +1194,14 @@ export function AccountTable({
     <div className="account-table-toolbar-summary">
       <span>
         {t("table.currentAccountLabel")}{language === "zh" ? "：" : ": "}
-        <Select size="small" className="account-summary-select" value={activeAccount?.id}
-          allowClear showSearch optionFilterProp="label" title={privacyMode ? undefined : activeAccount?.email}
-          options={accountSelectOptions} loading={busyAccountId !== null}
-          disabled={busyAccountId !== null || !accountSelectOptions.length}
+        <Select size="small" className="account-summary-select" value={currentAccount?.id}
+          popupMatchSelectWidth={managedAccounts.length ? 290 : undefined}
+          data-managed={activeManaged ? "true" : undefined}
+          allowClear showSearch optionFilterProp="label" title={privacyMode ? undefined : currentAccount?.email}
+          options={accountSelectOptions} loading={switchingAccount}
+          disabled={switchingAccount || !accountSelectOptions.length}
           aria-label={t("table.currentAccountLabel")}
-          onChange={(accountId) => {
-            if (!accountId) {
-              if (activeAccount) onDeactivate(activeAccount.id);
-              return;
-            }
-            if (accountId !== activeAccount?.id) onSwitch(accountId);
-          }} />
+          onChange={changeCurrentAccount} />
       </span>
       <Tooltip title={t(modelContextWindow.error
         ? "table.modelContextWindowSaveError" : "table.modelContextWindowTooltip")}
@@ -1258,7 +1263,7 @@ export function AccountTable({
           data-account-id={account.id} {...accountGestures}
           onContextMenu={event => { event.preventDefault(); setContextMenu({ accountId: account.id,
             ...contextMenuPosition(event, ACCOUNT_CONTEXT_MENU_HEIGHT.directSwitch) }); }}
-          className={`account-card claude-account-card${!isAntigravityRow(account) && account.active
+          className={`account-card claude-account-card${account.active
             ? " active" : ""}`}>
           <header className="account-head">
             <div className="account-card-avatar">
@@ -1279,7 +1284,7 @@ export function AccountTable({
           {account.usage?.error && <div className="account-card-usage">
             {formatRemoteError(language, account.usage.error)}</div>}
           <footer className="account-card-actions">
-            {isAntigravityRow(account) ? antigravityActions(account.id) : <ClaudeAccountActions account={account}
+            {isAntigravityRow(account) ? antigravityActions(account) : <ClaudeAccountActions account={account}
               busy={busyAccountId === account.id} onSwitch={onSwitch} onDeactivate={onDeactivate}
               onRefresh={onRefresh} onDelete={onDelete} t={t} />}
             {!isAntigravityRow(account) && <UsageRefreshAge fetchedAt={account.usage.fetchedAt} t={t} />}
@@ -1357,6 +1362,8 @@ export function AccountTable({
                 </div>
               </div>
               <div className="card-header-actions">
+                {accountSource(account) === "codex"
+                  && <FingerprintButton source={{ kind: "official", id: account.id }} />}
                 <Tooltip title={t("table.refreshUsage")}><Button size="small" className="table-icon-button" loading={waiting}
                   aria-label={t("table.refreshUsage")}
                   icon={<RefreshCw size={19} />} onClick={() => onRefresh(account.id)} /></Tooltip>
@@ -1555,7 +1562,7 @@ export function AccountTable({
           selectedRowKeys: selectedAccountIds,
           onChange: (keys) => setSelectedAccountIds(keys.map(String)),
         }}
-        rowClassName={(account) => isAntigravityRow(account) ? "" : [
+        rowClassName={(account) => isAntigravityRow(account) ? (account.active ? "active-row" : "") : [
           canSwitchFromAccountArea(account) ? "account-switchable-row" : "",
           isAccountHighlighted(
             account,

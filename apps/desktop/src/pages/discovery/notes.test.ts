@@ -19,6 +19,43 @@ const draft = (markdown = 'private'): NoteCopy => ({
 const entry = (copy: NoteCopy, revision = 1, id = randomUUID().toString()): NoteEntry =>
   ({ ...publishedFields(copy), id, revision, modified: 42 });
 
+it('writes the referenced note by ID without selecting another same-title document', async () => {
+  const one = randomUUID(), two = randomUUID();
+  const { library, data } = fixture([{ id: one, draft: draft() }, { id: two, draft: draft() }]);
+  await library.load();
+  await library.open(two);
+  const source = library.documentSource(one);
+  const copy = await source.read(new AbortController().signal);
+  expect(copy?.bytes).toBe('private');
+  expect(await copy?.replace(Buffer.from('updated'))).toBe('saved');
+  expect(data.get(one)?.draft?.markdown).toBe('updated');
+  expect(data.get(two)?.draft?.markdown).toBe('private');
+  expect(library.active).toBe(two);
+  expect(await copy?.replace(Buffer.from('replay'))).toBe('changed');
+});
+
+it('does not overwrite a note edited after reading or show a failed write as an edit', async () => {
+  const id = randomUUID();
+  const { library, store } = fixture([{ id, draft: draft() }]);
+  await library.load();
+  await library.open(id);
+  const source = library.documentSource(id);
+  const signal = new AbortController().signal;
+  const before = await source.read(signal);
+  library.edit({ markdown: 'latest' });
+  expect(await before?.replace(Buffer.from('stale'))).toBe('changed');
+  const latest = await source.read(signal);
+  store.write.mockRejectedValueOnce(new Error('disk'));
+  await expect(latest?.replace(Buffer.from('failed'))).rejects.toThrow();
+  expect((await source.read(signal))?.bytes).toBe('latest');
+  const key = library.editorKey;
+  expect(await latest?.replace(Buffer.from(''))).toBe('saved');
+  expect(library.editorKey).toBeGreaterThan(key);
+  expect((await source.read(signal))?.bytes).toBe('');
+  library.remove(id);
+  expect(await source.read(signal)).toBeUndefined();
+});
+
 function fixture(records: NoteRecord[] = []) {
   const data = new Map(records.map(record => [record.id, record]));
   const remote = new Map<string, NoteEntry>();
@@ -170,17 +207,31 @@ it('keeps split proportions local, separate by orientation and bounded', () => {
   }
 });
 
-it('adds the table shortcut to old preferences without changing custom bindings', () => {
+it('adds table and movement shortcuts to older preferences without losing custom bindings', () => {
   const { saved, options: { preferences } } = fixture();
   const previous = { toggle: 'Ctrl+Shift+M', save: 'Ctrl+S', bold: 'Alt+B', italic: 'Alt+I', strike: 'Ctrl+D' };
   saved.set('remoteai:notes:shortcuts', JSON.stringify(previous));
-  expect(preferences.shortcuts()).toEqual({ ...previous, table: 'Ctrl+T' });
+  expect(preferences.shortcuts()).toEqual({ ...defaultShortcuts, ...previous });
   expect(isNoteShortcuts(previous)).toBe(false);
   expect(isNoteShortcuts({ ...previous, table: 'Alt+I' })).toBe(false);
-  preferences.saveShortcuts({ ...previous, table: 'Ctrl+Shift+T' });
-  expect(preferences.shortcuts().table).toBe('Ctrl+Shift+T');
+  const withTable = { ...previous, table: 'Ctrl+Shift+T' };
+  saved.set('remoteai:notes:shortcuts', JSON.stringify(withTable));
+  expect(preferences.shortcuts()).toEqual({
+    ...withTable, moveUp: 'Alt+Shift+ArrowUp', moveDown: 'Alt+Shift+ArrowDown',
+  });
   saved.set('remoteai:notes:shortcuts', JSON.stringify({ ...previous, table: 'Ctrl+S' }));
   expect(preferences.shortcuts()).toEqual(defaultShortcuts);
+});
+
+it('round-trips customized block shortcuts and rejects conflicts and malformed arrow bindings', () => {
+  const { preferences } = fixture().options;
+  const shortcuts = { ...defaultShortcuts, moveUp: 'Alt+ArrowUp', moveDown: 'Ctrl+Shift+D' };
+  expect(editorMessage({ type: 'shortcuts', shortcuts })).toEqual({ type: 'shortcuts', shortcuts });
+  preferences.saveShortcuts(shortcuts);
+  expect(preferences.shortcuts()).toEqual(shortcuts);
+  for (const moveDown of ['Alt+ArrowUp', 'ArrowDown', 'Shift+ArrowDown', 'Alt+Arrow', 'Ctrl+Z', 'Ctrl+B']) {
+    expect(isNoteShortcuts({ ...shortcuts, moveDown })).toBe(false);
+  }
 });
 
 it('accepts table clipboard requests and dialog state only with valid payloads', () => {

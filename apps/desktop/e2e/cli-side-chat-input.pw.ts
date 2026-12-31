@@ -1,0 +1,313 @@
+import { readFileSync } from 'node:fs';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { testBrowserLaunchOptions } from '../../../scripts/test-browser.mjs';
+import { testText } from '../../../scripts/i18n-fixture.mjs';
+import { draftText } from './cli-gui-support';
+import { chooseModel, dismissPicker, expectChatScrollbar, persistentPicker, swipeList } from './side-chat-picker';
+import { controls, draft, openThread, type Controls } from './side-chat-support';
+import { persistentQuestion } from './workspace-side-chat-fixture';
+
+test.use({ launchOptions: testBrowserLaunchOptions({
+  args: ['--blink-settings=caretBrowsingEnabled=true'], ignoreDefaultArgs: ['--hide-scrollbars'],
+}) });
+
+const icon = 'src-tauri/icons/128x128.png';
+const question = '对照这张图，看看当前项目里有哪些文件。';
+const answer = '已收到图片，并查看了当前项目的文件列表。';
+async function composeQuestion(page: Page, ui: Controls) {
+  const { button, photo, input, capture, panel } = ui;
+  // Text-only pastes, even long ones, should remain editable in the side question.
+  const acceptsText = await input.evaluate(field => {
+    const data = new DataTransfer();
+    data.setData('text/plain', '一行内容\n'.repeat(201));
+    return field.dispatchEvent(new ClipboardEvent('paste', {
+      clipboardData: data, bubbles: true, cancelable: true,
+    }));
+  });
+  expect(acceptsText).toBe(true);
+  const picker = page.waitForEvent('filechooser');
+  await button('添加图片').click();
+  await (await picker).setFiles([icon, 'src-tauri/icons/32x32.png']);
+  await button('移除图片 2').click();
+  await expect(photo).toBeVisible();
+  await expect(button('发送问题')).toBeEnabled();
+  await input.fill(question);
+  await capture('draft');
+  if (await panel.getAttribute('data-mobile')) {
+    await page.evaluate(() => document.documentElement.style.setProperty('--chat-height', '386px'));
+    await expect(button('发送问题')).toBeVisible();
+    const rect = await button('发送问题').boundingBox();
+    expect(rect!.y + rect!.height).toBeLessThanOrEqual(386);
+    await capture('keyboard');
+    await page.evaluate(() => document.documentElement.style.removeProperty('--chat-height'));
+    await expect.poll(async () => (await button('发送问题').boundingBox())?.y).toBeGreaterThan(600);
+  }
+}
+
+async function pullDownDrawer(page: Page, panel: Locator) {
+  const handle = page.getByRole('button', { name: testText('client.sheet.dragToClose') }).last();
+  await handle.tap({ trial: true });
+  const area = await handle.boundingBox();
+  if (!area) throw new Error('The drawer handle is missing');
+  const finger = (dy: number) => [{ x: area.x + area.width / 2, y: area.y + area.height / 2 + dy }];
+  const touch = await page.context().newCDPSession(page);
+  try {
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: finger(0) });
+    for (const offset of [20, 45, 85, 120]) {
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: finger(offset) });
+    }
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  } finally { await touch.detach(); }
+  await expect(panel).toBeHidden();
+}
+
+async function sendPhoto(page: Page, main: Locator, ui: Controls) {
+  const { open, close, button, photo, model, input, capture, panel } = ui;
+  await composeQuestion(page, ui);
+  if (await panel.getAttribute('data-mobile')) await pullDownDrawer(page, panel);
+  else await close();
+  await expect.poll(() => draftText(main)).toBe(draft);
+  await open();
+  await expect(input).toHaveValue(question);
+  await expect(model).toHaveAccessibleName(/GPT-6 Mini.*低/);
+  await expect(photo).toBeVisible();
+  await button('发送问题').click();
+  await expect(panel).toContainText(answer);
+  const exchange = panel.getByRole('article').first();
+  await expect(exchange).toContainText(question);
+  await expect(exchange).toContainText(/命令/);
+  await expect(exchange.locator('img').first()).toBeVisible();
+  await expect(photo).toBeHidden();
+  await expect(input).toHaveValue('');
+  await capture('tool-answer');
+  await exchange.locator('img').first().click();
+  const preview = page.locator('dialog.cs-image-viewer[open]');
+  await expect(preview).toBeVisible();
+  await preview.locator('.cs-image-stage img').evaluate(image => (image as HTMLImageElement).decode());
+  await capture('preview');
+  if (await panel.getAttribute('data-mobile')) {
+    await expect(preview.locator('.cs-image-toolbar, .cs-image-close')).toHaveCount(0);
+    await preview.locator('.cs-image-stage').tap();
+  } else {
+    await expect(preview.locator('.cs-image-close')).toBeVisible();
+    await page.keyboard.press('Escape');
+  }
+  await expect(preview).toBeHidden();
+  await expect(panel).toBeVisible();
+}
+
+async function imageOnlyAndHistory(ui: Controls, mode: string) {
+  const { input, button, photo, model, panel } = ui;
+  await input.evaluate((field, { base64, paste }) => {
+    const data = new DataTransfer();
+    const bytes = Uint8Array.from(atob(base64), char => char.charCodeAt(0));
+    data.items.add(new File([bytes], 'side.png', { type: 'image/png' }));
+    field.dispatchEvent(paste
+      ? new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })
+      : new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }));
+  }, { base64: readFileSync('src-tauri/icons/32x32.png', 'base64'), paste: mode !== 'web' });
+  await expect(photo).toBeVisible();
+  await ui.capture('image-only');
+  await button('发送问题').click();
+  await expect(panel.getByText(answer, { exact: true })).toHaveCount(2);
+  await panel.getByRole('article').last().locator('img').first().click();
+  const viewer = panel.locator('dialog.cs-image-viewer[open]');
+  await expect(viewer.locator('.cs-image-previous')).toBeEnabled();
+  await viewer.locator('.cs-image-previous').click();
+  await expect(viewer.locator('.cs-image-next')).toBeEnabled();
+  // The viewer toolbar overlaps the drawer's tooltip trigger when the preview closes.
+  await viewer.page().mouse.move(0, 0);
+  await viewer.press('Escape');
+  await expect(viewer).toBeHidden();
+  await button('新建侧边聊天').click();
+  await expect(model).toHaveAccessibleName(/GPT-6.*高/);
+  await expect(panel.getByRole('article')).toHaveCount(0);
+  await button('侧边聊天记录').click();
+  await expect(panel.getByRole('button', { name: question })).toBeVisible();
+  await ui.capture('side-history');
+  await panel.getByRole('button', { name: question }).click();
+  await expect(model).toHaveAccessibleName(/GPT-6 Mini.*低/);
+  await expect(panel.getByRole('article')).toHaveCount(2);
+  await input.fill('先停一下');
+  await button('发送问题').click();
+  await button('停止回答').click();
+  await expect(panel).toContainText(testText('client.chat.stopped'));
+  await ui.capture('stopped');
+}
+
+for (const mode of ['local', 'remote', 'web', 'phone']) {
+  test.describe(mode, () => {
+    test.use({ hasTouch: mode === 'phone', isMobile: mode === 'phone' });
+    test(mode + ' dismisses the picker and keeps side chat and its draft open', async ({ page }, info) => {
+      await openThread(page, { mode });
+      const ui = controls(page, info, { mode });
+      await ui.open();
+      await ui.input.fill('保留这条草稿');
+      await dismissPicker(page, ui, mode === 'phone');
+      await expect(ui.input).toHaveValue('保留这条草稿');
+      await ui.close();
+    });
+    for (const { large, dark } of [{ large: false, dark: false }, { large: false, dark: true },
+      { large: true, dark: false }]) {
+      const name = mode + (dark ? '-dark' : '-light') + (large ? '-font20' : '-font14');
+      test(name + ' scrolls and filters a long model catalog', async ({ page }, info) => {
+        const scenario = { mode, large, dark, extended: true };
+        await openThread(page, scenario);
+        const ui = controls(page, info, scenario);
+        await ui.open();
+        await chooseModel(page, ui, scenario);
+        await ui.close();
+      });
+    }
+    for (const large of [false, true]) {
+      const name = mode + (large ? '-dark-font20' : '-light-font14');
+      test(name + ' sends persistent effort only in the side thread', async ({ page }, info) => {
+        const scenario = { mode, large };
+        const main = await openThread(page, scenario);
+        const ui = controls(page, info, scenario);
+        await ui.open();
+        await ui.input.fill(persistentQuestion);
+        await persistentPicker(page, ui, mode === 'phone');
+        await expect(ui.input).toHaveValue(persistentQuestion);
+        await ui.button('发送问题').click();
+        await expect(ui.panel).toContainText('另一份工作目录');
+        await expect(ui.model).toHaveAccessibleName(/GPT-6\.3-Astra.*持续模式/);
+        await ui.capture('persistent-sent');
+        await ui.button('新建侧边聊天').click();
+        await expect(ui.model).toHaveAccessibleName(/GPT-6.*高/);
+        await ui.capture('new');
+        await ui.button('侧边聊天记录').click();
+        await ui.panel.getByRole('button', { name: persistentQuestion }).click();
+        await expect(ui.model).toHaveAccessibleName(/GPT-6\.3-Astra.*持续模式/);
+        await expect(ui.panel).toContainText('另一份工作目录');
+        await ui.capture('restored');
+        await ui.close();
+        await expect.poll(() => draftText(main)).toBe(draft);
+      });
+      test(name + ' chooses a side model and sends images independently', async ({ page }, info) => {
+        const errors: string[] = [];
+        page.on('pageerror', error => errors.push(error.message));
+        const scenario = { mode, large, extended: large };
+        const main = await openThread(page, scenario);
+        const ui = controls(page, info, scenario);
+        await ui.open(true);
+        await expect(ui.model).toBeEnabled();
+        await ui.capture('side-empty');
+        await chooseModel(page, ui, scenario);
+        await sendPhoto(page, main, ui);
+        await imageOnlyAndHistory(ui, mode);
+        await ui.close();
+        await expect.poll(() => draftText(main)).toBe(draft);
+        expect(errors).toEqual([]);
+      });
+    }
+  });
+}
+
+for (const mode of ['local', 'remote']) {
+  test(mode + ' Windows image paste and drop stay in the side composer', async ({ page }, info) => {
+    const scenario = { mode, native: true };
+    const main = await openThread(page, scenario);
+    const ui = controls(page, info, scenario);
+    await ui.open();
+    await expect(ui.input).toBeFocused();
+    await ui.input.dispatchEvent('keydown', { key: 'v', ctrlKey: true, bubbles: true });
+    await expect(ui.photo).toBeVisible();
+    await ui.input.evaluate(element => {
+      const { left, top } = element.getBoundingClientRect();
+      const host = window as unknown as { emitNativeTestEvent: (name: string, value: unknown) => void };
+      host.emitNativeTestEvent('tauri://drag-drop', { paths: ['C:/fixture/side.png'],
+        position: { x: (left + 8) * devicePixelRatio, y: (top + 8) * devicePixelRatio } });
+    });
+    await expect(ui.button('移除图片 2')).toBeVisible();
+    await expect(ui.button('发送问题')).toBeEnabled();
+    await ui.capture('native-images');
+    await ui.close();
+    await expect.poll(() => draftText(main)).toBe(draft);
+    await expect(page.getByRole('button', { name: '移除图片 1' })).toBeHidden();
+  });
+}
+
+test.describe('small phone tools popover', () => {
+  test.use({ hasTouch: true, isMobile: true });
+  for (const large of [false, true]) {
+    test('scrolls to the last item ' + (large ? 'with enlarged text' : 'at default size'), async ({ page }, info) => {
+      const scenario = { mode: 'phone', large };
+      await openThread(page, scenario);
+      const menu = page.locator('.chat-tools-menu:visible');
+      const tools = page.getByRole('button', { name: testText('client.git.openTools'), exact: true });
+      await tools.tap();
+      await expect(menu).toBeVisible();
+      await expectChatScrollbar(menu);
+      expect(await menu.evaluate(node => node.scrollHeight <= node.clientHeight)).toBe(true);
+      await tools.tap();
+      await expect(menu).toBeHidden();
+      await page.setViewportSize({ width: 560, height: 284 });
+      await tools.tap();
+      await expect(menu).toBeVisible();
+      expect(await menu.evaluate(node => node.scrollHeight > node.clientHeight)).toBe(true);
+      await swipeList(page, menu);
+      await expect(menu.getByRole('button').last()).toBeInViewport();
+      const ui = controls(page, info, scenario);
+      await ui.capture('tools-landscape');
+      await swipeList(page, menu, 'start');
+      await menu.getByRole('button', { name: '侧边聊天' }).tap();
+      await expect(ui.model).toBeEnabled();
+      await ui.model.tap({ trial: true });
+      await expect(ui.input).toBeInViewport({ ratio: 1 });
+      await expect(ui.panel.getByText(testText('client.sideChat.hint'))).toBeInViewport({ ratio: 1 });
+      await ui.capture('empty-landscape');
+      const picker = page.waitForEvent('filechooser');
+      await ui.button('添加图片').tap();
+      await (await picker).setFiles(icon);
+      await expect(ui.photo).toBeVisible();
+      await ui.input.fill(question.repeat(4));
+      await expect(ui.photo).toBeInViewport({ ratio: 1 });
+      await expect(ui.input).toBeInViewport({ ratio: 1 });
+      const visibleLines = await ui.input.evaluate(field => {
+        const style = getComputedStyle(field);
+        return (field.clientHeight - parseFloat(style.paddingBlockStart) - parseFloat(style.paddingBlockEnd))
+          / parseFloat(style.lineHeight);
+      });
+      expect(visibleLines).toBeCloseTo(2, 1);
+      await expect(ui.button('发送问题')).toBeInViewport({ ratio: 1 });
+      await ui.capture('draft-landscape');
+      await expect(ui.button('移除图片 1')).toBeInViewport({ ratio: 1 });
+      await ui.input.fill(question.repeat(2));
+      await page.setViewportSize({ width: 360, height: 800 });
+      await expect.poll(() => ui.input.evaluate(field => field.scrollHeight - field.clientHeight))
+        .toBeLessThanOrEqual(1);
+      await expect(ui.photo).toBeInViewport({ ratio: 1 });
+      await expect(ui.input).toHaveValue(question.repeat(2));
+      await expect(ui.button('发送问题')).toBeInViewport({ ratio: 1 });
+      await ui.close();
+    });
+  }
+});
+
+for (const mode of ['remote', 'web', 'phone']) {
+  test.describe(mode + ' with a text-only host', () => {
+    const phone = mode === 'phone';
+    test.use({ hasTouch: phone, isMobile: phone });
+    test('older hosts keep side chat text-only', async ({ page }, info) => {
+      const options = { mode, legacy: true };
+      const main = await openThread(page, options);
+      const { panel, open, input, button, capture, close } = controls(page, info, options);
+      await open();
+      if (!phone) await expect(input).toBeFocused();
+      await expect(panel.getByRole('button', { name: /模型与推理强度|聊天设置|添加图片/ })).toHaveCount(0);
+      await input.fill('你刚说的工作树是什么？');
+      await expect(button('发送问题')).toBeEnabled();
+      await input.press('Enter');
+      if (phone) {
+        await expect(input).toHaveValue('你刚说的工作树是什么？\n');
+        await button('发送问题').tap();
+      }
+      await expect(panel).toContainText('另一份工作目录');
+      await expect(panel.getByRole('article')).toHaveCount(1);
+      await capture('legacy');
+      await close();
+      await expect.poll(() => draftText(main)).toBe(draft);
+    });
+  });
+}

@@ -2,6 +2,30 @@ use super::*;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use std::{fs, path::Path};
 
+#[tokio::test]
+async fn two_parallel_files_queue_four_reads_without_expanding_the_worker_budget() {
+    let streams = FileStreams::default();
+    let first = streams.bulk_permit().await.unwrap();
+    let second = streams.bulk_permit().await.unwrap();
+    let mut third = Box::pin(streams.bulk_permit());
+    let mut fourth = Box::pin(streams.bulk_permit());
+    assert!(futures_util::poll!(&mut third).is_pending());
+    assert!(futures_util::poll!(&mut fourth).is_pending());
+    assert!(matches!(
+        streams.bulk_permit().await,
+        Err(GuiError::FileBusy)
+    ));
+    drop(first);
+    let third = third.await.unwrap();
+    assert!(futures_util::poll!(&mut fourth).is_pending());
+    drop(second);
+    let fourth = fourth.await.unwrap();
+    assert_eq!(streams.bulk_workers.available_permits(), 0);
+    drop((third, fourth));
+    assert_eq!(streams.bulk_workers.available_permits(), 2);
+    assert_eq!(streams.bulk_waiters.available_permits(), 2);
+}
+
 struct Fixture(PathBuf);
 impl Fixture {
     fn new() -> Self {

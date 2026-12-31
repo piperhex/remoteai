@@ -127,7 +127,7 @@ async fn a_package_script_stays_owned_when_its_opening_client_disappears() {
     {
         let gate = host.state::<Registry>().script_gate(&key).unwrap();
         let _guard = gate.lock().unwrap();
-        let mut caller = Box::pin(local(host.clone(), identity(), package.open()));
+        let mut caller = std::pin::pin!(local(host.clone(), identity(), package.open()));
         assert!(caller
             .as_mut()
             .poll(&mut Context::from_waker(Waker::noop()))

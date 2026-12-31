@@ -1,6 +1,9 @@
 import { expect, it } from "vitest";
 import type { AggregateApi, Provider } from "../../types";
 import { providerModels } from "./providerModels";
+import { cliMessageSelection, cliPickerModels, proxyCliModels } from "../../../../../shared/cli-gui/modelSelection";
+import { modelSelectionError, resolveModelSelection } from "../../../../../shared/conversation/modelSelection";
+import { orderedReasoningEfforts } from "../../../../../shared/remote-chat/composer";
 
 const provider: Provider = {
   id: "relay", kind: "custom", name: "Relay", group: "", baseUrl: "https://example.com/v1",
@@ -24,6 +27,29 @@ it("uses the advertised image input capabilities for each provider model", () =>
   const relay = { ...provider, imageInputModels: ["kimi-k3"] };
   const models = providerModels([relay], [])!;
   expect(models.map(model => model.inputModalities)).toEqual([["text"], ["text", "image"]]);
+});
+
+it("keeps Antigravity's advertised slider stops and restores saved variant IDs on all three engines", () => {
+  const flash = "gemini-3.6-flash";
+  const claude = "claude-opus-5-5";
+  const managed: Provider = { ...provider, id: "antigravity_" + "a".repeat(32), model: flash,
+    models: [flash, claude], imageInputModels: [flash, claude],
+    modelReasoningEfforts: { [flash]: ["medium", "high"], [claude]: ["low", "medium", "high", "max"] } };
+  const models = providerModels([managed], [])!;
+  const catalog = { status: "ready" as const, models: proxyCliModels(models), modes: [] };
+  const old = { model: flash + "-medium", effort: "high" };
+  for (const picker of [models, cliPickerModels(catalog.models)]) {
+    expect(picker.map(option => option.model)).toEqual([flash, claude]);
+    expect(orderedReasoningEfforts(picker[0]).map(item => item.reasoningEffort)).toEqual(["medium", "high"]);
+    expect(resolveModelSelection(picker, old)).toEqual({ model: flash, effort: "medium" });
+    expect(modelSelectionError(picker, { model: flash + "-low", effort: "high" }))
+      .toBe("client.chat.modelUnavailableForAccount");
+    expect(modelSelectionError(picker, { model: flash, effort: "persistent" }))
+      .toBe("client.chat.effortUnavailableForAccount");
+  }
+  expect(cliMessageSelection({ catalog, ...old })).toEqual({ model: flash, effort: "medium" });
+  expect(cliMessageSelection({ catalog, model: claude, effort: "max" })).toEqual({ model: claude, effort: "max" });
+  expect(resolveModelSelection(providerModels([{ ...managed, id: "other" }], [])!, old)).toEqual(old);
 });
 
 it("requires image input for every routed model and keeps incomplete account catalogs unknown", () => {

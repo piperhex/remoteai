@@ -11,11 +11,8 @@ pub(super) struct Options {
     pub expires_at: Option<u64>,
     pub capture_group: Option<String>,
     #[cfg_attr(
-        not(windows),
-        expect(
-            dead_code,
-            reason = "Security settings are currently supported on Windows hosts."
-        )
+        not(any(windows, target_os = "macos")),
+        expect(dead_code, reason = "Desktop hosting is unavailable on this platform.")
     )]
     pub settings_root: std::path::PathBuf,
 }
@@ -53,6 +50,19 @@ fn may_join(sessions: &HashMap<String, Session>, group: Option<&str>, display: &
                 && session.display.info.id != display
                 && session.privacy.is_none()
         })
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+pub(super) fn require_idle() -> Result<()> {
+    let sessions = SESSIONS
+        .get_or_init(Default::default)
+        .lock()
+        .map_err(|_| DesktopError::Platform)?;
+    if sessions.values().any(live) {
+        Err(DesktopError::Busy)
+    } else {
+        Ok(())
+    }
 }
 
 #[cfg(any(windows, target_os = "macos"))]

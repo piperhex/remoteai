@@ -1,7 +1,7 @@
 import { guiApi } from '../../../../../shared/conversation/api';
 import { readProjects } from '../../../../../shared/conversation/projectCatalog';
 import type { GuiState, Thread } from '../../../../../shared/conversation/types';
-import { projectKey, sectionKey, type ProjectRow } from '../../../../../shared/chat/directory/projects';
+import { projectKey, sectionId, sectionKey, type ProjectRow } from '../../../../../shared/chat/directory/projects';
 import { ProjectIndex } from '../../../../../shared/chat/directory/projectIndex';
 import { projectDisplayPath, projectIdentity } from '../../../../../shared/chat/projectPaths';
 import { projectAssignments } from '../../../../../shared/chat/groups/model';
@@ -54,6 +54,20 @@ export function codexIndex(rows: Iterable<ProjectRow>, state: GuiState, archived
     }
   }
   return index;
+}
+
+/** Only the local sidebar takes pinned rows out of their project section. Count them without paging them in. */
+export function pinnedChatCounts(state: GuiState, index?: ProjectIndex) {
+  const counts = new Map<string, number>();
+  if (!state.pins.length) return counts;
+  const fallback = index ? undefined : memberFor(state, true);
+  const rows = fallback ? state.threads.map(row => fallback(row)) : state.pins.map(id => index?.get(id));
+  for (const row of rows) {
+    if (row?.key !== 'pinned' || !row.cwd) continue;
+    const id = sectionId(projectKey(row.cwd));
+    counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
+  return counts;
 }
 
 export function readSummaries(threadIds: string[], archived: boolean) {

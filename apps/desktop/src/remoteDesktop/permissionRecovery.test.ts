@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { DesktopRecovery } from '../../../../shared/remote-desktop/recovery';
 import type { DesktopPermissionStatus } from '../../../../shared/remote-desktop/protocol';
+import { withGuiToolWatch } from '../../../../shared/remote-chat/toolUpdates';
 
 const screenError = '请在 Mac 的远程设置中开启屏幕录制权限，然后重新连接。';
 const inputError = '请在 Mac 的远程设置中开启辅助功能权限，然后重新连接。';
@@ -15,27 +16,43 @@ beforeEach(() => {
 });
 afterEach(() => { recovery.stop(); vi.useRealTimers(); });
 
-it('polls grants without reopening capture or exhausting retries while the user decides', async () => {
+function grants() {
+  recovery.stop();
+  const stop = vi.fn();
+  let push!: (status: DesktopPermissionStatus) => void;
+  const read = withGuiToolWatch(() => check(), (body, receive) => {
+    expect(body).toEqual({ operation: 'remoteDesktop', action: 'permissions' });
+    push = receive as (status: DesktopPermissionStatus) => void;
+    return stop;
+  });
+  recovery = new DesktopRecovery(reconnect, status, read);
+  return { stop, emit: (value: DesktopPermissionStatus) => push(value) };
+}
+
+it('observes grants without reopening capture or exhausting retries while the user decides', async () => {
+  const host = grants();
   recovery.failed(screenError);
   await vi.advanceTimersByTimeAsync(120_000);
   expect(reconnect).not.toHaveBeenCalled();
-  expect(check).toHaveBeenCalledTimes(40);
+  expect(check).not.toHaveBeenCalled();
   expect(status).toHaveBeenLastCalledWith(expect.stringContaining('请在 Mac 上允许屏幕录制'));
-  check.mockResolvedValue({ required: null });
+  host.emit({ required: null });
+  expect(host.stop).toHaveBeenCalledOnce();
   await vi.advanceTimersByTimeAsync(3000);
   expect(reconnect).toHaveBeenCalledOnce(); expect(vi.getTimerCount()).toBe(0);
 });
 
 it('requests the next missing permission once and reconnects after both grants', async () => {
+  const host = grants();
   recovery.failed(screenError);
-  check.mockResolvedValue({ required: 'accessibility' });
   await vi.advanceTimersByTimeAsync(3000);
+  host.emit({ required: 'accessibility' });
   expect(reconnect).toHaveBeenCalledOnce();
   recovery.failed(inputError);
   await vi.advanceTimersByTimeAsync(30_000);
   expect(reconnect).toHaveBeenCalledOnce();
   expect(status).toHaveBeenLastCalledWith(expect.stringContaining('请在 Mac 上允许辅助功能'));
-  check.mockResolvedValue({ required: null });
+  host.emit({ required: null });
   await vi.advanceTimersByTimeAsync(3000);
   expect(reconnect).toHaveBeenCalledTimes(2);
 });
@@ -76,13 +93,15 @@ it('does not retry missing permissions with a legacy client that cannot check gr
   expect(reconnect).not.toHaveBeenCalled(); expect(status).toHaveBeenLastCalledWith(screenError);
 });
 
-it('retries transient read failures but stops if the host disables remote desktop', async () => {
+it('retries a legacy permission check only on reconnect and stops when the host disables desktop', async () => {
   check.mockRejectedValueOnce(new Error('timeout'));
   recovery.failed(screenError); await vi.advanceTimersByTimeAsync(6000);
-  expect(check).toHaveBeenCalledTimes(2); expect(reconnect).not.toHaveBeenCalled();
+  expect(check).toHaveBeenCalledTimes(1); expect(reconnect).not.toHaveBeenCalled();
   const disabled = '这台电脑未允许此远程操作，请在电脑的设置中调整。';
-  check.mockRejectedValue(new Error(disabled)); await vi.advanceTimersByTimeAsync(30_000);
-  expect(check).toHaveBeenCalledTimes(3); expect(status).toHaveBeenLastCalledWith(disabled);
+  check.mockRejectedValue(new Error(disabled));
+  recovery.setAvailable(false); recovery.setAvailable(true);
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(check).toHaveBeenCalledTimes(2); expect(status).toHaveBeenLastCalledWith(disabled);
 });
 
 it('cancels a scheduled network retry when the host reports missing permissions', async () => {

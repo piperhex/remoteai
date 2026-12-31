@@ -1,5 +1,5 @@
 use super::*;
-use crate::provider_browser::{create, mappings, Bounds, BrowserRequest};
+use crate::provider_browser::{create, mappings, media, Bounds, BrowserRequest};
 use std::{
     collections::{BTreeMap, HashMap},
     sync::Mutex,
@@ -56,12 +56,20 @@ pub(in crate::provider_browser) fn bind(
 pub(in crate::provider_browser) fn worker_profile(
     view: &Webview,
 ) -> Result<service_workers::Profile> {
+    network_profile(view).map(|(workers, _)| workers)
+}
+
+/// Isolated storage and proxy bindings must stay in the WebView's network context.
+#[cfg(windows)]
+pub(in crate::provider_browser) fn network_profile(
+    view: &Webview,
+) -> Result<(service_workers::Profile, bool)> {
     view.state::<Tabs>()
         .0
         .lock()
         .map_err(|_| BrowserError::Unavailable)?
         .get(view.label())
-        .map(|b| b.workers.clone())
+        .map(|b| (b.workers.clone(), b.container.is_some()))
         .ok_or(BrowserError::Unavailable)
 }
 pub(super) fn refresh(view: &Webview, cache: &catalog::Cache) -> Result<()> {
@@ -75,6 +83,10 @@ pub(super) fn refresh(view: &Webview, cache: &catalog::Cache) -> Result<()> {
         .transpose()?
         .flatten();
     if let Some(binding) = binding.filter(|b| b.container != container(cache)) {
+        #[cfg(windows)]
+        if crate::provider_browser::downloads::windows::owner::dismissed(view) {
+            return media::close(view).map_err(|_| BrowserError::Unavailable);
+        }
         return reopen(view, binding);
     }
     super::apply(view)
@@ -110,6 +122,7 @@ fn reopen(view: &Webview, binding: Binding) -> Result<()> {
         header_origin: binding.origin,
         headers: binding.headers,
         visible,
+        suspend_media: media::browser_suspended(view),
         navigate: true,
         bounds: Bounds {
             x: pos.x,
@@ -119,7 +132,7 @@ fn reopen(view: &Webview, binding: Binding) -> Result<()> {
         },
     };
     let mapping = mappings::lookup(&owner, &url)?;
-    view.close().map_err(|_| BrowserError::Unavailable)?;
+    media::close(view).map_err(|_| BrowserError::Unavailable)?;
     let (next, _) = create(&owner, &request, &label, mapping.as_ref())?;
     if !visible {
         next.hide().map_err(|_| BrowserError::Unavailable)?;

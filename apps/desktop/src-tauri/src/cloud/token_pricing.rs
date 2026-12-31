@@ -2,8 +2,7 @@ use super::*;
 use crate::codex_usage_cost_rates::RemoteCostPresetDocument;
 use std::io::Read;
 
-const MAX_PRESET_BYTES: u64 = 2 * 1024 * 1024;
-static STARTUP_PRESETS: OnceLock<Result<RemoteCostPresetDocument, String>> = OnceLock::new();
+pub(super) const MAX_PRESET_BYTES: u64 = 2 * 1024 * 1024;
 
 fn request_presets<R: Runtime>(
     app: &tauri::AppHandle<R>,
@@ -34,15 +33,13 @@ fn request_presets<R: Runtime>(
     Ok(document)
 }
 
-/// Fetch at most once per application process; blocking I/O never runs on the UI thread.
+/// Serve the current server's snapshot, with a manual HTTP fallback for older servers.
 #[tauri::command]
 pub(crate) async fn fetch_cloud_token_cost_presets<R: Runtime>(
     app: tauri::AppHandle<R>,
 ) -> Result<RemoteCostPresetDocument, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        STARTUP_PRESETS
-            .get_or_init(|| request_presets(&app))
-            .clone()
+        client_updates::cached(&app, "token-cost-presets").map_or_else(|| request_presets(&app), Ok)
     })
     .await
     .map_err(|_| "暂时无法获取模型计价预设。".to_string())?

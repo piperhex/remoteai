@@ -2,10 +2,10 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { once } from "node:events";
-import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { connectAppServer } from "./fixtures/codex-app-server-client.mjs";
+import { connectLoopbackAppServer } from "./fixtures/codex-app-server-client.mjs";
 import { guiContextCatalog } from "./fixtures/gui-context-catalog.mjs";
 
 const executable = resolve(process.argv[2]);
@@ -81,7 +81,7 @@ async function check(client, threadId, { used, capacity, compact }) {
 
 try {
   for (const name of ["original", "updated"]) {
-    const client = connectAppServer({ executable, home: await configure(name), cwd: root });
+    const client = connectLoopbackAppServer({ executable, home: await configure(name), cwd: root });
     try {
       await client.initialize();
       const listed = await client.rpc("model/list", { includeHidden: false });
@@ -103,4 +103,5 @@ try {
 } finally {
   server.closeAllConnections();
   await new Promise((resolve) => server.close(resolve));
+  await rm(root, { recursive: true, force: true, maxRetries: 3 });
 }

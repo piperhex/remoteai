@@ -24,12 +24,15 @@ fn forward_provider_api(
         provider_api_cache::cached_format(provider, &model)
             .unwrap_or(provider.api_format)
     };
+    let images = image_upload::ReplayGuard::enter();
     let first = provider_api_attempt(preferred, 1, &mut send);
     if api_attempt_succeeded(&first) {
         remember_provider_api_format(provider, &model, preferred);
         return first;
     }
-    if !first.as_ref().is_ok_and(unsupported_provider_endpoint) {
+    if !first.as_ref().is_ok_and(|payload| {
+        !images.accepted(payload) && unsupported_provider_endpoint(payload)
+    }) {
         return first;
     }
     if requires_responses {
@@ -50,6 +53,10 @@ fn forward_provider_api(
         return second;
     }
     provider_api_cache::forget_format(&provider.id, &model);
+    if second.as_ref().is_ok_and(|payload| images.accepted(payload)) {
+        record_discarded_proxy_attempt(&first);
+        return second;
+    }
     // Keep the original failure visible; the fallback failure remains in diagnostics/history.
     record_discarded_proxy_attempt(&second);
     first
@@ -80,6 +87,19 @@ fn provider_api_attempt(
         "apiFormat": format, "endpoint": endpoint, "result": summary
     }));
     result
+}
+
+/// A gateway may wrap the result of an already accepted turn in an error.
+fn indicates_model_acceptance(value: &Value) -> bool {
+    let accepted = |value: &Value| {
+        ["usage", "output", "choices", "response", "response_id", "responseId", "id",
+         "completion", "usageMetadata", "candidates", "stop_reason", "content"]
+            .iter()
+            .any(|key| !value[key].is_null())
+    };
+    let details = &value["error"]["details"];
+    accepted(value) || accepted(&value["error"]) || accepted(details)
+        || details.as_array().is_some_and(|items| items.iter().any(accepted))
 }
 
 fn unsupported_provider_endpoint(payload: &UpstreamPayload) -> bool {

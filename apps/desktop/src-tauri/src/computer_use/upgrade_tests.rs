@@ -61,7 +61,7 @@ impl Fixture {
     }
 
     fn upgrade(&self, prepare: impl FnOnce() -> Result<()>) -> Result<()> {
-        upgrade_with(self.root.path(), &self.home, prepare)
+        upgrade_with(self.root.path(), &self.home, |_| None, prepare)
     }
 }
 
@@ -89,6 +89,52 @@ fn legacy_enabled_home_upgrades_once_even_with_old_setup_marker() {
     fixture.upgrade(|| panic!("already upgraded")).unwrap();
     assert_eq!(preparations.get(), 1);
     assert_eq!(fixture.record().generation, record.generation);
+}
+
+#[test]
+fn only_a_matching_automatic_upgrade_adopts_the_reserved_generation() {
+    let Some(fixture) = Fixture::new() else {
+        return;
+    };
+    let root = fixture.root.path();
+    let mut record = fixture.record();
+    record.administrator = true;
+    state::save(root, &record).unwrap();
+    let plan = PlannedUpgrade {
+        home_id: state::home_id(&fixture.home),
+        current: record.generation,
+        next: Uuid::new_v4(),
+    };
+    let mut other = fixture.record();
+    other.home = root.join("other");
+    assert!(plan.generation_for(&other).is_none());
+    upgrade_with(
+        root,
+        &fixture.home,
+        |record| plan.generation_for(record),
+        || fixture.prepare_package(),
+    )
+    .unwrap();
+    let upgraded = fixture.record();
+    assert_eq!(upgraded.generation, plan.next.to_string());
+    assert!(upgraded.administrator);
+    assert!(plan.generation_for(&upgraded).is_none());
+}
+
+#[test]
+fn automatic_upgrade_preserves_opt_in_changes_during_the_download() {
+    let Some(fixture) = Fixture::new() else {
+        return;
+    };
+    fixture
+        .upgrade(|| {
+            let mut record = fixture.record();
+            record.administrator = true;
+            state::save(fixture.root.path(), &record)?;
+            fixture.prepare_package()
+        })
+        .unwrap();
+    assert!(fixture.record().administrator);
 }
 
 #[test]
@@ -205,10 +251,15 @@ fn every_enabled_home_adopts_the_shared_package() {
     let homes = state::installed_homes(fixture.root.path()).unwrap();
     assert_eq!(homes.len(), 2);
     fixture.upgrade(|| fixture.prepare_package()).unwrap();
-    upgrade_with(fixture.root.path(), &second, || {
-        assert!(package::present(fixture.root.path())?);
-        Ok(())
-    })
+    upgrade_with(
+        fixture.root.path(),
+        &second,
+        |_| None,
+        || {
+            assert!(package::present(fixture.root.path())?);
+            Ok(())
+        },
+    )
     .unwrap();
     assert!(install::skill_matches(&second));
     assert_eq!(

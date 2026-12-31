@@ -19,6 +19,8 @@ const PAGE_SIZE: u64 = 50;
     rename_all_fields = "camelCase"
 )]
 pub(crate) enum GuiRequest {
+    SideChat(super::side_chat::Request),
+    DiscoveryDocument(super::discovery::Reply),
     RecoveryList,
     RecoveryDecide(super::recovery::Decision),
     ToolDetails(super::tool_details::Target),
@@ -130,6 +132,7 @@ pub(crate) enum GuiRequest {
         cwd: Option<String>,
     },
     Send {
+        plan_mode: Option<bool>,
         #[serde(default)]
         transfer_mode: super::upload_policy::TransferMode,
         thread_id: String,
@@ -152,6 +155,8 @@ pub(crate) enum GuiRequest {
         thread_id: String,
         turn_id: String,
         error_id: String,
+        #[serde(default)]
+        cancel: bool,
     },
     RetryCapacity {
         thread_id: String,
@@ -171,6 +176,7 @@ pub(crate) enum GuiRequest {
         attachments: Vec<AttachmentInput>,
     },
     SendBatch {
+        plan_mode: Option<bool>,
         thread_id: String,
         access: Option<AccessMode>,
         messages: Vec<PromptInput>,
@@ -190,7 +196,7 @@ pub(crate) enum GuiRequest {
     },
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub(crate) enum AccessMode {
     ReadOnly,
@@ -224,7 +230,7 @@ pub(crate) struct Answer {
     pub(crate) answers: Vec<String>,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum Decision {
     Accept,
@@ -261,7 +267,10 @@ impl GuiRequest {
     // Only this closed set of methods is exposed to the WebView.
     pub(super) fn into_rpc(self) -> Result<(&'static str, Value)> {
         match self {
-            Self::RecoveryList | Self::RecoveryDecide(_) => Err(GuiError::InvalidRequest),
+            Self::SideChat(_) => Err(GuiError::InvalidRequest),
+            Self::DiscoveryDocument(_) | Self::RecoveryList | Self::RecoveryDecide(_) => {
+                Err(GuiError::InvalidRequest)
+            }
             Self::ToolDetails(_) | Self::SavedTurnReview(_) => Err(GuiError::InvalidRequest),
             Self::ProcessDetails(_) | Self::RunningAgents { .. } => Err(GuiError::InvalidRequest),
             Self::GroupMembersPage(_)
@@ -384,6 +393,7 @@ impl GuiRequest {
                 Ok(("thread/fork", params))
             }
             Self::Send {
+                plan_mode,
                 transfer_mode,
                 thread_id,
                 access,
@@ -404,6 +414,7 @@ impl GuiRequest {
                     attachments,
                 },
                 TurnOptions {
+                    plan_mode,
                     model,
                     effort,
                     cwd,
@@ -414,13 +425,19 @@ impl GuiRequest {
                 thread_id,
                 turn_id,
                 error_id,
+                cancel,
             } => {
                 id(&turn_id)?;
                 id(&error_id)?;
                 let mut params = thread_params(thread_id)?;
                 params["turnId"] = turn_id.into();
                 params["errorId"] = error_id.into();
-                Ok(("gui/retryStream", params))
+                let method = if cancel {
+                    "gui/cancelConnectionRetry"
+                } else {
+                    "gui/retryStream"
+                };
+                Ok((method, params))
             }
             Self::RetryCapacity {
                 thread_id,
@@ -459,6 +476,7 @@ impl GuiRequest {
                         attachments,
                     },
                     TurnOptions {
+                        plan_mode: None,
                         model: None,
                         effort: None,
                         cwd: None,
@@ -473,6 +491,7 @@ impl GuiRequest {
                 Ok(("turn/steer", params))
             }
             Self::SendBatch {
+                plan_mode,
                 thread_id,
                 access,
                 messages,
@@ -483,6 +502,7 @@ impl GuiRequest {
                 thread_id,
                 messages,
                 TurnOptions {
+                    plan_mode,
                     model,
                     effort,
                     cwd,

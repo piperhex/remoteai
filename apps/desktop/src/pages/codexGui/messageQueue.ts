@@ -22,6 +22,13 @@ interface QueueHost {
   generateTitle?: (thread: Thread, prompt: string) => Promise<void>;
 }
 
+function withMessages(queued: GuiState['queued'], threadId: string, messages: QueuedMessage[]) {
+  if (messages.length) return { ...queued, [threadId]: messages };
+  const next = { ...queued };
+  delete next[threadId];
+  return next;
+}
+
 export class MessageQueue {
   private pending = new Set<string>();
   private cancelledIds: string[] = [];
@@ -30,7 +37,7 @@ export class MessageQueue {
   cancelledMessages = (): readonly string[] => this.cancelledIds;
   private list = (threadId: string) => this.host.getSnapshot().queued[threadId] ?? [];
   private update = (threadId: string, messages: QueuedMessage[]) => {
-    this.host.patch({ queued: { ...this.host.getSnapshot().queued, [threadId]: messages } });
+    this.host.patch({ queued: withMessages(this.host.getSnapshot().queued, threadId, messages) });
   };
   enqueue = (threadId: string, input: MessageInput,
     settings: Pick<Settings, "model" | "effort" | "access"> = this.host.getSnapshot().settings): boolean => {
@@ -67,15 +74,21 @@ export class MessageQueue {
   };
   updateSettings = (threadId: string, settings: Partial<Pick<Settings, "model" | "effort" | "access">>) => {
     const messages = this.list(threadId);
-    if (!messages.some((item) => !item.busy)) return;
-    // Keep dispatched batches stable and apply changes only to this conversation's waiting messages.
-    this.update(threadId, messages.map((item) => item.busy ? item : { ...item, ...settings }));
+    // Refreshing unchanged settings must not turn a queue read into a durable write.
+    const updated = messages.map(item => {
+      if (item.busy) return item;
+      const { model = item.model, effort = item.effort, access = item.access } = settings;
+      if (model === item.model && effort === item.effort && access === item.access) return item;
+      return { ...item, model, effort, access };
+    });
+    if (updated.some((item, index) => item !== messages[index])) this.update(threadId, updated);
   };
   take = (threadId: string, id: string): MessageInput | undefined => {
     const item = this.list(threadId).find((message) => message.id === id);
     if (!item || item.busy) return;
     this.remove(threadId, id);
-    return { text: item.text, images: item.images, skills: item.skills, attachments: item.attachments };
+    return { text: item.text, images: item.images, skills: item.skills, attachments: item.attachments,
+      ...(item.planMode && { planMode: true }) };
   };
   private claim = (threadId: string, ids: Set<string>) => {
     const messages = this.list(threadId).map((item) => ids.has(item.id)
@@ -101,8 +114,9 @@ export class MessageQueue {
     const current = state.conversations[threadId];
     if (!current) return;
     const ids = new Set(messages.map((item) => item.id));
+    const remaining = this.list(threadId).filter(item => !ids.has(item.id));
     this.host.patch({
-      queued: { ...state.queued, [threadId]: this.list(threadId).filter((item) => !ids.has(item.id)) },
+      queued: withMessages(state.queued, threadId, remaining),
       conversations: { ...state.conversations, [threadId]: { ...current,
         turns: current.turns.map((turn) => turn.id === turnId
           ? withSentMessage(turn, messages, userMessageIndex) : turn) } },
@@ -120,7 +134,11 @@ export class MessageQueue {
   };
   flush = async (threadId: string, retry = false): Promise<void> => {
     const state = this.host.getSnapshot();
-    const messages = this.list(threadId);
+    // A single turn has just one collaboration mode. Never combine a plan
+    // request with subsequent instructions to implement it.
+    const pending = this.list(threadId);
+    const split = pending.findIndex(item => Boolean(item.planMode) !== Boolean(pending[0].planMode));
+    const messages = split < 0 ? pending : pending.slice(0, split);
     if (!this.host.active() || state.modelCatalogLoading || state.workspaceBusy
       || state.connection !== "ready" || state.sending
       || state.compacting === threadId
@@ -172,6 +190,10 @@ export class MessageQueue {
     const state = this.host.getSnapshot();
     const turnId = state.conversations[threadId]?.activeTurn;
     const item = this.list(threadId).find((entry) => entry.id === id);
+    if (item?.planMode) {
+      this.host.report(uiText("client.shared.waitForTheCurrentTaskToFinish"));
+      return;
+    }
     if (!this.host.active() || state.connection !== "ready" || !turnId || !item || item.busy || item.continueTurnId
       || state.modelCatalogLoading || modelSelectionError(state.models, item)
       || this.pending.has(threadId)) return;

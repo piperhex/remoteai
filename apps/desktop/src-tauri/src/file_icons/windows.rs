@@ -1,4 +1,5 @@
 //! Render Shell icons to small transparent PNGs on a blocking worker.
+use crate::windows_icon::Surface;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use std::{
     mem::size_of,
@@ -14,18 +15,12 @@ use windows::{
         System::WinRT::{RoInitialize, RoUninitialize, RO_INIT_MULTITHREADED},
     },
 };
-use windows_sys::Win32::{
-    Graphics::Gdi::*,
-    UI::{
-        Shell::{
-            SHGetFileInfoW, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SHGFI_USEFILEATTRIBUTES,
-        },
-        WindowsAndMessaging::{DestroyIcon, DrawIconEx, PrivateExtractIconsW, DI_NORMAL, HICON},
-    },
+use windows_sys::Win32::UI::{
+    Shell::{SHGetFileInfoW, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SHGFI_USEFILEATTRIBUTES},
+    WindowsAndMessaging::{DestroyIcon, PrivateExtractIconsW, HICON},
 };
 
 const ICON_SIZE: i32 = 32;
-const PIXEL_BYTES: usize = (ICON_SIZE * ICON_SIZE * 4) as usize;
 
 struct Apartment(bool);
 impl Apartment {
@@ -119,130 +114,6 @@ impl Drop for Icon {
     }
 }
 
-struct Surface {
-    dc: HDC,
-    bitmap: HBITMAP,
-    previous: HGDIOBJ,
-    pixels: *mut u8,
-}
-impl Surface {
-    fn new() -> Option<Self> {
-        let mut surface = Self {
-            dc: ptr::null_mut(),
-            bitmap: ptr::null_mut(),
-            previous: ptr::null_mut(),
-            pixels: ptr::null_mut(),
-        };
-        let info = bitmap_info();
-        // SAFETY: The fixed-size DIB owns PIXEL_BYTES bytes; Drop releases every acquired handle.
-        unsafe {
-            surface.dc = CreateCompatibleDC(ptr::null_mut());
-            if surface.dc.is_null() {
-                return None;
-            }
-            let mut pixels = ptr::null_mut();
-            surface.bitmap = CreateDIBSection(
-                surface.dc,
-                &info,
-                DIB_RGB_COLORS,
-                &mut pixels,
-                ptr::null_mut(),
-                0,
-            );
-            if surface.bitmap.is_null() || pixels.is_null() {
-                return None;
-            }
-            surface.pixels = pixels.cast();
-            let previous = SelectObject(surface.dc, surface.bitmap);
-            if previous.is_null() || previous as isize == -1 {
-                return None;
-            }
-            surface.previous = previous;
-        }
-        Some(surface)
-    }
-
-    fn render(&mut self, icon: &Icon, background: u8) -> Option<Vec<u8>> {
-        // SAFETY: The selected DIB is live and has PIXEL_BYTES bytes; flush GDI before reading it.
-        unsafe {
-            std::slice::from_raw_parts_mut(self.pixels, PIXEL_BYTES).fill(background);
-            if DrawIconEx(
-                self.dc,
-                0,
-                0,
-                icon.0,
-                ICON_SIZE,
-                ICON_SIZE,
-                0,
-                ptr::null_mut(),
-                DI_NORMAL,
-            ) == 0
-            {
-                return None;
-            }
-            GdiFlush();
-            Some(std::slice::from_raw_parts(self.pixels, PIXEL_BYTES).to_vec())
-        }
-    }
-}
-
-fn bitmap_info() -> BITMAPINFO {
-    BITMAPINFO {
-        bmiHeader: BITMAPINFOHEADER {
-            biSize: size_of::<BITMAPINFOHEADER>() as u32,
-            biWidth: ICON_SIZE,
-            biHeight: -ICON_SIZE,
-            biPlanes: 1,
-            biBitCount: 32,
-            biCompression: BI_RGB,
-            ..Default::default()
-        },
-        ..Default::default()
-    }
-}
-impl Drop for Surface {
-    fn drop(&mut self) {
-        // SAFETY: Restore the original selection before freeing our bitmap and memory DC.
-        unsafe {
-            if !self.previous.is_null() {
-                SelectObject(self.dc, self.previous);
-            }
-            if !self.bitmap.is_null() {
-                DeleteObject(self.bitmap);
-            }
-            if !self.dc.is_null() {
-                DeleteDC(self.dc);
-            }
-        }
-    }
-}
-
-fn transparent_rgba(black: &[u8], white: &[u8]) -> Vec<u8> {
-    let mut rgba = Vec::with_capacity(black.len());
-    for (dark, light) in black
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .zip(white.as_chunks::<4>().0)
-    {
-        // Two backgrounds recover alpha for both modern RGBA icons and legacy mask icons.
-        let transparency = (0..3)
-            .map(|i| light[i].saturating_sub(dark[i]))
-            .max()
-            .unwrap_or(0);
-        let alpha = 255 - transparency;
-        for channel in [dark[2], dark[1], dark[0]] {
-            rgba.push(if alpha == 0 {
-                0
-            } else {
-                (u16::from(channel) * 255 / u16::from(alpha)).min(255) as u8
-            });
-        }
-        rgba.push(alpha);
-    }
-    rgba
-}
-
 /// Return small, self-contained artwork; unavailable icons fall back to the menu's standard glyph.
 pub(crate) fn application(path: &Path) -> Option<String> {
     let _apartment = Apartment::enter()?;
@@ -271,9 +142,9 @@ pub(super) fn download(path: &Path) -> Option<String> {
 }
 
 fn png(icon: &Icon) -> Option<String> {
-    let mut surface = Surface::new()?;
-    let rgba = transparent_rgba(&surface.render(icon, 0)?, &surface.render(icon, 255)?);
-    if !rgba.chunks_exact(4).any(|pixel| pixel[3] != 0) {
+    let rgba = Surface::new(ICON_SIZE, ICON_SIZE)?.icon_rgba(icon.0)?;
+    let (pixels, _) = rgba.as_chunks::<4>();
+    if pixels.iter().all(|pixel| pixel[3] == 0) {
         return None;
     }
     let mut png = Vec::new();
@@ -314,16 +185,6 @@ fn terminal_icon_source(path: &Path) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn recovers_transparent_opaque_and_partial_alpha_pixels() {
-        let black = [0, 0, 0, 0, 30, 20, 10, 0, 0, 0, 128, 0];
-        let white = [255, 255, 255, 0, 30, 20, 10, 0, 127, 127, 255, 0];
-        assert_eq!(
-            transparent_rgba(&black, &white),
-            [0, 0, 0, 0, 10, 20, 30, 255, 255, 0, 0, 128]
-        );
-    }
 
     #[test]
     fn shell_icon_is_a_visible_png() {

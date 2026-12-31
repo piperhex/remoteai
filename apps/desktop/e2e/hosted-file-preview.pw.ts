@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { hostedEventsFixture } from "../scripts/hosted-ws-fixture.mjs";
 import { readFile } from "node:fs/promises";
 import type { FilePreviewData } from "../../../shared/file-preview/workspace/api";
 
@@ -15,15 +16,15 @@ async function setup(page: Page, kind: FilePreviewData["kind"]) {
   const text = kind === "markdown" ? "# 浏览器预览\n\n![相对图片](preview-sample.svg)\n\n[配置](settings.yaml#L2)"
     : "name: preview\nenabled: true\n";
   await page.addInitScript(() => localStorage.setItem("codex-switch:hosted-web-api-key", "test-lan-key"));
+  await hostedEventsFixture({ key: "test-lan-key" }).route(page);
   await page.route(/^https:\/\/fonts\.(googleapis|gstatic)\.com\//, route => route.abort());
   await page.route("**/__codex_switch__/api/invoke", async route => {
     const { command, args } = route.request().postDataJSON();
     expect(route.request().headers()["x-api-key"]).toBe("test-lan-key");
-    expect(["codex_gui_open_file_preview", "codex_gui_close_file_preview", "codex_gui_browser", "codex_gui_events"])
+    expect(["codex_gui_open_file_preview", "codex_gui_close_file_preview", "codex_gui_browser"])
       .toContain(command);
-    if (command === "codex_gui_browser" || command === "codex_gui_events") {
-      const result = command === "codex_gui_browser" ? { tabs: [] }
-        : { cursor: { streamId: "fixture", sequence: 0 }, reset: false, events: [] };
+    if (command === "codex_gui_browser") {
+      const result = { tabs: [] };
       await route.fulfill({ json: { ok: true, result } });
       return;
     }
@@ -107,7 +108,8 @@ test("hosted Markdown resolves images and nested files, and releases a closed pr
     .evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
   await page.getByRole("button", { name: "预览文件：C:/project/docs/settings.yaml" }).click();
   await expect(page.getByLabel("文件内容", { exact: true })).toContainText("name: preview");
-  await page.getByRole("button", { name: "关闭详情抽屉" }).click();
+  // The drawer retains its tabs when hidden. Closing the resource releases its preview session.
+  await page.getByRole("button", { name: "关闭 settings.yaml", exact: true }).click();
   await expect.poll(() => closed.length).toBeGreaterThan(0);
 });
 
@@ -150,9 +152,12 @@ for (const kind of ["text", "image", "video", "audio", "pdf"] as const) {
 test("hosted previews remain usable on a narrow screen", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await setup(page, "image");
-  await expect(page.getByRole("button", { name: "适应窗口" })).toHaveCount(0);
-  await page.getByRole("button", { name: "原始大小" }).click();
-  await expect(page.getByRole("button", { name: "适应窗口" })).toBeVisible();
+  const zoom = page.getByRole("button", { name: "还原图片" });
+  await expect(zoom).toHaveText("100%");
+  await page.getByRole("button", { name: "放大图片" }).click();
+  await expect(zoom).not.toHaveText("100%");
+  await zoom.click();
+  await expect(zoom).toHaveText("100%");
   await page.getByRole("button", { name: "关闭详情抽屉" }).click();
   await expect(page.getByRole("region", { name: "文件预览" })).toHaveCount(0);
 });

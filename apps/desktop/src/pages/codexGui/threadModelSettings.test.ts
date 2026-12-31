@@ -2,7 +2,8 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { GuiController } from "./controller";
 import { guiApi } from "../../../../../shared/conversation/api";
-import type { Model } from "../../../../../shared/conversation/types";
+import type { Model, QueuedMessage } from "../../../../../shared/conversation/types";
+import type { QueueStorage } from "./queueJournal";
 import type { ModelSettingsApi, ModelSettingsSnapshot } from "./threadModelSettings";
 
 vi.mock("../../../../../shared/conversation/api", () => ({ guiApi: { connect: vi.fn(), request: vi.fn(), subscribe: vi.fn() } }));
@@ -133,6 +134,35 @@ it("updates only waiting messages in the changed conversation", async () => {
   expect(controller.getSnapshot().queued.a[0]).toMatchObject({ model: "second", effort: "xhigh" });
   expect(controller.getSnapshot().queued.b).toBe(before);
   expect(controller.getSnapshot().settings.model).toBe("first");
+});
+
+it("keeps restored messages unchanged when conversation settings are missing or already match", async () => {
+  const { api, emit } = backend();
+  const pending: QueuedMessage = { id: "one", text: "follow up", images: [], skills: [],
+    model: "second", effort: "low", access: "read-only", needsReview: true };
+  const save = vi.fn<QueueStorage["save"]>().mockRejectedValue(new Error("write unavailable"));
+  const controller = new GuiController({ save, read: async () => ({
+    revision: 42, threads: { old: [], a: [structuredClone(pending)] },
+  }) });
+  controllers.push(controller);
+  stops.push(controller.modelSettings.start(api));
+  await controller.connect();
+  await controller.select("a");
+  await controller.queueJournal.saved();
+  expect(controller.getSnapshot().settings.model).toBe("first");
+  expect(controller.getSnapshot().queued).toEqual({ a: [pending] });
+
+  const restored = controller.getSnapshot().queued.a;
+  const selection = { model: pending.model, effort: pending.effort };
+  emit({ threadId: "a", selection, access: pending.access, revision: 1 });
+  await controller.queueJournal.saved();
+  expect(controller.getSnapshot().queued.a).toBe(restored);
+  expect(save).not.toHaveBeenCalled();
+
+  emit({ threadId: "a", selection, access: "workspace-write", revision: 2 });
+  await expect(controller.queueJournal.saved()).rejects.toThrow("write unavailable");
+  expect(save).toHaveBeenCalledExactlyOnceWith({ revision: 42,
+    threads: { a: [{ ...pending, access: "workspace-write" }] } });
 });
 
 it("retains an unsaved choice after failure and retries it when reconnecting", async () => {

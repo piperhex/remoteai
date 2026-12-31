@@ -91,6 +91,9 @@ async fn authorize(stream: &Arc<Stream>, target: Target) -> Result<()> {
     #[cfg(windows)]
     let runtime = stream.runtime.clone();
     tauri::async_runtime::spawn_blocking(move || {
+        if crate::remote_desktop::with_lease(&session_id, |s| Ok(s.extension().is_some()))? {
+            return Err(DesktopError::Denied);
+        }
         if let Target::Resolution(size) = target {
             return super::resolution::authorize(&session_id, size);
         }

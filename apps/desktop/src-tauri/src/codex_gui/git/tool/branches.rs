@@ -6,6 +6,8 @@ use std::path::Path;
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Repository {
+    /// Capability flag for extended Git operations. Older clients ignore this field.
+    pub sync_version: u8,
     pub branches: Vec<Branch>,
     pub remotes: Vec<String>,
     pub upstream: Option<String>,
@@ -21,6 +23,27 @@ pub(crate) struct Branch {
     pub r#ref: String,
     pub remote: bool,
     pub occupied: bool,
+    #[serde(skip)]
+    pub upstream: Option<String>,
+}
+
+impl Branch {
+    /// A remote name can itself contain slashes. Match the longest configured prefix.
+    pub(in crate::codex_gui::git) fn remote_head<'a>(
+        &'a self,
+        remotes: &'a [String],
+    ) -> Option<(&'a str, &'a str)> {
+        if !self.remote {
+            return None;
+        }
+        remotes
+            .iter()
+            .filter_map(|remote| {
+                let head = self.name.strip_prefix(remote.as_str())?.strip_prefix('/')?;
+                Some((remote.as_str(), head))
+            })
+            .max_by_key(|(remote, _)| remote.len())
+    }
 }
 
 pub(super) struct Upstream {
@@ -29,9 +52,17 @@ pub(super) struct Upstream {
     pub tracking: String,
 }
 
+/// The abbreviated symbolic name is ambiguous when a branch and a tag share a name.
+pub(in crate::codex_gui::git) fn current(root: &Path) -> Option<String> {
+    output(root, &["symbolic-ref", "--quiet", "HEAD"])
+        .ok()?
+        .strip_prefix("refs/heads/")
+        .map(str::to_owned)
+}
+
 fn parse_branch(line: &str, current: Option<&str>) -> Option<Branch> {
     let parts: Vec<_> = line.split('\t').collect();
-    if parts.len() != 4 || !parts[2].is_empty() {
+    if parts.len() != 5 || !parts[2].is_empty() {
         return None;
     }
     let remote = parts[0].starts_with("refs/remotes/");
@@ -44,7 +75,8 @@ fn parse_branch(line: &str, current: Option<&str>) -> Option<Branch> {
         name: parts[0].strip_prefix(prefix)?.to_owned(),
         r#ref: parts[0].to_owned(),
         remote,
-        occupied: !parts[1].is_empty() && current != Some(parts[0]),
+        occupied: !parts[1].is_empty() && current != parts[0].strip_prefix("refs/heads/"),
+        upstream: (!parts[3].is_empty()).then(|| parts[3].to_owned()),
     })
 }
 
@@ -79,22 +111,28 @@ pub(super) fn upstream(root: &Path) -> Result<Upstream> {
     })
 }
 
-pub(super) fn read(root: &Path) -> Result<Repository> {
-    let current = output(root, &["symbolic-ref", "--quiet", "HEAD"]).ok();
-    let refs = output(
-        root,
-        &[
-            "for-each-ref",
-            "--sort=refname",
-            "--format=%(refname)%09%(worktreepath)%09%(symref)%09end",
-            "refs/heads/",
-            "refs/remotes/",
-        ],
-    )?;
-    let branches = refs
+pub(in crate::codex_gui::git) fn list(
+    root: &Path,
+    current: Option<&str>,
+    include_remotes: bool,
+) -> Result<Vec<Branch>> {
+    let mut args = vec![
+        "for-each-ref",
+        "--sort=refname",
+        "--format=%(refname)%09%(worktreepath)%09%(symref)%09%(upstream)%09end",
+        "refs/heads/",
+    ];
+    if include_remotes {
+        args.push("refs/remotes/");
+    }
+    Ok(output(root, &args)?
         .lines()
-        .filter_map(|line| parse_branch(line, current.as_deref()))
-        .collect();
+        .filter_map(|line| parse_branch(line, current))
+        .collect())
+}
+
+pub(super) fn read(root: &Path) -> Result<Repository> {
+    let branches = list(root, current(root).as_deref(), true)?;
     let upstream = output(root, &["rev-parse", "--abbrev-ref", "@{upstream}"]).ok();
     let counts = output(
         root,
@@ -105,6 +143,7 @@ pub(super) fn read(root: &Path) -> Result<Repository> {
         .split_whitespace()
         .map(|value| value.parse().unwrap_or(0));
     Ok(Repository {
+        sync_version: 1,
         repositories: None,
         branches,
         remotes: output(root, &["remote"])?

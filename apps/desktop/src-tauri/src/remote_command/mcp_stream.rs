@@ -11,14 +11,23 @@ use std::{
 };
 
 pub(super) fn run(
+    input: impl BufRead,
+    output: impl Write + Send,
+    dispatch: impl Fn(&Value) -> Result<Value> + Sync,
+) -> Result<()> {
+    run_bounded(input, output, REQUEST_BYTES, dispatch)
+}
+
+pub(super) fn run_bounded(
     mut input: impl BufRead,
     output: impl Write + Send,
+    limit: u64,
     dispatch: impl Fn(&Value) -> Result<Value> + Sync,
 ) -> Result<()> {
     let output = Mutex::new(output);
     thread::scope(|scope| {
         let mut workers = Vec::new();
-        while let Some(request) = read_request(&mut input)? {
+        while let Some(request) = read_request(&mut input, limit)? {
             let Some(id) = request.get("id").cloned() else {
                 continue;
             };
@@ -37,15 +46,15 @@ pub(super) fn run(
     })
 }
 
-fn read_request(input: &mut impl BufRead) -> Result<Option<Value>> {
+fn read_request(input: &mut impl BufRead, limit: u64) -> Result<Option<Value>> {
     let mut line = String::new();
-    let count = Read::take(input, REQUEST_BYTES + 1)
+    let count = Read::take(input, limit + 1)
         .read_line(&mut line)
         .map_err(|_| RemoteError::Connection)?;
     if count == 0 {
         return Ok(None);
     }
-    if count as u64 > REQUEST_BYTES {
+    if count as u64 > limit {
         return Err(RemoteError::InvalidRequest);
     }
     serde_json::from_str(&line)

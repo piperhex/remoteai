@@ -33,7 +33,7 @@ try {
     args: ['--host-resolver-rules=MAP remoteai-http.test 127.0.0.1'],
   }));
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'zh-CN' });
-  await context.addInitScript(() => sessionStorage.setItem('codex-switch:hosted-web-api-key', 'download-sync-smoke-key'));
+  await context.addInitScript(() => localStorage.setItem('codex-switch:hosted-web-api-key', 'download-sync-smoke-key'));
   const hosted = await context.newPage(); recordErrors(hosted);
   await hosted.goto('http://remoteai-http.test:1567/e2e/download-sync-harness.html?hosted');
   await hosted.waitForFunction(() => !!window.downloadSyncFixture);

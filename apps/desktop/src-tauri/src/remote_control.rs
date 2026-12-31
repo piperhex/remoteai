@@ -7,19 +7,32 @@ use std::{
 use crate::remote_websocket::connect_remote_websocket;
 use serde::Deserialize;
 use serde_json::json;
-use tauri::Runtime;
+use tauri::{Manager, Runtime};
 use tungstenite::{stream::MaybeTlsStream, Error as WebSocketError, Message, WebSocket};
 
-use crate::cloud::RemoteControlConfig;
+use crate::cloud::{account_auth_sync, RemoteControlConfig};
 use crate::codex_gui::account_selection::{self, GuiAccountSelection};
 
-mod account_auth_sync;
 mod account_usage;
 mod app_update;
+mod webhooks;
 
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case")]
 enum ServerMessage {
+    WebhookMessage {
+        #[serde(rename = "deviceId")]
+        device_id: String,
+    },
+    WebhookChanged {
+        #[serde(rename = "deviceId")]
+        device_id: String,
+    },
+    WebhookCall {
+        #[serde(rename = "commandId")]
+        command_id: String,
+        request: serde_json::Value,
+    },
     AccountAuthUpdated {
         #[serde(rename = "accountIds")]
         account_ids: Vec<String>,
@@ -42,6 +55,9 @@ enum ServerMessage {
     },
     UpdatePeerOffer(crate::update_peers::Offer),
     UpdatePeerOffers(crate::update_peers::Offers),
+    UpdatePeerAvailable {
+        artifact: String,
+    },
     UpdatePeerUnavailable {
         #[serde(rename = "requestId")]
         request_id: String,
@@ -72,7 +88,7 @@ enum ServerMessage {
     },
     Authenticated {
         #[serde(rename = "deviceId")]
-        _device_id: String,
+        device_id: String,
     },
     SwitchAccount {
         #[serde(rename = "commandId")]
@@ -130,8 +146,8 @@ enum ServerMessage {
 mod reconnect;
 pub(crate) use reconnect::start;
 
-fn run_connection<R: Runtime>(
-    app: &tauri::AppHandle<R>,
+fn run_connection(
+    app: &tauri::AppHandle,
     config: RemoteControlConfig,
     update_peers: &mut crate::update_peers::Bridge,
     backoff: &mut crate::remote_websocket::backoff::ReconnectBackoff,
@@ -140,6 +156,7 @@ fn run_connection<R: Runtime>(
     let (mut socket, _) = connect_remote_websocket(&config.websocket_url)?;
     set_read_timeout(socket.get_mut(), Some(Duration::from_secs(2)))?;
     let remote_commands_enabled = crate::remote_command::host::enabled();
+    let hooks = webhooks::Host::new(&config);
     let mut capabilities = vec![
         "provider-switch",
         "provider-group-switch",
@@ -153,6 +170,13 @@ fn run_connection<R: Runtime>(
     ];
     if remote_commands_enabled {
         capabilities.push("remote-command");
+    }
+    if hooks.enabled {
+        capabilities.extend([
+            "webhooks-v1",
+            "webhooks-account-v1",
+            "webhooks-append-access-v1",
+        ]);
     }
     #[cfg(windows)]
     capabilities.extend(["screen-power", "screen-power-status"]);
@@ -188,7 +212,8 @@ fn run_connection<R: Runtime>(
 
     let mut last_ping = Instant::now();
     let mut updates = app_update::UpdateBridge::new(app);
-    let mut commands = crate::remote_command::host::CommandHost::new();
+    let agents = app.state::<crate::remote_command::agent_hub::Actions>();
+    let mut commands = crate::remote_command::host::CommandHost::new(agents.inner().clone());
     let account_usage = account_usage::UsageHost::new();
     update_peers.connected();
     loop {
@@ -197,6 +222,7 @@ fn run_connection<R: Runtime>(
             .into_iter()
             .chain(commands.responses())
             .chain(account_usage.responses())
+            .chain(hooks.responses())
             .chain(update_peers.responses())
         {
             socket
@@ -208,8 +234,27 @@ fn run_connection<R: Runtime>(
                 let message = serde_json::from_str::<ServerMessage>(&text)
                     .map_err(|error| format!("Invalid remote control message: {error}"))?;
                 match message {
+                    ServerMessage::WebhookMessage { device_id } => {
+                        hooks.notify(app, device_id, true)
+                    }
+                    ServerMessage::WebhookChanged { device_id } => {
+                        hooks.notify(app, device_id, false)
+                    }
+                    ServerMessage::WebhookCall {
+                        command_id,
+                        request,
+                    } => {
+                        if !hooks.submit(app, &command_id, request) {
+                            let busy = Ok(json!({"error":"busy"}));
+                            send_command_reply(&mut socket, command_id, busy, "Webhook")?;
+                        }
+                    }
                     ServerMessage::AccountAuthUpdated { account_ids } => {
-                        account_auth_sync::receive(app, &config, account_ids);
+                        account_auth_sync::receive(
+                            app,
+                            &config.webhook_session,
+                            account_auth_sync::Signal::Rotated(account_ids),
+                        );
                     }
                     ServerMessage::ScreenPower { command_id, action } => {
                         let result = crate::platform::screen_power::set(action)
@@ -231,6 +276,9 @@ fn run_connection<R: Runtime>(
                     }
                     ServerMessage::UpdatePeerOffer(offer) => update_peers.offer(offer),
                     ServerMessage::UpdatePeerOffers(offers) => update_peers.offers(offers),
+                    ServerMessage::UpdatePeerAvailable { artifact } => {
+                        update_peers.available(artifact)
+                    }
                     ServerMessage::UpdatePeerUnavailable { request_id } => {
                         update_peers.unavailable(&request_id)
                     }
@@ -314,7 +362,18 @@ fn run_connection<R: Runtime>(
                         command_id,
                         GuiAccountSelection::Provider(provider_id),
                     )?,
-                    ServerMessage::Authenticated { .. } => backoff.reset(),
+                    ServerMessage::Authenticated { device_id } => {
+                        backoff.reset();
+                        if device_id == config.device_id {
+                            account_auth_sync::receive(
+                                app,
+                                &config.webhook_session,
+                                account_auth_sync::Signal::Authenticated,
+                            );
+                        }
+                        // Catch up after a reconnect without showing an alert for earlier deliveries.
+                        hooks.notify(app, device_id, false);
+                    }
                 }
             }
             Ok(Message::Ping(payload)) => {
@@ -340,6 +399,7 @@ fn run_connection<R: Runtime>(
         if remote_commands_enabled != crate::remote_command::host::enabled()
             || next.as_ref().is_none_or(|next| {
                 next.websocket_url != config.websocket_url
+                    || !config.webhook_session.current(app)
                     || next.access_token != config.access_token
                     || next.active_account_id != config.active_account_id
                     || next.openai_auth_account_id != config.openai_auth_account_id

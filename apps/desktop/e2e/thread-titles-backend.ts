@@ -1,3 +1,4 @@
+import { hostedEventsFixture } from '../scripts/hosted-ws-fixture.mjs';
 import type { BrowserContext } from '@playwright/test';
 import type { GuiEvent, Thread } from '../../../shared/conversation/types';
 
@@ -7,7 +8,7 @@ export function titleBackend(settingsStatus = 200) {
   let sequence = 0;
   const titleRequests: Record<string, unknown>[] = [];
   const pending: { id: string; resolve: (title: string | null) => void }[] = [];
-  const events: { name: string; payload: GuiEvent }[] = [];
+  const events = hostedEventsFixture();
   const threads = new Map<string, Thread>();
   const usage: (() => void)[] = [];
   const notify = (payload: GuiEvent) => events.push({ name: 'codex-gui-event', payload });
@@ -51,6 +52,7 @@ export function titleBackend(settingsStatus = 200) {
       settingsReads += 1;
       return route.fulfill({ status: settingsStatus, json: settings, headers: { 'Access-Control-Allow-Origin': '*' } });
     });
+    await events.route(context);
     await context.route('**/__codex_switch__/api/invoke', async (route) => {
       const { command, args = {} } = route.request().postDataJSON();
       let result: unknown = {};
@@ -68,8 +70,6 @@ export function titleBackend(settingsStatus = 200) {
         threadId: args.threadId ?? null, selection: args.selection, revision: 1,
       };
       if (command === 'codex_gui_request') result = { data: await request(args.request) };
-      if (command === 'codex_gui_events') result = { cursor: { streamId: 'test', sequence: events.length },
-        reset: false, events: args.cursor ? events.slice(args.cursor.sequence) : [] };
       if (command === 'codex_gui_usage_summary') {
         await new Promise<void>((resolve) => usage.push(resolve));
         result = { totalTokens: 123, estimatedCostUsd: 0 };

@@ -10,7 +10,7 @@ const SOURCE_FILE = 'src/config/codexProviderPresets.ts';
 const EXCLUDED = new Set(['official', 'cn_official', 'cloud_provider', 'local', 'omo', 'omo-slim']);
 const PROTOCOLS = { openai_responses: 'openaiResponses', openai_chat: 'openaiChat' };
 const AZURE_GUIDE = 'https://learn.microsoft.com/en-us/azure/foundry/openai/api-version-lifecycle';
-const CATALOG_PATH = new URL('../../docs/provider-market/cc-switch-codex.json', import.meta.url);
+const CATALOG_PATH = new URL('./cc-switch-codex.json', import.meta.url);
 
 // Evaluate only the trusted local preset module, with no filesystem, network, require or process globals.
 function readPresets(source) {
@@ -69,7 +69,7 @@ function main() {
   const entries = readPresets(source).filter(isThirdParty).map(convertPreset);
   const platformCount = new Set(entries.map(entry => entry.source.family ?? entry.source.name)).size;
   if (platformCount !== 79 || entries.length !== 84) throw new Error('Source scope changed; review before importing');
-  const azureNote = readFileSync(new URL('../../docs/provider-market/azure-template.txt', import.meta.url), 'utf8');
+  const azureNote = readFileSync(new URL('./azure-template.txt', import.meta.url), 'utf8');
   entries.find(entry => entry.source.name === 'Azure OpenAI').draft.description = azureNote.trim();
   entries.sort((a, b) => a.draft.name.localeCompare(b.draft.name, 'en'));
   const catalog = {

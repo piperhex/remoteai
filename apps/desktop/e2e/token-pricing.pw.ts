@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import bundled from "../src/data/tokenCostPresets.json" with { type: "json" };
+import { hostedEventsFixture } from "../scripts/hosted-ws-fixture.mjs";
 
 const harness = "/e2e/token-pricing-harness.html";
 
@@ -133,15 +134,32 @@ test("model thresholds flow from admin to PC and local edits stay responsive dur
   await expect(threshold).toHaveAttribute("placeholder", "272000");
 });
 
-test("thresholds remain editable while the usage dashboard polls", async ({ page }) => {
+test("thresholds remain editable while the usage dashboard receives host updates", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
+  const events = hostedEventsFixture();
+  let reads = 0;
+  await events.route(page);
+  await page.route("**/index.html", async route => {
+    const response = await route.fetch();
+    const marker = '<meta name="codex-switch-runtime" content="hosted">';
+    await route.fulfill({ response, body: (await response.text()).replace("<head>", "<head>" + marker) });
+  });
+  await page.route("**/__codex_switch__/api/invoke", async route => {
+    const { command } = route.request().postDataJSON();
+    if (command === "list_token_usage_entries") reads++;
+    const result = command === "get_official_usage_summary" ? { status: "signedOut", accounts: [] }
+      : command === "get_app_settings" ? { language: "zh" } : [];
+    await route.fulfill({ json: { ok: true, result } });
+  });
   await page.addInitScript(() => {
     localStorage.setItem("codex-switch:language", "zh");
     localStorage.setItem("codex-switch:token-usage-refresh-seconds", "1");
   });
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto("/#token-usage");
+  await page.goto("/index.html#token-usage");
+  await expect.poll(() => events.stats.gui).toBeGreaterThan(0);
+  await expect.poll(() => reads).toBeGreaterThan(0);
   await page.getByRole("button", { name: "自定义计费", exact: true }).click();
   const dialog = page.getByRole("dialog");
   const threshold = dialog.getByRole("spinbutton", { name: "gpt-6-sol 长上下文计费起点", exact: true });
@@ -150,12 +168,18 @@ test("thresholds remain editable while the usage dashboard polls", async ({ page
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem(
     "codex-switch:model-long-context-thresholds",
   ) ?? "{}")["gpt-6-sol"])).toBe(128000);
-  // Exercise several polling cycles while the editor is open.
+  const before = reads;
   await page.waitForTimeout(2200);
+  expect(reads).toBe(before);
+  for (const name of ["token-usage-updated", "accounts-changed"]) {
+    const previous = reads;
+    events.push({ name, payload: null });
+    await expect.poll(() => reads).toBe(previous + 1);
+  }
   await expect(threshold).toHaveValue("128000");
   await threshold.fill("64000");
   await threshold.blur();
-  await page.screenshot({ path: "../../.codex-tmp/pricing-threshold-polling.png", fullPage: true });
+  await page.screenshot({ path: "../../.codex-tmp/pricing-threshold-updates.png", fullPage: true });
   await dialog.getByRole("button", { name: "关闭自定义计费", exact: true }).click();
   await expect(dialog).toHaveCount(0);
   await page.getByRole("button", { name: "自定义计费", exact: true }).click();

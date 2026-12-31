@@ -69,6 +69,13 @@ export class CodexConnectionController {
     void this.refresh();
   };
 
+  receive = (status: CodexConnectionStatus) => {
+    if (!this.active || !this.canPublishPoll()) return;
+    this.generation++;
+    this.refreshAfterPoll = false;
+    this.applyStatus(status.state);
+  };
+
   refresh = async (): Promise<void> => {
     if (!this.canPoll()) return;
     const generation = this.generation;

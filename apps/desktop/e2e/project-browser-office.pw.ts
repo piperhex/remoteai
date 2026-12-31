@@ -1,11 +1,14 @@
 import { expect, test, type FrameLocator, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { testBrowserLaunchOptions } from '../../../scripts/test-browser.mjs';
 import desktopConfig from '../src-tauri/tauri.conf.json' with { type: 'json' };
+import { swipeSlide } from './project-presentation-support';
 
 const names = ['field-notes.docx', 'milestones.pptx'];
 const files = Object.fromEntries(names.map(name => [name, readFileSync(join('e2e/fixtures', name), 'base64')]));
 test.setTimeout(120_000);
+test.use({ launchOptions: testBrowserLaunchOptions({ args: ['--blink-settings=caretBrowsingEnabled=true'] }) });
 
 async function prepareOfficeFiles(page: Page, mode: string, samples: Record<string, string>) {
   await page.waitForFunction(() => 'setPreviewFiles' in window);
@@ -33,6 +36,45 @@ async function expectEmbeddedImage(frame: FrameLocator) {
     return probe.decode().then(() => probe.naturalWidth, () => 0);
   })).toBeGreaterThan(0);
 }
+
+test.describe('slide gestures', () => {
+  test.use({ hasTouch: true });
+  for (const mode of ['local', 'remote', 'web', 'mobile']) test.describe(mode, () => {
+    test.use({ isMobile: mode === 'mobile' });
+    test('swipes change one slide and zoomed slides pan without paging', async ({ page }, info) => {
+      await page.setViewportSize(mode === 'mobile' ? { width: 390, height: 844 } : { width: 1360, height: 850 });
+      await page.goto('/e2e/project-browser-harness.html?mode=' + mode + (mode === 'remote' ? '&dark' : ''));
+      await prepareOfficeFiles(page, mode, files);
+      if (mode === 'mobile') await page.getByRole('button', { name: '打开工具', exact: true }).click();
+      await page.getByRole('button', { name: '文件浏览', exact: true }).click();
+      await page.getByRole('treeitem', { name: names[1], exact: true }).click();
+      const slide = page.locator('.office-preview iframe');
+      const frame = slide.contentFrame();
+      const position = page.locator('.office-tools [role=status]');
+      const capture = (state: string) => page.screenshot({ path: info.outputPath(mode + '-' + state + '.png'),
+        animations: 'disabled', caret: 'initial' });
+      await expect(position).toHaveText('1 / 2', { timeout: 20_000 });
+      await expectEmbeddedImage(frame);
+      await capture('first');
+      await swipeSlide(frame.locator('#paper'), 'left');
+      await expect(position).toHaveText('2 / 2');
+      await expect(frame.getByText('交付清单 / Review')).toBeVisible();
+      await expect(page.getByRole('button', { name: '下一页', exact: true })).toBeDisabled();
+      await capture('left');
+      await swipeSlide(slide, 'right');
+      await expect(position).toHaveText('1 / 2');
+      await expect(frame.getByText('项目进度 / Milestones')).toBeVisible();
+      await expect(page.getByRole('button', { name: '上一页', exact: true })).toBeDisabled();
+      await capture('right');
+      await page.getByRole('button', { name: '放大', exact: true }).click();
+      await expect(page.getByRole('button', { name: '适应窗口', exact: true })).toBeEnabled();
+      await swipeSlide(slide, 'left', .2);
+      await expect.poll(() => frame.locator('html').evaluate(root => root.scrollLeft)).toBeGreaterThan(0);
+      await expect(position).toHaveText('1 / 2');
+      await capture('pan');
+    });
+  });
+});
 
 test('a missing Office script can retry and malformed documents fail separately', async ({ page }, info) => {
   await page.route('**/office-preview/docx.js', route => route.abort(), { times: 1 });

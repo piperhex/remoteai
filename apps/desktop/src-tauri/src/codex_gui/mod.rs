@@ -1,5 +1,6 @@
 mod access;
 pub(crate) mod account_selection;
+pub(crate) mod agent_projects;
 pub(crate) mod attachment_preview;
 #[cfg(test)]
 mod attachment_tests;
@@ -20,9 +21,11 @@ mod connection;
 pub(crate) mod context_settings;
 mod conversation_context;
 mod conversation_tools;
+mod discovery;
 #[cfg(all(test, windows))]
 pub(crate) use conversation_tools::browser_capture_smoke;
 pub(crate) use conversation_tools::remote_host;
+pub(crate) use conversation_tools::webhook;
 mod coze_reference;
 pub(crate) mod deletion;
 pub(crate) mod dictation;
@@ -42,6 +45,13 @@ pub(crate) mod help_assistant;
 mod history_access;
 mod history_page;
 mod home;
+pub(crate) use home::GUI_PROVIDER_ID;
+#[cfg(test)]
+pub(crate) fn prepare_test_home<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+) -> std::path::PathBuf {
+    home::prepare(app).unwrap()
+}
 mod icons;
 mod identity;
 pub(crate) mod image_actions;
@@ -61,6 +71,7 @@ mod native_history;
 mod official_catalog;
 mod process_details;
 mod request_error_history;
+mod side_chat;
 mod ssh_reference;
 mod tool_details;
 mod turn_review;
@@ -78,6 +89,7 @@ mod prediction_transport;
 mod preview_download;
 mod project_directories;
 mod project_editor;
+pub(crate) use project_editor::agent::call as agent_project_file;
 mod project_entries;
 mod project_files;
 mod prompt;
@@ -111,7 +123,9 @@ use std::{
 use tauri::{AppHandle, Manager, State};
 use tokio::sync::Mutex;
 
-pub(crate) use cli_inputs::{cli_phone_context, cli_reference_context, prepare_cli_files};
+pub(crate) use cli_inputs::{
+    cli_discovery_context, cli_phone_context, cli_reference_context, prepare_cli_files,
+};
 use client::Client;
 use connection::connected;
 use error::{GuiError, Result};
@@ -134,6 +148,7 @@ pub(crate) struct GuiState {
     videos: Arc<file_stream::FileStreams>,
     downloads: DownloadStreams,
     conversation_tools: conversation_tools::Runtime,
+    documents: Arc<discovery::Documents>,
 }
 
 struct DownloadStreams(Arc<file_stream::FileStreams>);
@@ -225,6 +240,7 @@ pub(crate) async fn codex_gui_request(
 async fn execute_request(state: &GuiState, request: GuiRequest) -> Result<GuiResponse> {
     // Filesystem browsing must not wait for chat startup, reconnects or CLI replacement.
     let request = match request {
+        GuiRequest::DiscoveryDocument(reply) => return state.documents.reply(reply).await,
         GuiRequest::Models {
             cursor,
             cache_only,
@@ -255,6 +271,7 @@ async fn execute_request(state: &GuiState, request: GuiRequest) -> Result<GuiRes
     let client = connected(state).await?;
     match request {
         GuiRequest::RecoveryList => return client.recovery_list().await,
+        GuiRequest::SideChat(request) => return client.side_chat(request).await,
         GuiRequest::RecoveryDecide(decision) => return client.recovery_decide(decision).await,
         GuiRequest::ToolDetails(target) => return tool_details::read(client, target).await,
         GuiRequest::ProcessDetails(target) => return process_details::read(client, target).await,
@@ -390,8 +407,11 @@ async fn execute_request(state: &GuiState, request: GuiRequest) -> Result<GuiRes
     let projectless_root = client.projectless_root.clone();
     let response_root = projectless_root.clone();
     let upload_policy = Arc::clone(&state.upload_policy);
-    let (method, params) = tauri::async_runtime::spawn_blocking(move || {
+    let access = state.documents.access(&request).await;
+    let project_app = client.app.clone();
+    let ((method, params), grants) = tauri::async_runtime::spawn_blocking(move || {
         let mut request = request;
+        agent_projects::prepare_start(&project_app, &mut request, &projectless_root)?;
         workspaces::prepare_request_with_upload_policy(
             &mut request,
             &projectless_root,
@@ -399,7 +419,8 @@ async fn execute_request(state: &GuiState, request: GuiRequest) -> Result<GuiRes
                 .snapshot()
                 .map_err(|_| GuiError::InvalidRequest)?,
         )?;
-        request.into_rpc()
+        let grants = discovery::prepare(&mut request, access.writable);
+        request.into_rpc().map(|rpc| (rpc, grants))
     })
     .await
     .map_err(|_| GuiError::InvalidRequest)??;
@@ -434,6 +455,7 @@ async fn execute_request(state: &GuiState, request: GuiRequest) -> Result<GuiRes
     } else {
         (client.request(method, params).await?, false)
     };
+    state.documents.accepted(access, &data, grants).await;
     let mut data = data;
     if method == "thread/resume" {
         history_access::resume(&mut data, |method, params| client.request(method, params)).await?;
@@ -511,6 +533,7 @@ pub(crate) async fn codex_gui_respond(
 pub(crate) fn shutdown(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
+        app.state::<GuiState>().documents.clear().await;
         if let Some(client) = app.state::<GuiState>().client.lock().await.take() {
             client.stop().await;
         }

@@ -248,7 +248,7 @@ impl Bridge {
             Request::Find { artifact, reply } if !reply.is_closed() && self.pending.is_empty() => {
                 let id = uuid::Uuid::new_v4().to_string();
                 let message = json!({"type":"update-peer-find", "requestId":id,
-                    "artifact":artifact, "maxPeers":MAX_DOWNLOAD_PEERS, "packageProtocol":2, "refill":true,
+                    "artifact":artifact, "maxPeers":MAX_DOWNLOAD_PEERS, "packageProtocol":2, "refill":true, "watch":true,
                     "ownOnly":self.service.policy.preferences().scope == super::policy::SharingScope::Own});
                 self.pending.insert(
                     id,
@@ -274,6 +274,12 @@ impl Bridge {
 
     pub fn unavailable(&mut self, request: &str) {
         self.pending.remove(request);
+    }
+
+    pub fn available(&self, artifact: String) {
+        if cache::valid_id(&artifact) {
+            self.service.availability.send_replace(Some(artifact));
+        }
     }
 
     pub fn cancel(&mut self, id: &str) {
@@ -446,6 +452,8 @@ impl Bridge {
 
     pub fn connected(&mut self) {
         self.service.broker.send_replace(Some(self.sender.clone()));
+        // The new signaling socket has no server-side watch. Resume the active transfer's lookup.
+        self.service.availability.send_replace(None);
         self.last_advertise = None;
     }
 

@@ -104,8 +104,18 @@
   th:first-child:not(:only-child) { min-width: 6.5em; }
   th:nth-child(2) { min-width: 7em; }
   th:nth-child(3) { min-width: 5.5em; }
-  th:nth-child(6) { min-width: 6.5em; }
-  th:nth-child(7), th:nth-child(8) { min-width: 9.5em; }
+  th:nth-child(4) { min-width: 7.5em; }
+  th:nth-child(7) { min-width: 6.5em; }
+  th.number:not(:last-child) { min-width: 9.5em; }
+  // Leave room for all three timings in the split view without reducing the font size.
+  @container (max-width: 1080px) {
+    --model-width: 9em;
+    th, td { padding-inline: .45em; }
+    th:first-child:not(:only-child), th:nth-child(2), th:nth-child(7) { min-width: 5.75em; }
+    th:nth-child(3) { min-width: 4.5em; }
+    th:nth-child(4) { min-width: 6.5em; }
+    th.number:not(:last-child) { min-width: 7.75em; }
+  }
   th[data-reserve]::after {
     content: attr(data-reserve);
     display: block;
@@ -251,10 +261,17 @@
 }
 
 @container (max-width: 520px) {
+  // Keep the sticky request ID clear of the timing values when scrolled to the right.
+  .requests {
+    .name svg { display: none; }
+    th:first-child:not(:only-child) { min-width: 3.5em; }
+    // Reserve three-digit elapsed seconds even when the active row scrolls out of view.
+    th.number:not(:last-child) { min-width: 7.25em; }
+    th.number, td.number { padding-inline: .25em; }
+  }
   .panel .body[data-inspecting="true"] .list {
     flex-basis: 5.6em;
     th, td { padding-inline: 6px; }
-    .name svg { display: none; }
   }
 }
 

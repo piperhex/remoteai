@@ -1,6 +1,9 @@
-//! Short polling requests keep directory compression independent of RPC timeouts.
+//! Compression runs independently of RPC timeouts. Private progress observers never
+//! consume the completed archive, which belongs to the original transfer handle.
 use super::{file::StreamFile, response, FileStreams, GuiError, GuiResponse, Result};
+mod progress;
 use crate::codex_gui::project_entries::{self, ArchiveProgress};
+pub(crate) use progress::watch_archive;
 use std::{
     collections::HashMap,
     path::PathBuf,
@@ -24,6 +27,8 @@ struct Pending {
 
 struct Job {
     cancelled: AtomicBool,
+    changed: tokio::sync::Notify,
+    observers: std::sync::atomic::AtomicUsize,
     state: Mutex<JobState>,
 }
 
@@ -36,6 +41,7 @@ struct JobState {
 impl Drop for Pending {
     fn drop(&mut self) {
         self.job.cancelled.store(true, Ordering::Relaxed);
+        self.job.changed.notify_waiters();
     }
 }
 
@@ -44,12 +50,15 @@ impl Job {
         let Ok(mut state) = self.state.lock() else {
             return false;
         };
-        if self.cancelled.load(Ordering::Relaxed) || state.touched.elapsed() >= ARCHIVE_IDLE_TIMEOUT
+        if self.cancelled.load(Ordering::Relaxed)
+            || (self.observers.load(Ordering::Acquire) == 0
+                && state.touched.elapsed() >= ARCHIVE_IDLE_TIMEOUT)
         {
             return false;
         }
         if let Some(progress) = progress {
             state.progress = progress.clone();
+            self.changed.notify_waiters();
         }
         true
     }
@@ -58,6 +67,7 @@ impl Job {
         if let Ok(mut state) = self.state.lock() {
             if !self.cancelled.load(Ordering::Relaxed) {
                 state.result = Some(result);
+                self.changed.notify_waiters();
             }
         }
     }
@@ -117,6 +127,8 @@ impl FileStreams {
         let id = uuid::Uuid::new_v4().to_string();
         let job = Arc::new(Job {
             cancelled: AtomicBool::new(false),
+            changed: tokio::sync::Notify::new(),
+            observers: std::sync::atomic::AtomicUsize::new(0),
             state: Mutex::new(JobState {
                 touched: Instant::now(),
                 progress: ArchiveProgress::default(),
@@ -195,7 +207,7 @@ fn build_archive(root: PathBuf, path: String, limit: u64, job: &Job) -> Result<S
 
 fn preparation(id: &str, progress: &ArchiveProgress) -> Result<GuiResponse> {
     Ok(GuiResponse {
-        data: serde_json::json!({ "preparationId": id, "progress": progress }),
+        data: serde_json::json!({ "preparationId": id, "progress": progress, "push": true }),
     })
 }
 

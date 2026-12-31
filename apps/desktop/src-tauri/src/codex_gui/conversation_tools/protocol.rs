@@ -13,22 +13,18 @@ pub(super) const TOOLS: &str = include_str!("tools.json");
 
 pub(super) fn tools() -> Result<Value> {
     let mut tools: Value = serde_json::from_str(TOOLS)?;
-    let browser: Value = serde_json::from_str(include_str!("browser_tools.json"))?;
-    tools["tools"].as_array_mut().ok_or(Error::Invalid)?.extend(
-        browser["tools"]
-            .as_array()
+    for catalog in [
+        include_str!("browser_tools.json"),
+        include_str!("ssh_tools.json"),
+        include_str!("discovery_tools.json"),
+        include_str!("lounge_tools.json"),
+    ] {
+        let mut entries: Value = serde_json::from_str(catalog)?;
+        tools["tools"]
+            .as_array_mut()
             .ok_or(Error::Invalid)?
-            .iter()
-            .cloned(),
-    );
-    let ssh: Value = serde_json::from_str(include_str!("ssh_tools.json"))?;
-    tools["tools"].as_array_mut().ok_or(Error::Invalid)?.extend(
-        ssh["tools"]
-            .as_array()
-            .ok_or(Error::Invalid)?
-            .iter()
-            .cloned(),
-    );
+            .append(entries["tools"].as_array_mut().ok_or(Error::Invalid)?);
+    }
     Ok(tools)
 }
 
@@ -47,6 +43,8 @@ pub(super) struct Create {
     // Runtime metadata is not a tool argument or part of the durable retry fingerprint.
     #[serde(skip)]
     pub caller: Option<ModelSelection>,
+    #[serde(skip)]
+    pub inherited_access: Option<crate::codex_gui::protocol::AccessMode>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -55,6 +53,9 @@ pub(super) struct Send {
     pub request_id: String,
     pub thread_id: String,
     pub message: String,
+    // Set only by the authenticated webhook adapter. Preserve existing MCP retry fingerprints.
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    pub expected_cwd: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]

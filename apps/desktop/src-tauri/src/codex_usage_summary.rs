@@ -13,7 +13,6 @@ use crate::{
 
 mod account_credits;
 mod provider_cost;
-mod quota_refresh;
 
 use provider_cost::ProviderEstimatedCost;
 
@@ -87,13 +86,14 @@ pub(crate) fn load_for_gui(
     Ok(summary)
 }
 
+/// The overlay and GUI share the host's usage cache. Proxy accounting, account writes
+/// and quota pushes publish revisions without turning snapshot reads into upstream calls.
 fn load_for_selection(
     app: &tauri::AppHandle,
     paths: &Paths,
     state: &ManagerStateFile,
     scope: Option<&GuiAccountSelection>,
 ) -> Result<CodexUsageSummary, String> {
-    quota_refresh::schedule(app, paths, state);
     let primary_remaining = displayed_primary_remaining(paths, state);
     let mut entries =
         crate::local_proxy::load_token_usage_summary_entries(app, local_day_start_timestamp()?)?;
@@ -271,6 +271,48 @@ mod tests {
             total_tokens: Some(1_100_000),
             model_context_window: None,
         }
+    }
+
+    #[test]
+    fn quota_views_share_cached_usage_until_the_host_publishes_a_change() {
+        let root = tempfile::tempdir().unwrap();
+        let paths = Paths {
+            current_auth: root.path().join("auth.json"),
+            current_config: root.path().join("config.toml"),
+            codex_home: root.path().to_path_buf(),
+            accounts: root.path().join("accounts"),
+            providers: root.path().join("providers"),
+            config_backup: root.path().join("backup.toml"),
+            state_file: root.path().join("state.json"),
+        };
+        let mut state = ManagerStateFile::default();
+        GuiAccountSelection::Account("one".into()).apply_to_summary(&mut state);
+        let path = crate::storage::usage_path(&paths, "one");
+        assert_eq!(displayed_primary_remaining(&paths, &state), None);
+        assert!(!path.exists());
+        for remaining in [82.0, 65.0, 0.0] {
+            let usage = UsageSummary {
+                fetched_at: Some("2000-01-01T00:00:00Z".into()),
+                primary: Some(crate::models::UsageWindow {
+                    used_percent: 100.0 - remaining,
+                    remaining_percent: remaining,
+                    resets_at: None,
+                    window_minutes: Some(300),
+                }),
+                ..UsageSummary::default()
+            };
+            crate::storage::save_usage(&path, &usage).unwrap();
+            let before = std::fs::read(&path).unwrap();
+            for _ in 0..3 {
+                assert_eq!(
+                    displayed_primary_remaining(&paths, &state),
+                    Some((remaining, false))
+                );
+            }
+            assert_eq!(std::fs::read(&path).unwrap(), before);
+        }
+        GuiAccountSelection::Provider("other".into()).apply_to_summary(&mut state);
+        assert_eq!(displayed_primary_remaining(&paths, &state), None);
     }
 
     #[test]

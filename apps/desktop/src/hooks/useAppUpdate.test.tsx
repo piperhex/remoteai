@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { clearClientUpdates, publishClientUpdate } from "../../../../shared/realtime/topicStore";
 import { checkForUpdate, downloadAvailableUpdate, installDownloadedUpdate } from "../api/backend";
 import { AppUpdateCheckTimeoutError } from "../api/appUpdateErrors";
 import type { AppUpdateDownloadProgress } from "../api/appUpdateProgress";
@@ -45,6 +46,7 @@ beforeEach(async () => {
   vi.mocked(downloadAvailableUpdate).mockResolvedValue(undefined);
   vi.mocked(installDownloadedUpdate).mockResolvedValue(undefined);
   root = createRoot(document.createElement("div"));
+  publishClientUpdate("releases", { desktop: update.latestVersion });
   await act(async () => root.render(<Fixture />));
   expect(controls.updateDownloaded).toBe(true);
   vi.clearAllMocks();
@@ -52,6 +54,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await act(async () => root.unmount());
+  clearClientUpdates();
   vi.useRealTimers();
   vi.resetAllMocks();
   vi.unstubAllGlobals();
@@ -116,7 +119,7 @@ it("blocks duplicate clicks and background refreshes during the pre-install chec
   await act(async () => {
     installing = controls.installUpdate();
     await controls.installUpdate();
-    await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
+    publishClientUpdate("releases", { desktop: newerUpdate.latestVersion });
   });
   expect(controls.checkingBeforeInstall).toBe(true);
   expect(controls.installingUpdate).toBe(false);
@@ -173,7 +176,10 @@ it("lets a manual update take over an in-flight background check without duplica
   const checking = deferred<UpdateInfo | null>();
   vi.mocked(checkForUpdate).mockReturnValue(checking.promise);
   await act(async () => vi.advanceTimersByTimeAsync(60 * 60 * 1000));
-  await act(async () => vi.advanceTimersByTimeAsync(60 * 60 * 1000));
+  await act(async () => publishClientUpdate("releases", { desktop: "v1.4.5" }));
+  expect(checkForUpdate).not.toHaveBeenCalled();
+  await act(async () => publishClientUpdate("releases", { desktop: "v1.4.6" }));
+  await act(async () => publishClientUpdate("releases", { desktop: "1.4.6" }));
   expect(checkForUpdate).toHaveBeenCalledOnce();
   let installing!: Promise<void>;
   await act(async () => { installing = controls.installUpdate(); });

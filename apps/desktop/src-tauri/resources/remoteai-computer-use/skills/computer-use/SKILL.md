@@ -1,14 +1,19 @@
 ---
 name: remoteai-computer-use
-description: Inspect and operate Windows and macOS desktop apps through the Remote AI computer-use MCP tools. Use for native app interactions, desktop screenshots, clicks, typing, scrolling, dragging, and keyboard shortcuts.
+description: Inspect and operate Windows and macOS desktop apps. Use for screenshots, clicks, typing, scrolling, dragging and keyboard shortcuts. Route requests for another computer to remote_cua.
 ---
 
 <!-- managed:remoteai-computer-use -->
 
 # Computer Use
 
-Use the `codex_switch_computer_use` MCP server for desktop tasks. Read the available tool schemas
-before calling them; capabilities vary with the installed CUA release and the target application.
+Use the `codex_switch_computer_use` MCP server for the computer running this conversation.
+Read the available tool schemas before calling them. Capabilities vary by host and application.
+
+For a different PC, including a `#@` device reference, use `remote_list_computers` and `remote_cua`
+from `codex_switch_remote_command`. Follow the remote desktop steps in `remoteai-remote-command`.
+Always pass the selected deviceId to remote_cua. Never send remote actions or tokens to local tools,
+use another host, switch to shell commands after a denial, or change permissions remotely.
 
 For Chrome webpages, first read the `remoteai-chrome` skill and discover its
 `codex_switch_chrome` tools if tool search is available. Prefer those tools for tabs, page content,
@@ -26,11 +31,12 @@ The managed macOS runtime has no cursor overlay; use screenshots to verify actio
 
 On Windows, `check_permissions` reports the runtime's actual integrity level. If an administrator
 window is blocked by UIPI, direct the user to the shield on the computer assistant's community
-plugin card. They can opt into **Allow administrator windows**, then enter Codex GUI and confirm
-the Windows UAC prompt. The checkbox alone never elevates. Consent is requested once per Remote AI
-run; cancellation keeps ordinary control available and the dialog offers a manual retry. Never
-change UAC policy or register a global daemon. Newly
-launched applications still use standard permissions; this grant controls already elevated windows.
+plugin card. Selecting **Allow administrator windows** immediately requests Windows UAC consent.
+On later launches, one prompt covers both the grant and any unattended desktop service update.
+Without an update, the prompt appears on first local Codex GUI entry. Cancellation keeps ordinary
+control available and the dialog offers a manual retry. The grant ends when Remote AI exits.
+Never change UAC policy or register a global daemon. Newly launched applications still use
+standard permissions. The grant controls already elevated windows.
 
 1. Inspect the available applications with `list_apps` and identify the user's intended application.
 2. Read the intended window with `get_window_state`, using `query`, `max_elements`, or `max_depth`

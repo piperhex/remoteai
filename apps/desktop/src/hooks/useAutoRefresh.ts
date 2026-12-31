@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 const INTERVAL_KEY = "codex-switch:auto-refresh-seconds";
 const ENABLED_KEY = "codex-switch:auto-refresh-enabled";
@@ -37,15 +37,12 @@ function persistCurrentAccountSetting(setting: AccountAutoRefreshSetting) {
   window.localStorage.setItem(CURRENT_ACCOUNT_INTERVAL_KEY, String(setting.seconds));
 }
 
-export function useAutoRefresh(active: boolean, onRefresh: () => Promise<void>) {
+export function useAutoRefresh() {
   const [seconds, setSeconds] = useState(() => clampInterval(
     window.localStorage.getItem(INTERVAL_KEY),
     DEFAULT_GLOBAL_INTERVAL_SECONDS,
   ));
   const [enabled, setEnabled] = useState(() => window.localStorage.getItem(ENABLED_KEY) !== "false");
-  const refreshRef = useRef(onRefresh);
-  const refreshingRef = useRef(false);
-  refreshRef.current = onRefresh;
 
   const updateSeconds = useCallback((value: number | string | null) => {
     setSeconds(clampInterval(value, DEFAULT_GLOBAL_INTERVAL_SECONDS));
@@ -54,31 +51,11 @@ export function useAutoRefresh(active: boolean, onRefresh: () => Promise<void>) 
   useEffect(() => window.localStorage.setItem(INTERVAL_KEY, String(seconds)), [seconds]);
   useEffect(() => window.localStorage.setItem(ENABLED_KEY, String(enabled)), [enabled]);
 
-  useEffect(() => {
-    if (!enabled || !active) return;
-    const timer = window.setInterval(async () => {
-      if (refreshingRef.current) return;
-      refreshingRef.current = true;
-      try {
-        await refreshRef.current();
-      } finally {
-        refreshingRef.current = false;
-      }
-    }, seconds * 1000);
-    return () => window.clearInterval(timer);
-  }, [active, enabled, seconds]);
-
   return { seconds, enabled, setEnabled, updateSeconds };
 }
 
-export function useAccountAutoRefresh(
-  accountId: string | null,
-  onRefresh: (accountId: string) => Promise<void>,
-) {
+export function useAccountAutoRefresh() {
   const [setting, setSetting] = useState(loadCurrentAccountSetting);
-  const refreshRef = useRef(onRefresh);
-  const refreshingRef = useRef(false);
-  refreshRef.current = onRefresh;
 
   const enabled = setting.enabled;
   const seconds = setting.seconds;
@@ -98,20 +75,6 @@ export function useAccountAutoRefresh(
   const updateSeconds = useCallback((value: number | string | null) => {
     updateSetting({ seconds: clampInterval(value, DEFAULT_ACCOUNT_INTERVAL_SECONDS) });
   }, [updateSetting]);
-
-  useEffect(() => {
-    if (!accountId || !enabled) return;
-    const timer = window.setInterval(async () => {
-      if (refreshingRef.current) return;
-      refreshingRef.current = true;
-      try {
-        await refreshRef.current(accountId);
-      } finally {
-        refreshingRef.current = false;
-      }
-    }, seconds * 1000);
-    return () => window.clearInterval(timer);
-  }, [accountId, enabled, seconds]);
 
   return { seconds, enabled, setEnabled, updateSeconds };
 }

@@ -25,6 +25,9 @@ pub(crate) struct ProviderProfile {
     pub(crate) image_input_models: Vec<String>,
     #[serde(default)]
     pub(crate) image_input_models_configured: bool,
+    /// An absent preference has never been set and must not overwrite another device's choice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) image_upload_enabled: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) context_window: Option<u64>,
     #[serde(default)]
@@ -69,6 +72,7 @@ pub(crate) struct ProviderSummary {
     pub(crate) model_api_formats: ModelApiFormats,
     pub(crate) image_input_models: Vec<String>,
     pub(crate) image_input_models_configured: bool,
+    pub(crate) image_upload_enabled: bool,
     pub(crate) context_window: Option<u64>,
     pub(crate) model_selection_controlled_by_codex: bool,
     pub(crate) fast_mode_enabled: bool,
@@ -80,6 +84,7 @@ pub(crate) struct ProviderSummary {
     pub(crate) active: bool,
     pub(crate) auto_switch_enabled: bool,
     pub(crate) has_api_key: bool,
+    pub(crate) supports_fingerprint: bool,
     pub(crate) supports_direct_switch: bool,
     pub(crate) balance_platform: Option<ProviderBalancePlatform>,
     pub(crate) balance_query_url: Option<String>,
@@ -116,7 +121,7 @@ pub(crate) struct ProviderBalanceItem {
 pub(crate) struct LocalProxyStatus {
     pub(crate) active_provider_group: Option<String>,
     pub(crate) running: bool,
-    pub(crate) service_tier: crate::local_proxy::ProxyServiceTier,
+    pub(crate) service_tier: crate::local_proxy::ExternalProxySpeed,
     pub(crate) fast_mode_enabled: bool,
     pub(crate) fast_mode_available: bool,
     pub(crate) address: String,
@@ -168,12 +173,22 @@ pub(crate) struct ProxySessionSummary {
     pub(crate) reasoning_tokens: u64,
     pub(crate) cached_tokens: u64,
 }
+/// Transport used by the latest upstream attempt, including HTTP after a rejected upgrade.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) enum ProxyRequestProtocol {
+    #[serde(rename = "HTTP")]
+    Http,
+    WebSocket,
+}
+
 /// Bulk history and polling carry only non-credential metadata and a revision for on-demand reads.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ProxySessionHttpInfo {
     pub(crate) method: String,
     pub(crate) path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) protocol: Option<ProxyRequestProtocol>,
     pub(crate) client_address: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) header_revision: Option<u64>,

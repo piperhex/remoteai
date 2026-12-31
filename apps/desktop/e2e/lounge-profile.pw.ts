@@ -5,7 +5,7 @@ const profileLabel = '查看 bob 的资料';
 const privateLabel = '与 bob 私聊';
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 async function enter(page: Page) {
-  await page.locator('.mobile-tabbar').getByText('发现', { exact: true }).click();
+  await page.getByRole('tab', { name: '发现', exact: true }).click();
   await page.locator('.discovery-lounge').click();
 }
 
@@ -111,14 +111,15 @@ test('mobile deletion: swipe, both menu gestures, restart and fresh exchange', a
   await expect(page.locator('.lounge-message')).toHaveCount(0);
   const input = page.getByRole('textbox', { name: '消息', exact: true });
   await input.fill('new opening'); await button(page, '发送').click(); await expect(input).toHaveValue('');
+  await expect.poll(() => relay.sent.at(-1)?.text).toBe('new opening');
   const sentCount = relay.sent.length;
   await input.fill('continue without resetting permissions'); await button(page, '发送').click();
   await expect(input).toHaveValue('');
-  expect(relay.sent).toHaveLength(sentCount + 1);
+  await expect.poll(() => relay.sent.length).toBe(sentCount + 1);
   relay.private('fresh answer'); await expect(page.getByText('fresh answer', { exact: true })).toBeVisible();
   await input.fill('continue after reply');
   await button(page, '发送').click(); await expect(input).toHaveValue('');
-  expect(relay.sent).toHaveLength(sentCount + 2);
+  await expect.poll(() => relay.sent.length).toBe(sentCount + 2);
   await button(page, '返回聊天列表').click();
   await expect(row).toBeVisible();
   // A successful swipe deletion is independently exercised after the profile deletion.

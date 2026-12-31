@@ -245,11 +245,32 @@ async fn configure_video_codec(
 
 pub(super) fn bind(stream: &Arc<Stream>, peer: &Arc<Peer>) {
     bind_candidates(peer);
+    bind_route(stream, peer);
     bind_state(stream, peer);
     bind_channel(stream, peer, false);
     if !Arc::ptr_eq(&peer.clipboard, &peer.controls) {
         bind_channel(stream, peer, true);
     }
+}
+
+fn bind_route(stream: &Arc<Stream>, peer: &Arc<Peer>) {
+    // ICE may replace a selected pair without replacing the peer. Wake the
+    // pump's normal route-reset branch only for the active path, never a probe.
+    let transport = peer.connection.sctp().transport();
+    let ice = transport.ice_transport();
+    let stream = Arc::downgrade(stream);
+    let peer = Arc::downgrade(peer);
+    let mut selected = false;
+    ice.on_selected_candidate_pair_change(Box::new(move |_| {
+        if std::mem::replace(&mut selected, true) {
+            if let (Some(stream), Some(peer)) = (stream.upgrade(), peer.upgrade()) {
+                stream
+                    .peer
+                    .send_if_modified(|active| Arc::ptr_eq(active, &peer));
+            }
+        }
+        Box::pin(async {})
+    }));
 }
 
 fn bind_candidates(peer: &Arc<Peer>) {

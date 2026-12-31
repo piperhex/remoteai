@@ -4,10 +4,11 @@ import { mkdir, readFile, writeFile, rename } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { GeminiProject, type GeminiWorkspace } from './geminiProject';
 import { geminiChunks, geminiMessages } from './gemini';
 import type { CliModel, ExternalEngine } from '../../../shared/cli-gui/types';
 
-interface Route { model: string; effort?: string }
+interface Route { model: string; effort?: string; geminiProject?: GeminiWorkspace }
 interface SavedBridge { port: number; token: string; routes: Record<string, Route> }
 const BODY_LIMIT = 20 * 1024 * 1024;
 
@@ -19,7 +20,15 @@ export class AccountBridge {
   private starting?: Promise<void>;
   constructor(private root: string, private upstream: { url: string; token: string }) {}
   get url() { return `http://127.0.0.1:${this.saved.port}`; }
-  selection(id: string) { return Object.hasOwn(this.saved.routes, id) ? this.saved.routes[id] : undefined; }
+  selection(id: string) {
+    if (!Object.hasOwn(this.saved.routes, id)) return;
+    const { model, effort } = this.saved.routes[id];
+    return { model, effort };
+  }
+  project(id: string) {
+    const workspace = this.saved.routes[id]?.geminiProject;
+    if (workspace) return new GeminiProject(this.root, id, workspace);
+  }
 
   start() {
     return this.starting ??= this.bind().catch(error => { this.starting = undefined; throw error; });
@@ -61,15 +70,16 @@ export class AccountBridge {
     });
     return this.saving;
   }
-  async route(model: string, effort?: string) {
+  async route(model: string, effort?: string, geminiProject?: GeminiWorkspace) {
     const id = randomUUID();
-    this.saved.routes[id] = { model, effort };
+    if (geminiProject) await new GeminiProject(this.root, id, geminiProject).prepare();
+    this.saved.routes[id] = { model, effort, geminiProject };
     await this.save();
     return id;
   }
   async update(id: string, model: string, effort?: string) {
     if (!Object.hasOwn(this.saved.routes, id)) throw new Error('client.cliGui.invalidRequest');
-    this.saved.routes[id] = { model, effort }; await this.save();
+    this.saved.routes[id] = { ...this.saved.routes[id], model, effort }; await this.save();
   }
   environment(engine: ExternalEngine, id = 'discovery'): Record<string, string> {
     const base = `${this.url}/${id}/${engine}`;
@@ -83,6 +93,7 @@ export class AccountBridge {
       GEMINI_CLI_HOME: join(this.root, 'gemini'), GOOGLE_GENAI_USE_VERTEXAI: 'false', GOOGLE_GENAI_USE_GCA: 'false',
       GEMINI_CLI_SYSTEM_SETTINGS_PATH: join(this.root, 'gemini-settings.json'),
       GEMINI_CLI_SYSTEM_DEFAULTS_PATH: join(this.root, 'gemini-settings.json'),
+      ...this.project(id)?.environment(),
     };
   }
   async prepareHomes() {
@@ -98,10 +109,14 @@ export class AccountBridge {
       headers: { authorization: `Bearer ${this.upstream.token}` }, signal: AbortSignal.timeout(45_000),
     });
     if (!response.ok) throw new Error('client.cliGui.accountUnavailable');
-    const data = await response.json() as { models?: { slug: string; display_name?: string; visibility?: string;
+    const data = await response.json() as { remoteai_effort_suffix_models?: string[];
+      models?: { slug: string; display_name?: string; visibility?: string;
       default_reasoning_level?: string; supported_reasoning_levels?: { effort: string; description: string }[] }[] };
+    const names = data.remoteai_effort_suffix_models;
+    const families = new Set(Array.isArray(names) ? names : []);
     return (data.models ?? []).filter(model => model.visibility !== 'hide').map((model, index) => ({
       id: model.slug, label: model.display_name || model.slug, isDefault: index === 0,
+      ...(families.has(model.slug) && { effortSuffix: true }),
       defaultEffort: model.default_reasoning_level ?? '',
       efforts: model.supported_reasoning_levels?.map(level => ({ id: level.effort, label: level.description })),
     }));
@@ -119,7 +134,8 @@ export class AccountBridge {
       if (!this.authorized(request, url)) { response.writeHead(401).end(); return; }
       const [, id, engine, ...parts] = url.pathname.split('/');
       const route = Object.hasOwn(this.saved.routes, id) ? this.saved.routes[id] : undefined;
-      if (!route || !['claude', 'gemini'].includes(engine) || request.method !== 'POST') {
+      if (!route || !['claude', 'gemini'].includes(engine) || request.method !== 'POST'
+        || route.geminiProject && engine !== 'gemini') {
         response.writeHead(404).end(); return;
       }
       const body = await readBody(request);
@@ -145,6 +161,7 @@ export class AccountBridge {
     id: string; gemini: boolean; stream: boolean }) {
     const { response, route, id, gemini, stream } = options;
     const body = gemini ? geminiMessages(options.body) : options.body;
+    const guard = this.project(id)?.restrict(body);
     body.model = route.model;
     body.metadata = { ...body.metadata as object, remoteai_effort: route.effort };
     const abort = new AbortController();
@@ -161,11 +178,10 @@ export class AccountBridge {
     const parts: unknown[] = [];
     let last: Record<string, unknown> = {};
     for await (const chunk of geminiChunks(upstream.body)) {
+      const candidate = (chunk.candidates as { content: { parts: Record<string, unknown>[] } }[])[0];
+      if (guard) await guard(candidate.content.parts);
       if (stream) response.write(`data: ${JSON.stringify(chunk)}\n\n`);
-      else {
-        const candidate = (chunk.candidates as { content: { parts: unknown[] } }[])[0];
-        parts.push(...candidate.content.parts); last = chunk;
-      }
+      else { parts.push(...candidate.content.parts); last = chunk; }
     }
     if (!stream) response.write(JSON.stringify({ ...last, candidates: [{ index: 0,
       content: { role: 'model', parts }, finishReason: 'STOP' }] }));

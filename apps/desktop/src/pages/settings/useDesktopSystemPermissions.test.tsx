@@ -20,7 +20,7 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); vi.useRealTimers(); });
 
-it('checks grants without prompting and polls single-flight only while settings are open', async () => {
+it('checks grants without prompting and reads once only while settings are open', async () => {
   let finish!: (value: typeof denied) => void;
   api.invoke.mockReturnValue(new Promise(resolve => { finish = resolve; }));
   await act(async () => root.render(<Harness />));
@@ -30,6 +30,20 @@ it('checks grants without prompting and polls single-flight only while settings 
   await act(async () => { finish(denied); await vi.advanceTimersByTimeAsync(15000); });
   expect(api.invoke).toHaveBeenCalledTimes(1);
   expect(hook.permissions).toBeNull();
+});
+
+it('reads fresh grants when settings reopen before the previous check completes', async () => {
+  let finish!: (value: typeof denied) => void;
+  const granted = { ...denied, screenRecording: true };
+  api.invoke.mockReturnValueOnce(new Promise(resolve => { finish = resolve; })).mockResolvedValueOnce(granted);
+  await act(async () => root.render(<Harness />));
+  await act(async () => root.render(<Harness active={false} />));
+  await act(async () => root.render(<Harness />));
+  await act(async () => { window.dispatchEvent(new Event('focus')); });
+  expect(api.invoke).toHaveBeenCalledOnce();
+  await act(async () => finish(denied));
+  expect(api.invoke).toHaveBeenCalledTimes(2);
+  expect(hook.permissions).toEqual(granted);
 });
 
 it('requests only the permission explicitly chosen by the host user', async () => {
@@ -55,7 +69,7 @@ it('repairs only the selected grant and requires an explicit restart', async () 
   expect(api.restartApplication).toHaveBeenCalledOnce();
 });
 
-it('does not overlap a slow repair with polling or another permission action', async () => {
+it('does not overlap a slow repair with focus checks or another permission action', async () => {
   await act(async () => root.render(<Harness />));
   let finish!: (value: { settingsOpened: boolean }) => void;
   api.invoke.mockReturnValue(new Promise(resolve => { finish = resolve; }));
@@ -76,7 +90,7 @@ it('ignores a stale grant check that returns after repair', async () => {
   await act(async () => root.render(<Harness />));
   let finish!: (value: typeof denied) => void;
   api.invoke.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
-  await act(async () => vi.advanceTimersByTimeAsync(3000));
+  await act(async () => { window.dispatchEvent(new Event('focus')); });
   api.invoke.mockResolvedValue({ settingsOpened: true });
   await act(async () => hook.repair('screenRecording'));
   await act(async () => finish({ accessibility: true, screenRecording: true }));

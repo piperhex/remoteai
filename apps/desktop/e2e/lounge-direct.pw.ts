@@ -12,12 +12,20 @@ for (const mode of ['local', 'remote', 'web', 'mobile']) {
     await relay.ready();
     const enter = async () => {
       if (mobile) {
-        await page.locator('.mobile-tabbar').getByText('发现', { exact: true }).click();
+        await page.getByRole('tab', { name: '发现', exact: true }).click();
         await page.locator('.discovery-lounge').click();
         await page.getByRole('button', { name: '群聊', exact: true }).click();
       } else await page.getByRole('button', { name: '在线交流', exact: true }).click();
     };
     const people = async () => { if (mobile) await page.getByRole('button', { name: /^聊天/ }).click(); };
+    const reopen = async () => {
+      const previous = relay.count();
+      await page.reload();
+      await relay.ready();
+      await expect.poll(relay.count).toBeGreaterThan(previous);
+      await enter();
+      await people();
+    };
     await enter(); relay.push('group-before-private');
     await people();
     const person = page.locator('.lounge-person, .lounge-chat-row-main')
@@ -25,7 +33,7 @@ for (const mode of ['local', 'remote', 'web', 'mobile']) {
     await expect(person).toHaveCount(0);
     if (mobile) await expect(page.getByRole('button', { name: '群聊', exact: true })).toBeVisible();
     else await expect(page.getByText('暂无私聊，可从群聊消息菜单发起。')).toBeVisible();
-    await page.reload(); await relay.ready(); await enter(); await people();
+    await reopen();
     await expect(person).toHaveCount(0);
     relay.private('unsolicited-private', { id: 'carol', account: 'carol@example.test' });
     await expect(page.getByRole('button', { name: '与 carol 私聊', exact: true })
@@ -65,6 +73,7 @@ for (const mode of ['local', 'remote', 'web', 'mobile']) {
     await page.getByRole('button', { name: '😀', exact: true }).click();
     await page.getByRole('button', { name: '发送', exact: true }).click();
     await expect(input).toHaveValue('');
+    await expect.poll(() => relay.sent.length).toBe(1);
     expect(relay.sent.at(-1)?.to).toBe('bob'); expect(relay.sent.at(-1)?.images).toHaveLength(1);
     relay.private('private-reply'); await expect(page.getByText('private-reply', { exact: true })).toBeVisible();
     relay.push('group-unread');
@@ -75,7 +84,8 @@ for (const mode of ['local', 'remote', 'web', 'mobile']) {
     await expectLoungePresence(page, '在线');
     relay.private('blocked-private'); relay.push('blocked-group');
     await input.fill('blocker-can-send'); await page.getByRole('button', { name: '发送', exact: true }).click();
-    await expect(input).toHaveValue(''); expect(relay.sent.at(-1)?.to).toBe('bob');
+    await expect(input).toHaveValue('');
+    await expect.poll(() => relay.sent.at(-1)).toMatchObject({ to: 'bob', text: 'blocker-can-send' });
     await expect(page.getByText('blocked-private', { exact: true })).toHaveCount(0);
     relay.contact(false); await expectLoungePresence(page, '离线');
     relay.contact(null); await expectLoungePresence(page, '在线状态不可见');
@@ -85,14 +95,15 @@ for (const mode of ['local', 'remote', 'web', 'mobile']) {
     await expect(page.getByText('group-before-private', { exact: true })).toBeVisible();
     await expect(page.getByText('blocked-group', { exact: true })).toHaveCount(0);
     await expect(page.getByText('private-reply', { exact: true })).toHaveCount(0);
-    await page.reload(); await relay.ready(); await enter(); await people(); await person.click();
+    await reopen(); await person.click();
     await expect(page.getByText('private-reply', { exact: true })).toBeVisible();
     await openLoungeAction(page, '历史记录');
     await page.getByRole('textbox', { name: '搜索消息或账户' }).fill('private');
     await expect(page.locator('.lounge-history-message')).toHaveCount(2);
     await page.getByRole('textbox', { name: '搜索消息或账户' }).fill('group');
     await expect(page.locator('.lounge-history-message')).toHaveCount(0);
-    await page.locator('.ant-drawer-close:visible').click();
+    if (mobile) await page.getByRole('button', { name: '返回聊天', exact: true }).click();
+    else await page.locator('.ant-drawer-close:visible').click();
     await openLoungeAction(page, '取消屏蔽');
     await page.getByRole('dialog').getByRole('button', { name: '取消屏蔽', exact: true }).click();
     await expectLoungeAction(page, '屏蔽此人');
@@ -109,7 +120,7 @@ for (const mode of ['local', 'remote', 'web', 'mobile']) {
     await page.goto(web ? 'http://127.0.0.1:1486/web/' : `/e2e/lounge-harness.html?mode=${mode}`);
     await relay.ready();
     if (mobile) {
-      await page.locator('.mobile-tabbar').getByText('发现', { exact: true }).click();
+      await page.getByRole('tab', { name: '发现', exact: true }).click();
       await page.locator('.discovery-lounge').click();
       await page.getByRole('button', { name: '群聊', exact: true }).click();
     } else await page.getByRole('button', { name: '在线交流', exact: true }).click();
@@ -133,7 +144,8 @@ for (const mode of ['local', 'remote', 'web', 'mobile']) {
     await page.locator('.lounge-message').filter({ hasText: 'avatar-entry-message' })
       .getByRole('button', { name: mobile ? '查看 bob 的资料' : '与 bob 私聊', exact: true }).click();
     if (mobile) await page.getByRole('button', { name: '发消息', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'bob', exact: true })).toBeVisible();
+    const heading = mobile ? page.locator('.lounge-mobile-heading') : page.getByRole('heading', { name: 'bob' });
+    await expect(heading).toContainText('bob');
     await input.fill('first private message'); await send.click();
     await expect(input).toHaveValue(''); await expect(input).toBeFocused();
     await expect.poll(() => relay.sent.at(-1)?.to).toBe('bob');
@@ -148,9 +160,10 @@ for (const mode of ['local', 'remote', 'web', 'mobile']) {
     await page.getByRole('button', { name: '群聊', exact: true }).filter({ visible: true }).click();
     await openLoungeAction(page, '历史记录');
     await page.locator('.lounge-history-message').filter({ hasText: 'avatar-entry-message' })
-      .getByRole('button', { name: mobile ? '查看 bob 的资料' : '与 bob 私聊', exact: true }).click();
+      .getByRole('button', { name: '查看 bob 的资料', exact: true }).click();
     if (mobile) await page.getByRole('button', { name: '发消息', exact: true }).click();
-    await expect(page.getByRole('dialog', { name: '历史记录', exact: true })).toBeHidden();
-    await expect(page.getByRole('heading', { name: 'bob', exact: true })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: /^历史记录/ })).toBeHidden();
+    if (mobile) await expect(heading).toContainText('bob');
+    else await expect(page.locator('.lounge-desktop-profile').getByRole('heading')).toHaveText('bob');
   });
 }

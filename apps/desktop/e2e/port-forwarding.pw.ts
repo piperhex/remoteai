@@ -9,6 +9,7 @@ declare global {
       targetUrls: string[]; clipboard: string[]; browserUrls: string[]; previewUrls: string[];
       resolvedUrls: string[]; failBrowser: boolean;
       browserRoutes: { domain: string; port: number }[];
+      resources: Set<string>;
       openedPorts: Set<number>; openedUdpPorts: Set<number>;
     };
   }
@@ -237,14 +238,27 @@ test('multiple mappings, port conflicts, stop, copy and reconnect stay independe
   await closePanel(page);
   await page.getByRole('button', { name: '断开连接', exact: true }).click();
   await page.getByRole('button', { name: '端口映射', exact: true }).click();
-  await expect(entry(page, '127.0.0.1:15432 → 127.0.0.1:5432').getByRole('status')).toHaveText('已停止');
-  await expect(panel(page).getByRole('button', { name: '启动映射 127.0.0.1:15432 → 127.0.0.1:5432' })).toBeDisabled();
-  await expect(entry(page, '127.0.0.1:15432 → 127.0.0.1:5432').getByRole('button', { name: '127.0.0.1:15432', exact: true })).toBeDisabled();
+  const active = entry(page, '127.0.0.1:15432 → 127.0.0.1:5432');
+  const stopped = entry(page, '127.0.0.1:13000 → 127.0.0.1:3000');
+  await expect(panel(page)).toContainText('连接恢复后会自动启动映射');
+  await expect(active.getByRole('status')).toHaveText('正在重试');
+  await expect(active.getByRole('button', { name: /^停止映射/ })).toBeEnabled();
+  await expect(stopped.getByRole('button', { name: /^启动映射/ })).toBeDisabled();
+  await expect(active.getByRole('button', { name: '127.0.0.1:15432', exact: true })).toBeDisabled();
+  expect(await page.evaluate(() => window.portForwardingFixture.openedPorts.size)).toBe(0);
+  await expect(page.getByRole('dialog')).toHaveCSS('transform', 'none');
+  await expect(page.locator('.ant-message-notice')).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('pc-remote-dialog-retrying.png'), animations: 'disabled' });
   await closePanel(page);
   await page.getByRole('button', { name: '重新连接', exact: true }).click();
   await page.getByRole('button', { name: '端口映射', exact: true }).click();
-  await panel(page).getByRole('button', { name: '启动映射 127.0.0.1:15432 → 127.0.0.1:5432' }).click();
-  await expect(entry(page, '127.0.0.1:15432 → 127.0.0.1:5432').getByRole('status')).toHaveText('映射中');
+  await expect(active.getByRole('status')).toHaveText('映射中');
+  await expect(stopped.getByRole('status')).toHaveText('已停止');
+  await expect(active.getByRole('button', { name: '127.0.0.1:15432', exact: true })).toBeEnabled();
+  expect(await page.evaluate(() => [...window.portForwardingFixture.openedPorts])).toEqual([15432]);
+  await expect(page.getByRole('dialog')).toHaveCSS('opacity', '1');
+  await expect(page.getByRole('dialog')).toHaveCSS('transform', 'none');
+  await page.screenshot({ path: info.outputPath('pc-remote-dialog-recovered.png'), animations: 'disabled' });
 });
 
 test('opens the mapped local address in the preview drawer and system browser', async ({ page }) => {

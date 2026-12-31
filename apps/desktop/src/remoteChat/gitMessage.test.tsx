@@ -10,7 +10,7 @@ let panel: RemoteGit;
 let root: Root;
 function Fixture({ cwd = '/project', connected = true, active = true }:
   { cwd?: string; connected?: boolean; active?: boolean }) {
-  panel = useRemoteGit({ client, cwd, connected, active, refreshInterval: 1000 });
+  panel = useRemoteGit({ client, cwd, connected, active });
   return null;
 }
 beforeEach(async () => {
@@ -79,12 +79,16 @@ it('keeps generation single-flight and selection locked until commit finishes', 
   expect(client.commit).toHaveBeenCalledTimes(1);
 });
 
-it.each(['project', 'disconnect', 'inactive'])('does not commit when %s changes during generation', async reason => {
+it.each(['project', 'disconnect', 'inactive'].flatMap(reason => [
+  { reason, mode: 'draft' }, { reason, mode: 'commit' },
+]))('discards the pending $mode when $reason changes during generation', async ({ reason, mode }) => {
   let finish!: (result: { message: string }) => void;
   vi.mocked(client.generateMessage).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
-  await act(async () => panel.setAutoMessage(true));
+  if (mode === 'commit') await act(async () => panel.setAutoMessage(true));
+  else await act(async () => panel.toggle(panel.changes!.files[0]));
   let pending!: Promise<void>;
-  await act(async () => { pending = panel.commit({ push: true }); });
+  await act(async () => { pending = mode === 'draft' ? panel.generateMessage() : panel.commit({ push: true }); });
+  expect(panel.generatingMessage).toBe(true);
   await act(async () => root.render(<Fixture cwd={reason === 'project' ? '/other' : '/project'}
     connected={reason !== 'disconnect'} active={reason !== 'inactive'} />));
   await act(async () => { finish({ message: 'stale message' }); await pending; });
@@ -93,11 +97,61 @@ it.each(['project', 'disconnect', 'inactive'])('does not commit when %s changes 
   expect(panel.message).toBe('');
 });
 
-it('does not generate without a selection or commit an empty AI response', async () => {
+it('drafts from the current changes without selecting files or enabling a commit', async () => {
   await act(async () => panel.toggle(panel.changes!.files[0]));
+  const { files, head } = panel.changes!;
+  expect(panel.canGenerateMessage).toBe(true);
   await act(async () => panel.generateMessage());
+  expect(client.generateMessage).toHaveBeenCalledExactlyOnceWith({ cwd: '/project', head, language: 'zh',
+    files: files.map(({ path, version }) => ({ path, version })) });
+  expect(panel.message).toBe('feat: 更新 ' + files.map(file => file.path).join('、'));
+  expect(panel.selected).toEqual({});
+  expect(panel.commitSnapshot().files).toEqual([]);
+  expect(panel.canCommit).toBe(false);
+  expect(panel.canCommitAndPush).toBe(false);
+  await act(async () => { await panel.commit(); await panel.commit({ push: true }); });
+  expect(client.commit).not.toHaveBeenCalled();
+  expect(client.action).not.toHaveBeenCalled();
+  await act(async () => { panel.toggle(files[1]); panel.setMessage('edited'); });
+  await act(async () => panel.commit());
+  expect(client.commit).toHaveBeenCalledExactlyOnceWith({ cwd: '/project', head, message: 'edited',
+    files: [{ path: files[1].path, version: files[1].version }] });
+});
+
+it('does not draft from an empty or conflicted working tree', async () => {
+  const current = panel.changes!;
+  for (const files of [[], [{ ...current.files[0], conflict: true }]]) {
+    client.changes = async () => ({ ...current, files });
+    await act(async () => panel.refresh());
+    expect(panel.canGenerateMessage).toBe(false);
+    await act(async () => panel.generateMessage());
+  }
   expect(client.generateMessage).not.toHaveBeenCalled();
+});
+
+it('keeps automatic generation and submission tied to the checked files', async () => {
   await act(async () => { panel.toggle(panel.changes!.files[0]); panel.setAutoMessage(true); });
+  await act(async () => { await panel.commit(); await panel.generateMessage(); });
+  expect(client.generateMessage).not.toHaveBeenCalled();
+  expect(client.commit).not.toHaveBeenCalled();
+});
+
+it('allows a failed manual generation to be retried and ignores duplicate clicks', async () => {
+  await act(async () => panel.toggle(panel.changes!.files[0]));
+  vi.mocked(client.generateMessage).mockRejectedValueOnce(new Error('generation failed'));
+  await act(async () => { await Promise.all([panel.generateMessage(), panel.generateMessage()]); });
+  expect(client.generateMessage).toHaveBeenCalledTimes(1);
+  expect(panel.error).toBe('generation failed');
+  expect(panel.message).toBe('');
+  expect(panel.canGenerateMessage).toBe(true);
+  await act(async () => panel.generateMessage());
+  expect(panel.message).toContain('feat: 更新');
+  expect(panel.error).toBe('');
+  expect(panel.selected).toEqual({});
+});
+
+it('does not commit an empty AI response', async () => {
+  await act(async () => panel.setAutoMessage(true));
   vi.mocked(client.generateMessage).mockResolvedValueOnce({ message: ' ' });
   await act(async () => panel.commit());
   expect(client.commit).not.toHaveBeenCalled();

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './official-accounts-test';
 
 const accounts = '/e2e/official-accounts-web.html';
 const cdn = 'https://persistent.oaistatic.com/codex-app-prod/';
@@ -37,7 +37,7 @@ for (const scenario of [
       headers: { 'Access-Control-Allow-Origin': '*' }, body: Buffer.alloc(2 * 1024 * 1024, 42) }));
     await page.goto(desktop ? '/' : accounts);
     if (desktop) await page.getByRole('button', { name: '账户管理', exact: true }).click();
-    const trigger = page.getByRole('button', { name: 'ChatGPT', exact: true });
+    const trigger = page.getByRole('button', { name: 'ChatGPT工具', exact: true });
     const menu = page.getByRole('menu');
     const download = page.getByRole('menuitem', { name: '下载 ChatGPT', exact: true });
     await page.clock.install();
@@ -56,7 +56,8 @@ for (const scenario of [
     await expect(menu).toBeHidden();
     await trigger.click();
     await expect(download).toBeVisible();
-    if (desktop) await expect(page.getByRole('menuitem')).toHaveText(['启动 ChatGPT', '重启 ChatGPT', '下载 ChatGPT']);
+    if (desktop) expect((await menu.getByRole('menuitem').allTextContents()).slice(0, 3))
+      .toEqual(['启动 ChatGPT', '重启 ChatGPT', '下载 ChatGPT']);
     await download.hover();
     await expect(page.locator('.ant-dropdown:visible')).not.toHaveClass(/slide-up-(?:appear|enter|leave)/);
     await page.screenshot({ path: info.outputPath(scenario.mode + '-windows-menu.png'), animations: 'disabled' });
@@ -156,7 +157,7 @@ test('a hosted Windows dashboard skips local package checks', async ({ page }) =
 test('Windows browsers with hidden architecture offer both packages', async ({ page }, info) => {
   await setPlatform(page, 'Windows');
   await page.goto(accounts);
-  await page.getByRole('button', { name: 'ChatGPT', exact: true }).click();
+  await page.getByRole('button', { name: 'ChatGPT工具', exact: true }).click();
   await page.getByRole('menuitem').filter({ hasText: /^下载 ChatGPT$/ }).hover();
   await expect(page.getByRole('menuitem', { name: 'x64', exact: true })).toBeVisible();
   await expect(page.getByRole('menuitem', { name: 'ARM64', exact: true })).toBeVisible();
@@ -171,6 +172,6 @@ for (const platform of ['macOS', 'Windows phone layout']) {
     await setPlatform(page, phone ? 'Windows' : 'macOS', 'x86');
     await page.goto(accounts);
     await expect(page.locator('.official-account-add').first()).toBeVisible();
-    await expect(page.getByRole('button', { name: 'ChatGPT', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'ChatGPT工具', exact: true })).toHaveCount(0);
   });
 }

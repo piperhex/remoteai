@@ -22,7 +22,7 @@ export async function cells(page: Page, refs: string[]) {
 export async function capture(page: Page, name: string) {
   await expect(page.locator('.adm-toast-mask')).toHaveCount(0);
   const folder = process.env.WORKBOOK_SCREENSHOTS || '../../.codex-tmp/workbooks/screenshots';
-  await page.screenshot({ path: folder + '/' + name + '.png', animations: 'disabled' });
+  await page.screenshot({ path: folder + '/' + name + '.png', animations: 'disabled', caret: 'initial' });
 }
 
 export async function captureDialog(page: Page, name: string) {
@@ -81,4 +81,25 @@ export async function edit(page: Page, address: string, value: string) {
   await page.keyboard.insertText(value);
   await expect(formula(page)).toHaveValue(value);
   await formula(page).press('Enter');
+}
+
+type Point = { x: number; y: number };
+export async function drag(page: Page, from: Point, to: Point, touch: boolean) {
+  if (!touch) {
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 10 });
+    await page.mouse.up();
+    return;
+  }
+  const session = await page.context().newCDPSession(page);
+  try {
+    await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [from] });
+    for (let step = 1; step <= 6; step++) {
+      const x = from.x + (to.x - from.x) * step / 6;
+      const y = from.y + (to.y - from.y) * step / 6;
+      await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y }] });
+    }
+    await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  } finally { await session.detach(); }
 }

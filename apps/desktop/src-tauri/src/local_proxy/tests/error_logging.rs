@@ -20,6 +20,7 @@ fn error_logging_preserves_stream_bytes_and_never_reads_ahead_of_the_client() {
             reads: reads.clone(),
         }),
         capture: error_capture::ErrorCapture::new(true, 200),
+        report: record_captured_proxy_errors,
     };
     assert_eq!(reads.load(AtomicOrdering::Relaxed), 0);
     assert_eq!(reader.read(&mut []).unwrap(), 0);

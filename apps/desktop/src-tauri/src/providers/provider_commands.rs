@@ -154,6 +154,10 @@ pub(crate) fn save_provider_blocking<R: Runtime>(
                 .map(|profile| profile.image_input_models_configured)
         })
         .unwrap_or(false);
+    let image_upload_enabled = provider.image_upload_enabled.or_else(|| {
+        let saved = existing.as_ref()?;
+        saved.image_upload_enabled.map(|enabled| enabled && saved.base_url == base_url)
+    });
     let profile = normalize_provider_profile(ProviderProfile {
         account_alias: None,
         id,
@@ -169,6 +173,7 @@ pub(crate) fn save_provider_blocking<R: Runtime>(
         model_api_formats,
         image_input_models,
         image_input_models_configured,
+        image_upload_enabled,
         context_window: provider.context_window,
         model_selection_controlled_by_codex: provider.model_selection_controlled_by_codex,
         fast_mode_enabled: provider.fast_mode_enabled,

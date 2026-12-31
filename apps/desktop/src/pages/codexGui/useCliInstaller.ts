@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "../../api/backend";
-import { subscribeGuiEvent } from "../../../../../shared/conversation/webEvents";
+import { listenGuiEvent } from "../../../../../shared/conversation/backendEvents";
 import type { GuiController } from "./controller";
 import { cliPolicyError } from "../../../../../shared/cli/installerState";
 import type { CliInstallerState, CliRelease, CliSnapshot, CliUpdatePolicy, CliVersionPage }
@@ -9,19 +9,6 @@ import type { CliInstallerState, CliRelease, CliSnapshot, CliUpdatePolicy, CliVe
 type Controller = Pick<GuiController, "report" | "clearError" | "connect">;
 const versions = (page: number) => invoke<CliVersionPage>("codex_gui_cli_versions", { page });
 const automatic = (policy?: CliUpdatePolicy) => !policy || policy.mode === "automatic";
-
-function useInstallerEvent<T>(active: boolean, name: string, receive: (value: T) => void, controller: Controller) {
-  useEffect(() => {
-    if (!active) return;
-    let cancelled = false;
-    const subscription = subscribeGuiEvent<T>(name, payload => { if (!cancelled) receive(payload); });
-    void subscription.catch(controller.report);
-    return () => {
-      cancelled = true;
-      void subscription.then(stop => stop(), () => {});
-    };
-  }, [active, name, receive, controller]);
-}
 
 export function useCliInstaller(active: boolean, controller: Controller, autoUpdate = false) {
   const [snapshot, setSnapshot] = useState<CliSnapshot>({ version: null, release: null });
@@ -46,8 +33,23 @@ export function useCliInstaller(active: boolean, controller: Controller, autoUpd
     snapshotRef.current = next;
     setSnapshot(next);
   }, []);
-  useInstallerEvent<CliInstallerState["progress"]>(active, "codex-gui-download", setProgress, controller);
-  useInstallerEvent(active, "codex-gui-cli-state", receive, controller);
+  useEffect(() => {
+    if (!active) return;
+    let cancelled = false;
+    let recovery = 0;
+    const restored = () => {
+      // A disconnect may have hidden activation or a policy change. Read local status only.
+      const id = ++recovery;
+      const before = revision.current;
+      void invoke<CliSnapshot>("codex_gui_cli_status").then(next => {
+        if (!cancelled && id === recovery && before === revision.current) receive(next);
+      }, reason => { if (!cancelled && id === recovery) controller.report(reason); });
+    };
+    const download = listenGuiEvent<CliInstallerState["progress"]>("codex-gui-download", setProgress,
+      { failed: controller.report });
+    const status = listenGuiEvent("codex-gui-cli-state", receive, { failed: controller.report, restored });
+    return () => { cancelled = true; download(); status(); };
+  }, [active, controller, receive]);
 
   const prepare = useCallback(async () => {
     try {
@@ -57,7 +59,7 @@ export function useCliInstaller(active: boolean, controller: Controller, autoUpd
         receive({ ...latest, release: prepared });
       }
     } catch {
-      // Background failures stay quiet; the next scheduled check or manual update retries.
+      // A later release event or manual update can retry.
     }
   }, [receive]);
 

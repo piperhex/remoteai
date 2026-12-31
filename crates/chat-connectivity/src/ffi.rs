@@ -80,6 +80,8 @@ enum Operation {
     Open {
         config: Config,
         #[serde(default)]
+        secondary: bool,
+        #[serde(default)]
         bulk: bool,
         #[serde(default)]
         packets: bool,
@@ -150,9 +152,17 @@ fn dispatch(request: Request) -> Result<Value> {
         Operation::PacketCodec { .. } | Operation::ImagePreview { .. } => Err(Error::Invalid),
         Operation::Open {
             config,
+            secondary,
             bulk,
             packets,
-        } => open(hub, request.owner, (config, bulk, packets)),
+        } => {
+            let config = if secondary {
+                config.second_path()?
+            } else {
+                config
+            };
+            open(hub, request.owner, (config, bulk, packets))
+        }
         Operation::Close { id } => {
             if let Some(entry) = hub.handles.lock().map_err(|_| Error::Closed)?.remove(&id) {
                 entry.connection.close();

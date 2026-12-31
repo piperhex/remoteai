@@ -5,6 +5,7 @@ import { Channel } from "@tauri-apps/api/core";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import GuiPluginsPage from "./GuiPluginsPage";
+import { updates } from "../../remoteChat/toolFeed.fixture";
 import type { Translate } from "../../i18n";
 import { GUI_CODEX_HOME_ID, type OfficialPluginItem, type SkillMarketItem } from "../../types";
 
@@ -14,7 +15,10 @@ const backend = vi.hoisted(() => ({
   fetchOfficialPlugins: vi.fn(), installOfficialPlugin: vi.fn(), removeOfficialPlugin: vi.fn(),
   setOfficialPluginEnabled: vi.fn(), fetchPromptPlugins: vi.fn(), invoke: vi.fn(),
 }));
-vi.mock("../../api/backend", () => ({ ...backend, hasLocalBackend: true, isDesktopApp: true }));
+vi.mock("../../api/backend", () => ({ ...backend, hasLocalBackend: true, isDesktopApp: true, isHostedWebApp: false }));
+vi.mock("../../api/guiToolUpdates", async () => ({
+  watchLocalGuiTool: (await import("../../remoteChat/toolFeed.fixture")).updates.watch,
+}));
 vi.mock('../../../../../shared/platform/localBackend', async () => await import('../../api/backend'));
 vi.mock("../../../../../shared/conversation/webEvents", () => ({ subscribeGuiEvent: vi.fn(async () => () => undefined) }));
 
@@ -82,9 +86,16 @@ it("keeps navigation local and pins community and built-in plugin operations to 
   expect(container.querySelector('[role="combobox"]')).toBeNull();
   expect(backend.loadAppSettings).not.toHaveBeenCalled();
   expect(backend.fetchSkillMarket).toHaveBeenCalledWith(GUI_CODEX_HOME_ID);
-  expect(backend.invoke).toHaveBeenCalledWith("chrome_plugin_status", { homeId: GUI_CODEX_HOME_ID });
-  expect(backend.invoke).toHaveBeenCalledWith("computer_use_status", { homeId: GUI_CODEX_HOME_ID });
-  expect(backend.invoke).toHaveBeenCalledWith("remote_command_status", { homeId: GUI_CODEX_HOME_ID });
+  const operations = ["chromePluginStatus", "computerUseStatus", "remoteCommandStatus"];
+  expect([...updates.watches].map(item => item.body)).toEqual(expect.arrayContaining(
+    operations.map(operation => ({ operation, homeId: GUI_CODEX_HOME_ID })),
+  ));
+  await act(async () => {
+    for (const operation of operations) {
+      updates.push(operation, { supported: true, installed: false, enabled: false, version: "1.0.0" });
+    }
+  });
+  expect(backend.invoke.mock.calls.some(([command]) => command.endsWith("_status"))).toBe(false);
   await act(async () => card(community.title).querySelector<HTMLButtonElement>(".skill-install-button")!.click());
   expect(backend.installMarketSkill).toHaveBeenCalledWith(community, GUI_CODEX_HOME_ID);
   expect(backend.invoke).toHaveBeenCalledWith("chrome_plugin_action", {
@@ -115,13 +126,30 @@ it("keeps community toggle and removal in the GUI home", async () => {
   expect(backend.removeMarketSkill).toHaveBeenCalledWith(community.id, GUI_CODEX_HOME_ID);
 });
 
-it("shows missing macOS grants and opens only the permission the user selects", async () => {
-  backend.invoke.mockImplementation(async (command: string) => {
-    if (command === "computer_use_status") return { supported: true, installed: true, enabled: true,
-      needsRepair: false, version: "0.25.0", permissions: { accessibility: true, screenRecording: false } };
-    return { supported: true, installed: false, enabled: false, version: "1.0.0" };
-  });
+it("finds both remote desktop plugins and restores each card once after clearing the search", async () => {
   await render();
+  const input = container.querySelector<HTMLInputElement>('input[placeholder="skills.search"]')!;
+  const search = async (query: string) => {
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, query);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    return [...container.querySelectorAll(".skill-card h3")].map(item => item.textContent);
+  };
+  for (const query of ["远程操作", "remote cua"]) {
+    expect(await search(query)).toEqual(["Computer Use 电脑助手", "远程命令"]);
+    expect(card("远程命令").querySelector("p")?.textContent).toContain("#@");
+    expect(card("Computer Use 电脑助手").querySelector("p")?.textContent).toContain("同账号");
+    expect(await search("")).toEqual(["Chrome 浏览器助手", "Computer Use 电脑助手", "远程命令", community.title]);
+  }
+});
+
+it("shows missing macOS grants and opens only the permission the user selects", async () => {
+  await render();
+  await act(async () => updates.push("computerUseStatus", {
+    supported: true, installed: true, enabled: true,
+    needsRepair: false, version: "0.25.0", permissions: { accessibility: true, screenRecording: false },
+  }));
   const computer = card("Computer Use 电脑助手");
   expect(computer.querySelector('[aria-label="开启辅助功能"]')).toBeNull();
   const screenRecording = computer.querySelector<HTMLButtonElement>('[aria-label="开启屏幕录制"]')!;

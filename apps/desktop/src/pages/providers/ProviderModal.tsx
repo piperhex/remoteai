@@ -4,6 +4,7 @@ import { Save, Server, X } from "lucide-react";
 import type { Translate } from "../../i18n";
 import type { Provider, ProviderInput } from "../../types";
 import { ProviderFormFields } from "./ProviderFormFields";
+import { useProviderImageUpload } from "./ProviderImageUpload";
 import {
   DEFAULT_CONTEXT_WINDOW_K,
   defaultBalanceUrl,
@@ -41,6 +42,7 @@ export function ProviderModal({ provider, saving, onClose, onSave, t }: Provider
   const [apiKey, setApiKey] = useState("");
   const [balanceScript, setBalanceScript] = useState(provider?.balanceScript ?? null);
   const [supportsFastMode, setSupportsFastMode] = useState(true);
+  const imageUpload = useProviderImageUpload(provider, baseUrl);
   const balance = useProviderBalanceDetection({ provider, baseUrl, apiKey });
   const requestOptions = useProviderRequestOptions(provider);
 
@@ -118,6 +120,7 @@ export function ProviderModal({ provider, saving, onClose, onSave, t }: Provider
       contextWindow: null,
       modelSelectionControlledByCodex: provider?.modelSelectionControlledByCodex ?? true,
       fastModeEnabled: supportsFastMode,
+      imageUploadEnabled: imageUpload.enabled,
       apiKey: apiKey.trim() || undefined,
       balanceScript,
       clearBalanceScript: balanceScript === null,
@@ -145,6 +148,7 @@ export function ProviderModal({ provider, saving, onClose, onSave, t }: Provider
         <h2>{provider ? t("providers.modal.editTitle") : t("providers.modal.addTitle")}</h2>
         <p>{t("providers.modal.description")}</p>
         <ProviderFormFields apiKey={apiKey} baseUrl={baseUrl} supportsFastMode={supportsFastMode}
+          imageUpload={imageUpload}
           allowModelDiscovery={!requestOptions.error}
           discoveryOptions={{ apiFormat: modelApiFormats(modelConfigs)[activeModel] ?? provider?.apiFormat, requestOptions: requestOptions.value }}
           modelConfigs={modelConfigs} name={name}

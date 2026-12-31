@@ -29,6 +29,8 @@ pub(super) struct UploadChunk {
     cancel: bool,
     #[serde(default)]
     pub(super) workbook: bool,
+    #[serde(default)]
+    pub(super) presentation: bool,
 }
 
 struct Slot {
@@ -73,6 +75,8 @@ pub(super) fn read_chunk(path: &Path, range: &ReadRange) -> Result<GuiResponse> 
 fn create(request: &Save, path: PathBuf, chunk: &UploadChunk) -> Result<Upload> {
     if chunk.workbook {
         workbook::validate_original(&path, &request.revision)?;
+    } else if chunk.presentation {
+        presentation::validate_original(&path, &request.revision)?;
     } else {
         let current = snapshot(&path)?;
         if current.read_only || current.kind != "text" {
@@ -128,6 +132,8 @@ fn finish(upload: Upload) -> Result<GuiResponse> {
     }
     let reply = if workbook::is_xlsx(&upload.path) {
         workbook::validate_saved(&upload.path, upload.staged.path())?
+    } else if presentation::is_pptx(&upload.path) {
+        presentation::validate_saved(&upload.path, upload.staged.path())?
     } else {
         let mut document = snapshot(upload.staged.path())?;
         if document.kind != "text" {
@@ -211,6 +217,27 @@ fn restore(token: &str, upload: Option<Upload>) -> Result<()> {
     Ok(())
 }
 
+// Bind the format to the canonical target on every packet, including retries and cancellation.
+fn check_format(chunk: &UploadChunk, requested: &Path, path: &Path) -> Result<()> {
+    if chunk.workbook != workbook::is_xlsx(path)
+        || chunk.presentation != presentation::is_pptx(path)
+    {
+        return Err(GuiError::ProjectFileWrite);
+    }
+    if chunk.workbook
+        && (!workbook::is_xlsx(requested) || !(4..=workbook::MAX_FILE).contains(&chunk.size))
+    {
+        return Err(GuiError::ProjectFileWrite);
+    }
+    if chunk.presentation
+        && (!presentation::is_pptx(requested)
+            || !(4..=presentation::MAX_FILE).contains(&chunk.size))
+    {
+        return Err(GuiError::ProjectFileWrite);
+    }
+    Ok(())
+}
+
 pub(super) fn write(request: Save) -> Result<GuiResponse> {
     let chunk = request.upload.as_ref().ok_or(GuiError::InvalidRequest)?;
     if uuid::Uuid::parse_str(&chunk.token).is_err()
@@ -219,14 +246,7 @@ pub(super) fn write(request: Save) -> Result<GuiResponse> {
         return Err(GuiError::InvalidRequest);
     }
     let path = resolve(&request.target)?;
-    // Bind the format to the canonical target on every packet, including retries and cancellation.
-    if chunk.workbook != workbook::is_xlsx(&path)
-        || chunk.workbook
-            && (!workbook::is_xlsx(Path::new(&request.target.path))
-                || !(4..=workbook::MAX_FILE).contains(&chunk.size))
-    {
-        return Err(GuiError::ProjectFileWrite);
-    }
+    check_format(chunk, Path::new(&request.target.path), &path)?;
     let _guard = locks::acquire(&path, false)?;
     if resolve(&request.target)? != path {
         return Err(GuiError::ProjectFileConflict);

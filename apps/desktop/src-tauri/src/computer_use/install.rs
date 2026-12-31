@@ -159,11 +159,10 @@ fn install_with(root: &Path, home: &Path, prepare: impl FnOnce() -> Result<()>) 
     state::save(root, &record)
 }
 
-/// Commit an already prepared upgrade while the caller holds the installation guard.
+/// Commit a prepared package and its new generation while the caller holds the installation guard.
 pub(super) fn upgrade(root: &Path, mut record: Record) -> Result<()> {
     refresh_installed(root, &record.home)?;
     record.version = VERSION.to_owned();
-    record.generation = uuid::Uuid::new_v4().to_string();
     state::save(root, &record)
 }
 

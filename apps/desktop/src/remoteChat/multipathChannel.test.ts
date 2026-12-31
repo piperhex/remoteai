@@ -36,6 +36,33 @@ it('switches from EasyTier to WebRTC on an initial tie and back when WebRTC stop
   expect(vi.getTimerCount()).toBe(0);
 });
 
+it.each([[false, 3000], [true, 6000]] as const)('allows a full recovery window for desktop=%s', (desktop, ms) => {
+  vi.useFakeTimers(); vi.setSystemTime(10_000);
+  const channel = new MultipathChannel({ disconnected: vi.fn() });
+  const mesh = path(), rtc = path();
+  channel.add(rtc.channel, 0, 'rtc');
+  channel.add(mesh.channel, 1, 'mesh');
+  vi.advanceTimersByTime(ms - 1);
+  channel.tryAlternative(desktop);
+  expect(channel.directTransport).toBe('rtc');
+  vi.advanceTimersByTime(1);
+  channel.tryAlternative(desktop);
+  expect(channel.directTransport).toBe('mesh');
+  vi.advanceTimersByTime(ms - 1);
+  channel.tryAlternative(desktop);
+  expect(channel.directTransport).toBe('mesh');
+  vi.advanceTimersByTime(1);
+  channel.tryAlternative(desktop);
+  expect(channel.directTransport).toBe('rtc');
+  mesh.silence();
+  vi.advanceTimersByTime(ms);
+  channel.tryAlternative(desktop);
+  expect(channel.directTransport).toBe('rtc');
+  expect(mesh.channel.close).not.toHaveBeenCalled();
+  expect(rtc.channel.close).not.toHaveBeenCalled();
+  channel.close();
+});
+
 it('exposes native RTC submission only for the selected path and preserves wrapper depth', () => {
   vi.useFakeTimers(); vi.setSystemTime(10_000);
   const channel = new MultipathChannel({ disconnected: vi.fn() });

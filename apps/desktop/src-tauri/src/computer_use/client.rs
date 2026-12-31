@@ -59,7 +59,7 @@ pub(crate) struct ComputerSession {
     next_id: u64,
 }
 
-fn prepare(home: PathBuf) -> Result<(std::process::Command, Installation)> {
+fn prepare(home: PathBuf, remote: bool) -> Result<(std::process::Command, Installation)> {
     let _guard = CHANGES.lock().map_err(|_| ComputerError::Storage)?;
     platform::asset()?;
     let root = super::root()?;
@@ -70,10 +70,21 @@ fn prepare(home: PathBuf) -> Result<(std::process::Command, Installation)> {
     if !install::configured(&home, true)? || !package::present(&root)? {
         return Err(ComputerError::Disabled);
     }
-    let mut command =
-        std::process::Command::new(std::env::current_exe().map_err(|_| ComputerError::Startup)?);
-    command.arg(format!("{}{id}", super::HELPER_ARGUMENT));
-    platform::configure_driver(&mut command);
+    let command = if remote {
+        // The GUI's UAC broker is local-only. Never inherit or request administrator access.
+        #[cfg(windows)]
+        if super::administrator::inherited()? {
+            return Err(ComputerError::Disabled);
+        }
+        super::session::driver_command(&root)?
+    } else {
+        let mut command = std::process::Command::new(
+            std::env::current_exe().map_err(|_| ComputerError::Startup)?,
+        );
+        command.arg(format!("{}{id}", super::HELPER_ARGUMENT));
+        platform::configure_driver(&mut command);
+        command
+    };
     Ok((
         command,
         Installation {
@@ -86,13 +97,30 @@ fn prepare(home: PathBuf) -> Result<(std::process::Command, Installation)> {
 
 impl ComputerSession {
     pub(crate) async fn connect(home: PathBuf) -> Result<Self> {
-        let (command, installation) = tauri::async_runtime::spawn_blocking(move || prepare(home))
-            .await
-            .map_err(|_| ComputerError::Startup)??;
-        Self::start(command, installation).await
+        let (command, installation) =
+            tauri::async_runtime::spawn_blocking(move || prepare(home, false))
+                .await
+                .map_err(|_| ComputerError::Startup)??;
+        Self::start(command, installation, help_tool).await
     }
 
-    async fn start(command: std::process::Command, installation: Installation) -> Result<Self> {
+    pub(crate) async fn connect_remote(home: PathBuf, allow: fn(&str) -> bool) -> Result<Self> {
+        let (command, installation) =
+            tauri::async_runtime::spawn_blocking(move || prepare(home, true))
+                .await
+                .map_err(|_| ComputerError::Startup)??;
+        Self::start(command, installation, allow).await
+    }
+
+    pub(crate) async fn revoked(&self) -> ComputerError {
+        revoked(&self.installation).await
+    }
+
+    async fn start(
+        command: std::process::Command,
+        installation: Installation,
+        allow: fn(&str) -> bool,
+    ) -> Result<Self> {
         let mut process = Command::from(command)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -110,7 +138,7 @@ impl ComputerSession {
             tools: Vec::new(),
             next_id: 0,
         };
-        tokio::time::timeout(START_TIMEOUT, client.initialize())
+        tokio::time::timeout(START_TIMEOUT, client.initialize(allow))
             .await
             .map_err(|_| ComputerError::Startup)??;
         Ok(client)
@@ -120,7 +148,7 @@ impl ComputerSession {
         &self.tools
     }
 
-    async fn initialize(&mut self) -> Result<()> {
+    async fn initialize(&mut self, allow: fn(&str) -> bool) -> Result<()> {
         self.request(
             "initialize",
             json!({"protocolVersion": "2024-11-05", "capabilities": {},
@@ -133,7 +161,8 @@ impl ComputerSession {
         for _ in 0..MAX_TOOL_PAGES {
             let result = self.request("tools/list", params).await?;
             let entries = result["tools"].as_array().ok_or(ComputerError::Startup)?;
-            self.tools.extend(entries.iter().filter_map(function_tool));
+            self.tools
+                .extend(entries.iter().filter_map(|tool| function_tool(tool, allow)));
             match result["nextCursor"]
                 .as_str()
                 .filter(|cursor| !cursor.is_empty())
@@ -185,9 +214,13 @@ impl ComputerSession {
     }
 }
 
-fn function_tool(tool: &Value) -> Option<Value> {
+fn help_tool(name: &str) -> bool {
+    TOOLS.contains(&name)
+}
+
+fn function_tool(tool: &Value, allow: fn(&str) -> bool) -> Option<Value> {
     let name = tool["name"].as_str()?;
-    if !TOOLS.contains(&name) || !tool["inputSchema"].is_object() {
+    if !allow(name) || !tool["inputSchema"].is_object() {
         return None;
     }
     Some(
@@ -270,14 +303,10 @@ async fn revoked(installation: &Installation) -> ComputerError {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[tokio::test]
-    #[ignore = "requires an enabled local Computer Use installation and CSW_HELP_COMPUTER_TEST_HOME"]
-    async fn managed_installation_connects_and_lists_applications() {
+impl ComputerSession {
+    pub(crate) async fn test_installation(allow: fn(&str) -> bool) -> Self {
         let home = std::env::var_os("CSW_HELP_COMPUTER_TEST_HOME").unwrap();
-        let root = super::super::root().unwrap();
+        let root = super::root().unwrap();
         let id = state::home_id(&PathBuf::from(home));
         let record = state::read(&root, &id)
             .unwrap()
@@ -285,13 +314,26 @@ mod tests {
             .unwrap();
         // The test executable differs from the registered GUI command; leave that registration untouched.
         // Production connect() additionally validates the GUI's exact managed configuration in prepare().
-        let command = super::super::session::driver_command(&root).unwrap();
+        #[cfg(windows)]
+        assert!(!super::administrator::inherited().unwrap());
+        let command = super::session::driver_command(&root).unwrap();
         let installation = Installation {
             root,
             id,
             generation: record.generation,
         };
-        let mut session = ComputerSession::start(command, installation).await.unwrap();
+        Self::start(command, installation, allow).await.unwrap()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    #[ignore = "requires an enabled local Computer Use installation and CSW_HELP_COMPUTER_TEST_HOME"]
+    async fn managed_installation_connects_and_lists_applications() {
+        let mut session = ComputerSession::test_installation(help_tool).await;
         assert!(session
             .tools()
             .iter()
@@ -305,11 +347,16 @@ mod tests {
     #[test]
     fn exposes_only_supported_desktop_tools_with_their_actual_schema() {
         let schema = json!({"type": "object", "properties": {"text": {"type": "string"}}});
-        let tool = function_tool(&json!({"name": "type_text", "inputSchema": schema})).unwrap();
+        let tool = function_tool(
+            &json!({"name": "type_text", "inputSchema": schema}),
+            help_tool,
+        )
+        .unwrap();
         assert_eq!(tool["parameters"], schema);
         assert_eq!(tool["strict"], false);
         for name in ["get_guide", "run_steps", "run_script"] {
-            let tool = function_tool(&json!({"name": name, "inputSchema": schema})).unwrap();
+            let tool =
+                function_tool(&json!({"name": name, "inputSchema": schema}), help_tool).unwrap();
             assert_eq!(tool["parameters"], schema);
         }
         for name in [
@@ -321,7 +368,9 @@ mod tests {
             "browser_type",
             "install_extension",
         ] {
-            assert!(function_tool(&json!({"name": name, "inputSchema": schema})).is_none());
+            assert!(
+                function_tool(&json!({"name": name, "inputSchema": schema}), help_tool).is_none()
+            );
         }
     }
 }

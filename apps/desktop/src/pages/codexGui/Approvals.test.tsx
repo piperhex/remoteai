@@ -21,6 +21,18 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); });
 
+it("shows a cross-computer edit for review without exposing the helper or file revision", async () => {
+  const edit: GuiEvent = { ...event, params: { serverName: "remoteai_project",
+    _meta: { tool_name: "project_edit", tool_params: {
+      path: "src/app.ts", revision: "opaque-revision", oldText: "old", text: "new",
+    } } } };
+  await act(async () => root.render(<Approvals events={[edit]} controller={{ respond }} />));
+  expect(container.textContent).toContain("文件修改");
+  expect(container.querySelector("pre")?.textContent).toBe("src/app.ts\n- old\n+ new");
+  expect(container.textContent).not.toContain("opaque-revision");
+  expect(respond).not.toHaveBeenCalled();
+});
+
 it.each([["允许这一次", "accept"], ["拒绝", "decline"]])(
   "discloses the requested action and sends %s only after a click", async (label, decision) => {
     await act(async () => root.render(<Approvals events={[event]} controller={{ respond }} />));

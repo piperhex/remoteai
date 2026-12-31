@@ -99,7 +99,7 @@ it.each(["batch", "steer"])("shows %s queue messages on acknowledgement before s
     if (mode === "steer") await controller.queue.steer(thread.id, controller.getSnapshot().queued.one[0].id);
     else receive({ method: "turn/completed", params: { threadId: thread.id, turn: { ...live, status: "completed" } } });
   });
-  expect(controller.getSnapshot().queued.one).toEqual([]);
+  expect(controller.getSnapshot().queued.one).toBeUndefined();
   const visibleCount = () => container.textContent?.split("也检查待发送消息").length;
   expect(visibleCount()).toBe(2);
   const delivered: Item = { id: "delivered", type: "userMessage",

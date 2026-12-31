@@ -4,7 +4,7 @@ fn set_local_proxy_enabled(paths: &Paths, enabled: bool) -> Result<(), String> {
     write_state(paths, &state)
 }
 
-/// Wire values shared by external proxy settings and upstream request bodies.
+/// Concrete tiers only. A forwarding policy must never be written to an upstream request.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum ProxyServiceTier {
@@ -21,29 +21,6 @@ impl ProxyServiceTier {
             Self::Priority => "priority",
             Self::Ultrafast => "ultrafast",
         }
-    }
-}
-
-static PROXY_SERVICE_TIER: OnceLock<RwLock<ProxyServiceTier>> = OnceLock::new();
-
-fn proxy_service_tier() -> ProxyServiceTier {
-    PROXY_SERVICE_TIER
-        .get_or_init(|| RwLock::new(ProxyServiceTier::default()))
-        .read()
-        .map(|tier| *tier)
-        .unwrap_or_default()
-}
-
-pub(crate) fn proxy_service_tier_name() -> &'static str {
-    proxy_service_tier().as_str()
-}
-
-fn set_proxy_service_tier(tier: ProxyServiceTier) {
-    if let Ok(mut current) = PROXY_SERVICE_TIER
-        .get_or_init(|| RwLock::new(ProxyServiceTier::default()))
-        .write()
-    {
-        *current = tier;
     }
 }
 
@@ -77,32 +54,20 @@ fn effective_proxy_service_tier(
     }
 }
 
-pub(crate) fn set_proxy_service_tier_by_name(value: &str) -> bool {
-    let Ok(tier) = parse_proxy_service_tier_name(Some(value)) else {
-        return false;
-    };
-    set_proxy_service_tier(tier);
-    true
-}
-
-fn update_proxy_service_tier_for_openai_auth(account_id: Option<&str>) -> bool {
-    if account_id.is_none() || proxy_service_tier() == ProxyServiceTier::Default {
-        return false;
-    }
-    set_proxy_service_tier(ProxyServiceTier::Default);
-    true
-}
-
 fn start_server<R: Runtime>(app: tauri::AppHandle<R>) -> Result<bool, String> {
+    start_server_on_port(app, LOCAL_PROXY_PORT)
+}
+
+fn start_server_on_port<R: Runtime>(app: tauri::AppHandle<R>, port: u16) -> Result<bool, String> {
     let mut guard = runtime()
         .lock()
         .map_err(|_| "Local proxy runtime lock is poisoned".to_string())?;
     if guard.is_some() {
         return Ok(false);
     }
-    set_proxy_service_tier(ProxyServiceTier::default());
-
-    let state = read_state(&resolve_paths(&app)?);
+    let paths = resolve_paths(&app)?;
+    external_speed::restore(&paths).map_err(|error| error.to_string())?;
+    let state = read_state(&paths);
     set_system_prompt_filter_runtime_config(
         state.system_prompt_filter_enabled,
         state.system_prompt_filter_rules.clone(),
@@ -111,10 +76,7 @@ fn start_server<R: Runtime>(app: tauri::AppHandle<R>) -> Result<bool, String> {
         state.system_prompt_injection_enabled,
         state.system_prompt_injection_prompts.clone(),
     );
-    let bind_addr = format!(
-        "{}:{LOCAL_PROXY_PORT}",
-        proxy_bind_host(lan_listening_enabled(&state))
-    );
+    let bind_addr = format!("{}:{port}", proxy_bind_host(lan_listening_enabled(&state)));
     let server = Arc::new(bind_http_server(&bind_addr)?);
     let server_for_thread = server.clone();
     let handle = thread::Builder::new()
@@ -122,9 +84,10 @@ fn start_server<R: Runtime>(app: tauri::AppHandle<R>) -> Result<bool, String> {
         .spawn(move || {
             for request in server_for_thread.incoming_requests() {
                 let request_app = app.clone();
+                let listener = Arc::downgrade(&server_for_thread);
                 let _ = thread::Builder::new()
                     .name("codex-switch-local-proxy-request".to_string())
-                    .spawn(move || handle_request(request_app, request));
+                    .spawn(move || serve_request(request_app, request, RequestOrigin::External, listener));
             }
         })
         .map_err(|error| format!("Failed to spawn local proxy thread: {error}"))?;
@@ -253,11 +216,20 @@ enum RequestOrigin {
     Gui,
 }
 
+#[cfg(test)]
 fn handle_request<R: Runtime>(app: tauri::AppHandle<R>, request: Request) {
-    serve_request(app, request, RequestOrigin::External);
+    let listener = runtime().lock().ok()
+        .and_then(|guard| guard.as_ref().map(|current| Arc::downgrade(&current.server)))
+        .unwrap_or_default();
+    serve_request(app, request, RequestOrigin::External, listener);
 }
 
-fn serve_request<R: Runtime>(app: tauri::AppHandle<R>, mut request: Request, origin: RequestOrigin) {
+fn serve_request<R: Runtime>(
+    app: tauri::AppHandle<R>,
+    mut request: Request,
+    origin: RequestOrigin,
+    listener: std::sync::Weak<Server>,
+) {
     let _diagnostic_scope = match diagnostic_log_path(&app) {
         Ok(path) => Some(DiagnosticScope::enter(path)),
         Err(_) => {
@@ -269,79 +241,16 @@ fn serve_request<R: Runtime>(app: tauri::AppHandle<R>, mut request: Request, ori
         "event": "request_started", "method": request.method().as_str(),
         "path": request_path(request.url())
     }));
-    let method = request.method().clone();
-    let url = request.url().to_string();
-    let remote_address = request.remote_addr().map(|address| address.to_string());
-    let headers = request
-        .headers()
-        .iter()
-        .map(|header| {
-            (
-                header.field.as_str().as_str().to_string(),
-                header.value.as_str().to_string(),
-            )
-        })
-        .collect::<Vec<_>>();
-
-    let is_loopback = request
-        .remote_addr()
-        .map(|address| address.ip().is_loopback())
-        .unwrap_or(false);
-    if !request_origin_allowed(origin, &url, &headers, is_loopback) {
-        respond_error(request, 403, "This endpoint is not available on this connection.".into());
-        return;
-    }
-    let quota_query = method == Method::Get && lan_keys::is_quota_endpoint(request_path(&url));
-    let lan_key = match lan_keys::authorize_request(&app, &headers, is_loopback, quota_query) {
-        Ok(key) => key,
-        Err(error) => {
-            let status = if matches!(error, lan_keys::LanKeyError::Unauthorized) {
-                401
-            } else {
-                503
-            };
-            respond_error(request, status, error.to_string());
-            return;
-        }
+    let call = ProxyCall::new(&app, &request, origin);
+    let upgrade = responses_ws::requested(&call.headers);
+    let key = match call.authorize(upgrade) {
+        Ok(id) => id,
+        Err(payload) => return respond_payload(request, *payload),
     };
-    if quota_query {
-        if let Some(key) = lan_key.as_ref() {
-            respond_payload(request, lan_keys::quota_payload(key));
-        }
-        return;
+    if upgrade {
+        return responses_ws::serve(request, call, key, listener);
     }
-    if method == Method::Post
-        && lan_key
-            .as_ref()
-            .is_some_and(|key| key.remaining_usd == Some(0.0))
-    {
-        respond_payload(
-            request,
-            json_payload(
-                429,
-                json!({"error": {
-                    "message": "This API key has reached its spending limit.",
-                    "type": "insufficient_quota", "code": "quota_exceeded"
-                }}),
-            ),
-        );
-        return;
-    }
-    if method == Method::Post
-        && lan_key
-            .as_ref()
-            .is_some_and(|key| key.needs_usage_review())
-    {
-        respond_error(
-            request,
-            503,
-            "Unconfirmed usage has reached this API key's review limit. Ask the owner to review usage and resume access."
-                .to_string(),
-        );
-        return;
-    }
-    let _lan_key_scope = lan_keys::RequestKeyScope::enter(lan_key.map(|key| key.id));
-
+    let _lan_key_scope = lan_keys::RequestKeyScope::enter(key);
     let mut body = Vec::new();
     if let Err(error) = request.as_reader().read_to_end(&mut body) {
         respond_error(
@@ -352,88 +261,10 @@ fn serve_request<R: Runtime>(app: tauri::AppHandle<R>, mut request: Request, ori
         return;
     }
 
-    diagnostic_event(json!({
-        "event": "request_received", "request": diagnostic_request_options(&body),
-        "body": request_body_diagnostic(&body, serde_json::from_slice::<Value>(&body).ok().as_ref()),
-        "headers": diagnostic_header_summary(&headers)
-    }));
-    let captures_conversation = tracks_proxy_session(&method, request_path(&url), &body);
-    if captures_conversation {
-        if let Err(error) = ensure_proxy_history(&app) {
-            respond_error(request, 503, error);
-            return;
-        }
-    }
-    // Declared before the session guard, so its final write precedes lease release.
-    let _history_request = if captures_conversation {
-        match history_persistence::enter() {
-            Ok(lease) => lease,
-            Err(error) => {
-                respond_error(request, 503, error);
-                return;
-            }
-        }
-    } else {
-        None
-    };
-    // Snapshot only this caller's speed; later toggles cannot change in-flight requests or retries.
-    let tier = match origin {
-        RequestOrigin::External => proxy_service_tier(),
-        RequestOrigin::Gui => gui_runtime::service_tier(&app),
-    };
-    let body = snapshot_request_service_tier(
-        &method,
-        request_path(&url),
-        body,
-        Some(tier),
-    );
-    let session = match begin_tracked_proxy_session(ProxySessionRequest {
-        method: &method,
-        path: request_path(&url),
-        headers: &headers,
-        remote_address,
-        service_tier: effective_proxy_service_tier(&body, None),
-        body: &body,
-    }) {
-        Ok(session) => session,
-        Err(error) => {
-            respond_error(request, 503, error);
-            return;
-        }
-    };
-    let _header_scope = session_http::RequestScope::enter(session.as_ref());
-    let result = handle_proxy_request(
-        &app,
-        &method,
-        &url,
-        &headers,
-        body,
-        session.as_ref().map(ProxySessionRequestGuard::session_id),
-        session.as_ref().map(ProxySessionRequestGuard::request_id),
-    );
-    drop(_header_scope);
-    let payload = match result {
-        Ok(payload) => payload,
-        Err(error) => {
-            diagnostic_event(json!({
-                "event": "request_failed",
-                "errorId": error_messages::error_id(&error),
-                "error": crate::error_logs::sanitize_diagnostic_message(&error)
-            }));
-            let message = match origin {
-                RequestOrigin::Gui => error,
-                RequestOrigin::External => upstream_error_message(&error),
-            };
-            json_payload(502, json!({ "error": { "message": message } }))
-        }
-    };
-    let payload = attach_conversation_response_capture(payload, session.as_ref());
-    let payload = if matches!(origin, RequestOrigin::Gui) {
-        gui_capacity_retry::attach(payload, session.as_ref())
-    } else {
-        payload
-    };
-    respond_session_payload(request, payload, session.as_ref());
+    let mut call = call;
+    let tier = call.tier_override();
+    let body = decode_tier_request(&call.method, &call.url, &mut call.headers, body);
+    call.dispatch(body, tier, |payload, session| respond_session_payload(request, payload, session));
 }
 
 fn request_origin_allowed(

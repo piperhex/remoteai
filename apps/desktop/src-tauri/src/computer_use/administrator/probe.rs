@@ -21,9 +21,9 @@ fn run_probe(id: &str) -> Result<()> {
     for line in std::io::stdin().lock().lines() {
         let command = line.map_err(|_| ComputerError::Storage)?;
         let result = match command.as_str() {
-            "prepare" => prepare_gui(&record.home),
-            "grant" => enable(&root, &record.home),
-            "enable" => super::request(&root, &record.home),
+            "prepare" => prepare_gui(None, &record.home),
+            "grant" => enable(None, &root, &record.home),
+            "enable" => super::request(None, &root, &record.home),
             "revoke" => revoke(&root, &record.home),
             "status" => Ok(()),
             "exit" => break,

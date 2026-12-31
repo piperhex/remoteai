@@ -24,7 +24,7 @@ export function GuiSkinSettings() {
     : library.resources?.phase === "unsupported" ? uiText("client.workspaceSettings.thisDeviceCannotLoadBuiltInThemesYet") : uiText("client.workspaceSettings.preparingTheThemeImagePleaseWait");
   return <section className={styles.panel} aria-label={uiText("client.workspaceSettings.codexGuiThemes")}>
     <div className={styles.toolbar}>
-      <p className={styles.hint}>{uiText("client.workspaceSettings.chooseABackgroundFromTheThemeLibraryForCodexGui")}</p>
+      <p className={styles.hint}>{uiText("client.workspaceSettings.skinScope")}</p>
       <div className={styles.controls}>
         <Segmented<GuiSkin["mode"]> aria-label={uiText("client.workspaceSettings.themeBehavior")} value={settings.mode} disabled={isBusy}
           options={[{ value: "inherit", label: uiText("client.workspaceSettings.followThemePage") }, { value: "custom", label: uiText("client.workspaceSettings.chooseIndependently") },
@@ -39,15 +39,18 @@ export function GuiSkinSettings() {
           options={[{ value: "builtIn", label: uiText("client.workspaceSettings.builtInThemes") },
             { value: "market", label: uiText("client.workspaceSettings.communityThemes") }, { value: "saved", label: uiText("client.configHelp.saved") }]}
           onChange={(next) => { setThemeTab(next); if (next === "saved") void library.refreshSaved(); }} />
-        <Input.Search className={styles.search} aria-label={uiText("client.workspaceSettings.searchThemes")} placeholder={uiText("client.workspaceSettings.searchThemes")} allowClear
-          value={themeTab === "market" ? catalog.marketQuery : queries[themeTab]}
-          onChange={(event) => themeTab === "market"
-            ? catalog.setMarketQuery(event.target.value)
-            : setQueries({ ...queries, [themeTab]: event.target.value })} />
-        <Button size="small" disabled={isBusy} onClick={() => {
-          void library.refreshSaved();
-          if (themeTab === "market") catalog.refreshThemeMarket();
-        }}>{uiText("client.chat.refresh")}</Button>
+        <div className={styles.searchActions}>
+          <Input.Search className={styles.search} aria-label={uiText("client.workspaceSettings.searchThemes")}
+            placeholder={uiText("client.workspaceSettings.searchThemes")} allowClear
+            value={themeTab === "market" ? catalog.marketQuery : queries[themeTab]}
+            onChange={(event) => themeTab === "market"
+              ? catalog.setMarketQuery(event.target.value)
+              : setQueries({ ...queries, [themeTab]: event.target.value })} />
+          <Button size="small" disabled={isBusy} onClick={() => {
+            void library.refreshSaved();
+            if (themeTab === "market") catalog.refreshThemeMarket();
+          }}>{uiText("client.chat.refresh")}</Button>
+        </div>
       </div>
       {library.error && <Alert type="error" showIcon closable message={remoteErrorText(library.error)}
         onClose={() => library.setError(null)} />}

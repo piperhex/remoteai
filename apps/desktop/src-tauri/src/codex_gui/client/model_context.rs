@@ -5,7 +5,7 @@ use crate::codex_gui::{
     error::{GuiError, Result},
     model_context,
 };
-use crate::local_proxy::gui_images::ImageTool;
+use crate::local_proxy::{gui_images::ImageTool, gui_speed};
 use serde_json::{json, Value};
 
 fn selected_model(params: &Value) -> Option<&str> {
@@ -16,6 +16,13 @@ fn selected_model(params: &Value) -> Option<&str> {
 }
 
 impl Client {
+    async fn websockets(&self) -> Result<bool> {
+        use crate::local_proxy::websocket_settings::{proxy_websockets, Scope};
+        proxy_websockets(self.app.clone(), Scope::AgentHub)
+            .await
+            .map_err(|_| GuiError::ContextSettings)
+    }
+
     pub(super) async fn effective_context(
         &self,
         settings: &ContextSettings,
@@ -34,13 +41,15 @@ impl Client {
     }
 
     pub(super) async fn thread_config(&self, id: &str, params: &Value) -> Result<ThreadConfig> {
-        let (context, image_tool) = tokio::join!(
+        let (context, image_tool, websockets) = tokio::join!(
             context_settings::for_thread(self.app.clone(), id.to_owned()),
             ImageTool::for_thread(&self.app, Some(id)),
+            self.websockets(),
         );
         let mut config = ThreadConfig {
             context: context.map_err(|_| GuiError::ContextSettings)?,
             image_tool,
+            websockets: websockets?,
         };
         let model = if let Some(model) = selected_model(params) {
             json!({"model": model})
@@ -60,16 +69,19 @@ impl Client {
         method: &str,
         mut params: Value,
     ) -> Result<Value> {
+        let speed = gui_speed::initial(&self.app, params["threadId"].as_str()).await;
         // A fork gets its own account assignment rather than inheriting its parent's binding.
         let settings = ThreadConfig {
             context: self
                 .effective_context(&ContextSettings::default(), &params)
                 .await?,
             image_tool: ImageTool::for_thread(&self.app, None).await,
+            websockets: self.websockets().await?,
         };
         settings.apply(&mut params);
         let result = self.request_raw(method, params).await?;
         if let Some(id) = result.pointer("/thread/id").and_then(Value::as_str) {
+            gui_speed::created(&self.app, id, speed).await;
             *self.context_capacity.thread(id).await.applied.lock().await = settings;
         }
         Ok(result)

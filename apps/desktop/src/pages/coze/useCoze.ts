@@ -1,3 +1,4 @@
+import { watchLocalGuiTool } from "../../api/guiToolUpdates";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke, isDesktopApp } from "../../api/backend";
 
@@ -27,9 +28,9 @@ export function useCoze(active: boolean) {
   }, []);
   useEffect(() => {
     if (!active || !isDesktopApp) return;
-    void refresh();
-    const timer = window.setInterval(() => void refresh(), 1000);
-    return () => window.clearInterval(timer);
+    return watchLocalGuiTool<CozeStatus>({ operation: "cozeStatus" }, next => {
+      if (mounted.current) setStatus(next);
+    }, () => void refresh());
   }, [active, refresh]);
   const run = async (command: "coze_install" | "coze_start" | "coze_stop") => {
     if (action.current) return;

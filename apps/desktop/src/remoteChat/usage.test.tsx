@@ -2,6 +2,8 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { withGuiToolWatch } from '../../../../shared/remote-chat/toolUpdates';
+import { ToolFeed } from './toolFeed.fixture';
 import { useChatUsage } from '../../../../shared/remote-chat/client/useChatUsage';
 import { formatCost, formatTokens, usageTrailing, type ReadUsage } from '../../../../shared/remote-chat/usage';
 import { ChatController } from '../../../../shared/remote-chat/client/controller';
@@ -79,7 +81,7 @@ it('keeps the pool while switching, drops stale usage and coalesces rapid conver
   const select = (threadId: string) => act(async () => root.render(<Probe read={read} threadId={threadId} />));
   await select('one');
   expect(result.concurrent?.selection).toEqual({ kind: 'account', id: 'first' });
-  await act(async () => vi.advanceTimersByTimeAsync(5000));
+  await act(async () => result.refresh());
   await select('two'); await select('three');
   expect(result.usage).toBeNull();
   expect(result.concurrent).toEqual({ ...routed('first').concurrent, selection: { kind: 'none' } });
@@ -106,7 +108,7 @@ it('skips overlapping refreshes and keeps the UI interactive while usage is pend
   await act(async () => root.render(<Probe read={read} />));
   expect(result.usage).toEqual(usage);
   await act(async () => vi.advanceTimersByTimeAsync(5000));
-  expect(read).toHaveBeenCalledTimes(3);
+  expect(read).toHaveBeenCalledTimes(2);
 });
 
 it('ignores a previous device response and clears stale values on failure', async () => {
@@ -117,10 +119,10 @@ it('ignores a previous device response and clears stale values on failure', asyn
   await act(async () => old.resolve(usage));
   expect(result.usage?.primaryRemainingPercent).toBe(30);
   read.mockRejectedValueOnce(new Error('当前手机端暂不支持此操作。'));
-  await act(async () => vi.advanceTimersByTimeAsync(5000));
+  await act(async () => result.refresh());
   expect(result.usage).toBeNull();
   expect(result.error).toBe("请更新电脑端后查看用量。");
-  await act(async () => vi.advanceTimersByTimeAsync(5000));
+  await act(async () => result.refresh());
   expect(result.error).toBe('');
   expect(result.usage?.primaryRemainingPercent).toBe(30);
 });
@@ -138,15 +140,49 @@ it('does not overlap a pending refresh after briefly hiding the settings', async
   expect(read).toHaveBeenCalledTimes(2);
 });
 
+it('skips duplicate usage deliveries without losing account changes or reviving an older read', async () => {
+  const pending = deferred<unknown>();
+  const feed = new ToolFeed();
+  const read = withGuiToolWatch(vi.fn(() => pending.promise), feed.watch);
+  const sample = { ...usage, concurrent: { selection: { kind: 'account', id: 'first' },
+    disabledAccountIds: ['off'], fallbackProviderId: 'backup' } };
+  const push = (value: unknown) => act(async () => feed.push('usageSummary', value));
+  await act(async () => root.render(<Probe read={read} threadId="one" />));
+  await push(sample);
+  const initial = result;
+  await act(async () => result.refresh());
+  await push(structuredClone(sample));
+  await act(async () => pending.resolve(usage));
+  expect(result).toBe(initial);
+  await push({ ...sample, concurrent: { ...sample.concurrent, disabledAccountIds: [] } });
+  expect(result.concurrent?.disabledAccountIds).toEqual([]);
+  await push(null);
+  const failed = result;
+  expect(failed.error).not.toBe('');
+  await push(null);
+  expect(result).toBe(failed);
+  await push(sample);
+  expect(result.error).toBe('');
+  await act(async () => root.render(<Probe read={read} threadId="two" />));
+  expect(result.usage).toBeNull();
+  await push(sample);
+  expect(result.usage).toEqual(sample);
+});
+
 it('refreshes the selected account credits and clears them when the host no longer returns an account', async () => {
   const credits = { hasCredits: true, unlimited: false, balance: '62500.125' };
-  const read = vi.fn<ReadUsage>().mockResolvedValue({ ...usage, accountCredits: credits });
+  const feed = new ToolFeed();
+  const read = vi.fn<ReadUsage>();
+  withGuiToolWatch(read, feed.watch);
   await act(async () => root.render(<Probe read={read} />));
+  await act(async () => feed.push('usageSummary', { ...usage, accountCredits: credits }));
   expect(result.usage?.accountCredits).toEqual(credits);
-  read.mockResolvedValue({ ...usage, accountCredits: { ...credits, hasCredits: false, balance: '0' } });
-  await act(async () => vi.advanceTimersByTimeAsync(5000));
+  await act(async () => vi.advanceTimersByTimeAsync(3_600_000));
+  expect(read).not.toHaveBeenCalled();
+  await act(async () => feed.push('usageSummary', { ...usage, accountCredits: { ...credits, hasCredits: false, balance: '0' } }));
   expect(result.usage?.accountCredits?.balance).toBe('0');
-  read.mockResolvedValue(usage);
-  await act(async () => vi.advanceTimersByTimeAsync(5000));
+  await act(async () => feed.push('usageSummary', usage));
   expect(result.usage?.accountCredits).toBeUndefined();
+  await act(async () => root.render(null));
+  expect(feed.watches.size).toBe(0);
 });

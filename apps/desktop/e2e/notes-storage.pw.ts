@@ -97,17 +97,18 @@ test('switching languages keeps offline content and loads translated controls wi
     await rows(page).first().press('Shift+F10');
     const menu = page.locator('.notes-file-menu');
     const actions = menu.getByRole('menuitem');
-    await expect(actions).toHaveCount(5);
-    for (const [index, action] of (await actions.allTextContents()).entries()) {
+    await expect(actions).toHaveCount(6);
+    const labels = await actions.allTextContents();
+    expect(labels.filter(label => label.includes('Markdown'))).toHaveLength(2);
+    for (const action of labels) {
       expect(action.trim()).not.toMatch(/^client\.|^$/);
       translated.add(action);
-      if (index !== 1 && index !== 2) continue;
-      expect(action).toContain('Markdown');
+      if (!action.includes('Markdown')) continue;
       await expect(page.getByRole('button', { name: action, exact: true })).toBeVisible();
     }
     await page.keyboard.press('Escape');
     await expect(menu).toBeHidden();
   }
-  expect(translated.size).toBe(locales.length * 5);
+  expect(translated.size).toBe(locales.length * 6);
   expect(shortcutLabels.size).toBe(locales.length);
 });

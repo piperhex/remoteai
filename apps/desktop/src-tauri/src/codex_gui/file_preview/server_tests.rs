@@ -330,6 +330,8 @@ fn detects_documents_media_and_unknown_text_but_keeps_binary_and_large_files_in_
         ("a.svg", Image),
         ("a.pdf", Pdf),
         ("a.xlsx", Workbook),
+        ("a.ppt", Presentation),
+        ("a.PPTX", Presentation),
         ("a.mp4", Video),
         ("a.webm", Video),
         ("a.flac", Audio),

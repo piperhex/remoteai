@@ -135,6 +135,38 @@ fn persistent_effort_reaches_single_and_queued_turns_and_unknown_efforts_are_rej
 }
 
 #[test]
+fn plan_mode_uses_the_selected_model_for_single_and_queued_turns() {
+    for mut input in [
+        json!({"operation":"send","text":"outline","images":[]}),
+        json!({"operation":"sendBatch","messages":[{"text":"outline","images":[]}]}),
+    ] {
+        input["threadId"] = "thread-1".into();
+        input["model"] = "test-model".into();
+        input["effort"] = "high".into();
+        let (_, legacy) = request(input.clone()).into_rpc().unwrap();
+        assert!(legacy.get("collaborationMode").is_none());
+        for (plan, mode) in [(true, "plan"), (false, "default")] {
+            input["planMode"] = plan.into();
+            let (method, params) = request(input.clone()).into_rpc().unwrap();
+            assert_eq!(method, "turn/start");
+            assert_eq!(params["input"][0]["text"], "outline");
+            assert_eq!(
+                params["collaborationMode"],
+                json!({
+                    "mode":mode, "settings":{"model":"test-model","reasoning_effort":"high",
+                        "developer_instructions":null}
+                })
+            );
+        }
+        input["planMode"] = true.into();
+        input["model"] = serde_json::Value::Null;
+        assert!(request(input.clone()).into_rpc().is_err());
+        input["planMode"] = json!({"developer_instructions":"arbitrary"});
+        assert!(serde_json::from_value::<GuiRequest>(input).is_err());
+    }
+}
+
+#[test]
 fn queued_messages_are_sent_together_in_order() {
     let (method, params) = request(json!({"operation": "sendBatch", "threadId": "thread-1",
         "messages": [{"text": "first", "images": []}, {"text": "second", "images": []}],
@@ -378,7 +410,7 @@ fn gui_home_preserves_history_and_preferences_without_importing_shared_auth() {
     std::fs::write(source.join("state_5.sqlite"), "official database").unwrap();
     std::fs::write(target.join("sessions/gui.jsonl"), "gui").unwrap();
     let base_url = "http://127.0.0.1:54321/codex-gui/v1";
-    super::home::prepare_from(&source, &target, base_url).unwrap();
+    super::home::prepare_from(&source, &target, base_url, false).unwrap();
     assert!(!target.join("auth.json").exists());
     assert!(!target.join("sessions/official.jsonl").exists());
     assert!(!target.join("state_5.sqlite").exists());
@@ -409,9 +441,9 @@ fn gui_home_preserves_history_and_preferences_without_importing_shared_auth() {
         "official"
     );
     std::fs::write(target.join("config.toml"), "model = 'edited-gui-model'\n").unwrap();
-    super::home::prepare_from(&target, &target, base_url).unwrap();
+    super::home::prepare_from(&target, &target, base_url, false).unwrap();
     std::fs::remove_file(source.join("auth.json")).unwrap();
-    super::home::prepare_from(&source, &target, base_url).unwrap();
+    super::home::prepare_from(&source, &target, base_url, false).unwrap();
     assert!(!target.join("auth.json").exists());
     let updated = std::fs::read_to_string(target.join("config.toml")).unwrap();
     assert!(updated.contains("edited-gui-model"));

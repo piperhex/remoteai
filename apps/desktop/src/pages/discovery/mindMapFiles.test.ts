@@ -3,10 +3,11 @@ import { sha256 } from '@noble/hashes/sha256';
 import { fromByteArray } from 'base64-js';
 import { LoungeAttachmentManager } from '../../../../../shared/lounge/attachmentManager';
 import { workbookKey } from '../../../../../shared/mind-map/controller';
+import { mapDocumentSource } from '../../../../../shared/mind-map/documentSource';
 import { MapLibrary } from '../../../../../shared/mind-map/library';
 import { librarySession } from '../../../../../shared/mind-map/librarySession';
 import { MapFileSession } from '../../../../../shared/mind-map/fileSession';
-import { checkMapFile, exportRmind, importRmind, maxRmindBytes,
+import { checkMapFile, exportRmind, importRmind, mapReferenceFile, maxRmindBytes,
   storeOriginals } from '../../../../../shared/mind-map/rmind';
 import { digest } from '../../../../../shared/mind-map/transfer';
 import { editorLabels, mapFiles, MiB, type MapAssets } from '../../../../../shared/mind-map/model';
@@ -48,6 +49,70 @@ function setup() {
   });
   return { library, data, originals, assets, write, download, send, session };
 }
+
+it('updates the original map across all sheets without reselecting it or losing linked files', async () => {
+  const { library, assets } = setup();
+  library.create('Roadmap');
+  const map = library.current()!;
+  map.editBook(slides, 'budget');
+  const source = mapDocumentSource(library, map.file.id!);
+  const finish = vi.fn(async () => {});
+  const detach = library.bindEditor(map, finish);
+  const copy = await source.read(signal);
+  expect(finish).toHaveBeenCalledOnce();
+  detach();
+  const book = JSON.parse(String(copy?.bytes));
+  expect(await copy?.replace(Buffer.from('{"sheets":[]}'))).toBe('invalid');
+  const unlinked = structuredClone(book);
+  delete unlinked.sheets[0].root.children[0].files;
+  expect(await copy?.replace(Buffer.from(JSON.stringify(unlinked)))).toBe('invalid');
+  const forged = structuredClone(book);
+  forged.sheets[0].root.children[0].files[0].hash = 'a'.repeat(64);
+  expect(await copy?.replace(Buffer.from(JSON.stringify(forged)))).toBe('invalid');
+  library.create('Other map');
+  book.sheets[1].root.topic = 'New budget';
+  book.sheets[1].root.children = [{ id: 'line1', topic: 'Fees' }];
+  expect(await copy?.replace(Buffer.from(JSON.stringify(book)))).toBe('saved');
+  expect(map.file.active).toBe('budget');
+  expect(map.topic('line1')?.topic).toBe('Fees');
+  expect(map.topic('a')?.files).toEqual([attachment]);
+  expect(library.current()?.file.name).toBe('Other map');
+  expect(assets.write).not.toHaveBeenCalled();
+  expect(await copy?.replace(Buffer.from(String(copy?.bytes)))).toBe('changed');
+});
+
+it('rejects stale map data even if another tab kept the same cloud revision', async () => {
+  const { library, data } = setup();
+  library.create('Example');
+  const map = library.current()!;
+  const source = mapDocumentSource(library, map.file.id!);
+  const copy = await source.read(signal);
+  const key = workbookKey(library.options.scope, map.file.id);
+  const disk = JSON.parse(data.get(key)!);
+  disk.tree.topic = 'Another edit';
+  data.set(key, JSON.stringify(disk));
+  expect(await copy?.replace(Buffer.from(JSON.stringify(slides)))).toBe('changed');
+  expect(await source.read(signal)).toBeUndefined();
+  expect(JSON.parse(data.get(key)!).tree.topic).toBe('Another edit');
+});
+
+it('references all map sheets with attachment metadata but no linked originals or sync state', () => {
+  const { library, assets } = setup();
+  const read = vi.spyOn(assets, 'read');
+  library.create('项目规划');
+  const file = library.current()!;
+  file.editBook(slides, 'budget');
+  read.mockClear();
+  const copy = mapReferenceFile(file.tree, library.displayName(file));
+  expect(copy.name).toBe('项目规划.json');
+  const { sheets } = JSON.parse(copy.bytes);
+  expect(sheets.map((sheet: { name: string }) => sheet.name)).toEqual(['路线图', '预算']);
+  expect(sheets[0].root.children[0].files).toEqual([attachment]);
+  expect(sheets[1].root.topic).toBe('予算 🧮');
+  expect(copy.bytes).not.toMatch(/private-device|private-scope|replicas|revision|dirty/);
+  expect(read).not.toHaveBeenCalled();
+  file.close();
+});
 
 async function exported() {
   const { library, originals } = setup();

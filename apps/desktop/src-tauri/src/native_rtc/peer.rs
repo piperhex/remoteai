@@ -19,6 +19,38 @@ use webrtc::{
     },
 };
 
+// Allow for up to 170 ms of video at the validated maximum of 32 Mbps plus a
+// keyframe burst. Keep duplicate detection enabled across the full packet history.
+const VIDEO_HISTORY_PACKETS: usize = 1024;
+const NACK_INTERVAL: Duration = Duration::from_millis(20);
+
+fn video_interceptors(mut registry: Registry, media: &mut MediaEngine) -> Result<Registry> {
+    use webrtc::{
+        api::interceptor_registry::{configure_rtcp_reports, configure_twcc_receiver_only},
+        interceptor::nack::{generator::Generator, responder::Responder},
+        rtp_transceiver::{rtp_codec::RTPCodecType, RTCPFeedback},
+    };
+    // Keep the default feedback, reports and TWCC. A 100 ms NACK timer alone can
+    // consume the entire assembly deadline before a TURN repair even starts.
+    for parameter in ["", "pli"] {
+        media.register_feedback(
+            RTCPFeedback {
+                typ: "nack".into(),
+                parameter: parameter.into(),
+            },
+            RTPCodecType::Video,
+        );
+    }
+    registry.add(Box::new(Responder::builder()));
+    registry.add(Box::new(
+        Generator::builder()
+            .with_log2_size_minus_6((VIDEO_HISTORY_PACKETS.ilog2() - 6) as u8)
+            .with_interval(NACK_INTERVAL),
+    ));
+    configure_twcc_receiver_only(configure_rtcp_reports(registry), media)
+        .map_err(|_| Error::Transport)
+}
+
 pub(crate) struct Peer {
     pub(super) rtc: Arc<RTCPeerConnection>,
     pub(super) channels: Mutex<HashMap<String, Arc<Channel>>>,
@@ -79,7 +111,7 @@ impl Peer {
 
     async fn registered(
         config: Configuration,
-        settings: SettingEngine,
+        mut settings: SettingEngine,
         registry: Registry,
     ) -> Result<Arc<Self>> {
         config.validate()?;
@@ -87,8 +119,12 @@ impl Peer {
         media
             .register_default_codecs()
             .map_err(|_| Error::Transport)?;
-        let registry =
-            register_default_interceptors(registry, &mut media).map_err(|_| Error::Transport)?;
+        let registry = if config.receive_media {
+            settings.set_srtp_replay_protection_window(VIDEO_HISTORY_PACKETS);
+            video_interceptors(registry, &mut media)?
+        } else {
+            register_default_interceptors(registry, &mut media).map_err(|_| Error::Transport)?
+        };
         let api = APIBuilder::new()
             .with_setting_engine(settings)
             .with_media_engine(media)

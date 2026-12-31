@@ -8,6 +8,7 @@ fn bridge() -> (Bridge, tempfile::TempDir) {
         reporter: None,
         cache: Arc::new(cache::Cache::new(directory.path().into(), String::new())),
         broker: watch::channel(None).0,
+        availability: watch::channel(None).0,
         mirror_base: watch::channel(None).0,
         uploads: Arc::new(Semaphore::new(2)),
         downloads: Semaphore::new(1),
@@ -18,6 +19,32 @@ fn bridge() -> (Bridge, tempfile::TempDir) {
         .unwrap();
     app.manage(service);
     (Bridge::new(app.handle()), directory)
+}
+
+#[tokio::test]
+async fn finding_peers_registers_a_watch_and_reconnects_wake_active_transfers() {
+    let (mut bridge, _directory) = bridge();
+    let artifact = "ab".repeat(32);
+    let (reply, _result) = oneshot::channel();
+    let request = bridge
+        .request(Request::Find {
+            artifact: artifact.clone(),
+            reply,
+        })
+        .unwrap();
+    assert_eq!(request["watch"], true);
+    assert_eq!(request["artifact"], artifact);
+    let mut available = bridge.service.availability.subscribe();
+    bridge.available("invalid".into());
+    assert!(!available.has_changed().unwrap());
+    bridge.available(artifact.clone());
+    assert_eq!(
+        available.borrow_and_update().as_deref(),
+        Some(artifact.as_str())
+    );
+    bridge.connected();
+    assert!(available.has_changed().unwrap());
+    assert!(available.borrow_and_update().is_none());
 }
 
 #[tokio::test]

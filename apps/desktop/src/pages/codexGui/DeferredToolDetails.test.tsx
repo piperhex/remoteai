@@ -6,6 +6,7 @@ import { ToolDetailsContext, type ToolDetailsLoader } from '../../../../../share
 import { ActivityRow } from './ActivityRow';
 import { ChatActivity } from '../../../../../shared/remote-chat/views/ChatActivity';
 import type { Item } from '../../../../../shared/conversation/types';
+import { withGuiToolWatch } from '../../../../../shared/remote-chat/toolUpdates';
 
 let root: Root;
 let container: HTMLDivElement;
@@ -33,7 +34,7 @@ async function toggle(mode: string, open = true) {
   });
 }
 
-it.each(['local', 'remote', 'web'])('%s requests only an opened item, refreshes while open, and releases on collapse', async mode => {
+it.each(['local', 'remote', 'web'])('%s legacy viewers read once when opened and never poll', async mode => {
   const load = vi.fn(async () => ({ item: full }));
   await render(load, mode);
   await act(async () => vi.advanceTimersByTimeAsync(5000));
@@ -43,11 +44,76 @@ it.each(['local', 'remote', 'web'])('%s requests only an opened item, refreshes 
   expect(load).toHaveBeenCalledExactlyOnceWith(summary.detailsRef);
   expect(container.textContent).toContain('PASS: payload');
   await act(async () => vi.advanceTimersByTimeAsync(1000));
-  expect(load).toHaveBeenCalledTimes(2);
+  expect(load).toHaveBeenCalledTimes(1);
   await toggle(mode, false);
   await act(async () => vi.advanceTimersByTimeAsync(5000));
-  expect(load).toHaveBeenCalledTimes(2);
+  expect(load).toHaveBeenCalledTimes(1);
   expect(container.textContent).not.toContain('PASS: payload');
+});
+
+it.each(['local', 'remote', 'web'])('%s subscribes only to an open item and detaches on hide, completion and collapse',
+  async mode => {
+    const load = vi.fn(async () => ({ item: full }));
+    const stop = vi.fn();
+    const receive: ((data: { item: Item }) => void)[] = [];
+    withGuiToolWatch(load, (input, update) => {
+      expect(input).toEqual({ operation: 'toolDetails', ...summary.detailsRef });
+      receive.push(update as (data: { item: Item }) => void);
+      return stop;
+    });
+    await render(load, mode);
+    expect(receive).toHaveLength(0);
+    await toggle(mode);
+    expect(receive).toHaveLength(1);
+    await act(async () => receive[0]({ item: full }));
+    expect(container.textContent).toContain('PASS: payload');
+    await act(async () => vi.advanceTimersByTimeAsync(30_000));
+    expect(load).not.toHaveBeenCalled();
+    await render(load, mode, summary, false);
+    expect(stop).toHaveBeenCalledTimes(1);
+    await act(async () => receive[0]({ item: { ...full, aggregatedOutput: 'stale' } }));
+    expect(container.textContent).not.toContain('stale');
+    await render(load, mode);
+    expect(receive).toHaveLength(2);
+    await act(async () => receive[1]({ item: { ...full, aggregatedOutput: 'latest' } }));
+    expect(container.textContent).toContain('latest');
+    await toggle(mode, false);
+    expect(stop).toHaveBeenCalledTimes(2);
+    await toggle(mode);
+    await act(async () => receive[2]({ item: { ...full, status: 'completed', aggregatedOutput: 'FINAL' } }));
+    expect(container.textContent).toContain('FINAL');
+    expect(stop).toHaveBeenCalledTimes(3);
+    await act(async () => receive[2]({ item: full }));
+    expect(container.textContent).toContain('FINAL');
+    await toggle(mode, false);
+    expect(stop).toHaveBeenCalledTimes(3);
+    expect(load).not.toHaveBeenCalled();
+  });
+
+it('reads one legacy snapshot when a host declines immediately, then reads on completion only', async () => {
+  const load = vi.fn(async () => ({ item: full }));
+  const stop = vi.fn();
+  withGuiToolWatch(load, (_input, _receive, unavailable) => { unavailable('legacy'); return stop; });
+  await render(load); await toggle('local');
+  await act(async () => vi.advanceTimersByTimeAsync(30_000));
+  expect(stop).toHaveBeenCalledOnce();
+  expect(load).toHaveBeenCalledOnce();
+  await render(load, 'local', { ...summary, status: 'completed' });
+  expect(load).toHaveBeenCalledTimes(2);
+});
+
+it('uses the pushed CLI history cursor, never a Codex watch, to refresh chunked output', async () => {
+  const load = vi.fn(async () => ({ item: full }));
+  const subscribe = vi.fn(() => () => {});
+  withGuiToolWatch(load, subscribe);
+  await render(load, 'local', { ...summary, cliDetailRevision: 'epoch-1' });
+  await toggle('local');
+  await render(load, 'local', { ...summary, cliDetailRevision: 'epoch-1' });
+  await act(async () => vi.advanceTimersByTimeAsync(30_000));
+  expect(load).toHaveBeenCalledTimes(1);
+  await render(load, 'local', { ...summary, cliDetailRevision: 'epoch-2' });
+  expect(load).toHaveBeenCalledTimes(2);
+  expect(subscribe).not.toHaveBeenCalled();
 });
 
 it('serializes refreshes across completion and reloads the final result without keeping a timer', async () => {

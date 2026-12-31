@@ -226,7 +226,8 @@ version = "2.6.3"
 version = "2.11.3"
 
 [dependencies.tauri-runtime-wry]
-version = "2.11.4"
+# PlatformWebview::drop relies on this runtime's ownership transfer on macOS.
+version = "=2.11.4"
 optional = true
 default-features = false
 

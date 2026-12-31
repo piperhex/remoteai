@@ -14,7 +14,9 @@ const wix = process.env.REMOTEAI_TEST_WIX ?? join(tools, 'WixTools314');
 const available = (file, configured) => process.platform === 'win32' && (!!configured || existsSync(file));
 const read = path => readFileSync(path, 'utf8');
 const config = JSON.parse(read(join(src, 'tauri.conf.json')));
-const files = { md: 'Markdown', rmind: 'MindMap', xmind: 'Xmind', xlsx: 'Workbook', html: 'HTML', htm: 'HTML' };
+const files = {
+  md: 'Markdown', rmind: 'MindMap', xmind: 'Xmind', xlsx: 'Workbook', html: 'HTML', htm: 'HTML', pdf: 'PDF',
+};
 
 function scratch() {
   const parent = resolve('.codex-tmp');
@@ -94,7 +96,7 @@ test('macOS and Linux advertise all viewers, both web schemes and the original a
   const types = read(join(src, deb.files['/usr/share/mime/packages/dev.codex.switch.xml']));
   for (const ext of ['rmind', 'xmind']) assert.ok(types.includes('*.' + ext));
   for (const mime of ['text/markdown', 'application/vnd.remoteai.rmind', 'application/vnd.xmind.workbook',
-    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'text/html']) {
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'text/html', 'application/pdf']) {
     assert.ok(desktop.includes(mime + ';'));
   }
   const schemes = mac.plugins['deep-link'].desktop.flatMap(entry => entry.schemes);
@@ -103,4 +105,9 @@ test('macOS and Linux advertise all viewers, both web schemes and the original a
     assert.ok(desktop.includes('x-scheme-handler/' + scheme + ';'));
   }
   assert.deepEqual(mac.bundle.fileAssociations.flatMap(entry => entry.ext).sort(), Object.keys(files).sort());
+  const pdf = mac.bundle.fileAssociations.find(entry => entry.ext.includes('pdf'));
+  assert.deepEqual(pdf.contentTypes, ['com.adobe.pdf']);
+  assert.equal(pdf.mimeType, 'application/pdf');
+  assert.equal(pdf.role, 'Viewer');
+  assert.equal(pdf.rank, 'Alternate');
 });

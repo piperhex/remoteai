@@ -13,20 +13,24 @@ export function nativeDependencies(root, artifact) {
   const dependencies = new Map([...tested.matchAll(/\[\d+,"([^"]+)",(?:true|false),(\d+)\]/g)]
     .map(match => [match[1], BigInt(match[2])]));
   const directories = readdirSync(fingerprints);
-  return ['tauri', 'serde', 'serde_json', 'base64', 'sha2', 'tempfile', 'thiserror', 'uuid'].map(crate => {
+  const packages = ['tauri', 'serde', 'serde_json', 'base64', 'sha2', 'tempfile', 'thiserror', 'uuid',
+    'roxmltree', 'zip', 'windows-sys'];
+  return packages.map(pkg => {
+    const crate = pkg.replaceAll('-', '_');
+    const libraryPath = name => resolve(target, 'deps', `lib${crate}${name.slice(pkg.length)}.rlib`);
     const hash = dependencies.get(crate);
     if (hash === undefined) throw new Error(`Missing tested dependency: ${crate}`);
     const bytes = Buffer.alloc(8);
     bytes.writeBigUInt64LE(hash);
     const expected = bytes.toString('hex');
     const directory = directories.find(name => {
-      if (!name.startsWith(`${crate}-`)) return false;
+      if (!name.startsWith(`${pkg}-`)) return false;
       const fingerprint = resolve(fingerprints, name, `lib-${crate}`);
-      const library = resolve(target, 'deps', `lib${name}.rlib`);
+      const library = libraryPath(name);
       return existsSync(fingerprint) && existsSync(library)
         && readFileSync(fingerprint, 'utf8').trim() === expected;
     });
     if (!directory) throw new Error(`No compiled library matches the tested fingerprint: ${crate}`);
-    return { crate, library: resolve(target, 'deps', `lib${directory}.rlib`), fingerprint: expected };
+    return { crate, library: libraryPath(directory), fingerprint: expected };
   });
 }

@@ -1,6 +1,7 @@
 import type { PlaywrightTestConfig } from '@playwright/test';
 import activityGroupsSuite from './playwright.activity-groups.config';
 import agentDraftsSuite from './playwright.agent-drafts.config';
+import androidDisplaySuite from './playwright.android-display.config';
 import antigravitySuite from './playwright.antigravity.config';
 import boardsSuite from './playwright.boards.config';
 import browserAnnotationSuite from './playwright.browser-annotation.config';
@@ -83,6 +84,7 @@ import toolWindowsSuite from './playwright.tool-windows.config';
 import totpSuite from './playwright.totp.config';
 import unifiedAccountsSuite from './playwright.unified-accounts.config';
 import updateSharingSuite from './playwright.update-sharing.config';
+import webhooksSuite from './playwright.webhooks.config';
 import websiteIconsSuite from './playwright.website-icons.config';
 import websiteLinksSuite from './playwright.website-links.config';
 import websiteTabsSuite from './playwright.website-tabs.config';
@@ -95,6 +97,7 @@ export const specializedSuites: Record<string, PlaywrightTestConfig> = {
   'playwright.browser-page-menu.config.ts': browserPageMenuSuite,
   'playwright.activity-groups.config.ts': activityGroupsSuite,
   'playwright.agent-drafts.config.ts': agentDraftsSuite,
+  'playwright.android-display.config.ts': androidDisplaySuite,
   'playwright.antigravity.config.ts': antigravitySuite,
   'playwright.boards.config.ts': boardsSuite,
   'playwright.browser-annotation.config.ts': browserAnnotationSuite,
@@ -176,6 +179,7 @@ export const specializedSuites: Record<string, PlaywrightTestConfig> = {
   'playwright.totp.config.ts': totpSuite,
   'playwright.unified-accounts.config.ts': unifiedAccountsSuite,
   'playwright.update-sharing.config.ts': updateSharingSuite,
+  'playwright.webhooks.config.ts': webhooksSuite,
   'playwright.website-icons.config.ts': websiteIconsSuite,
   'playwright.website-links.config.ts': websiteLinksSuite,
   'playwright.website-tabs.config.ts': websiteTabsSuite,

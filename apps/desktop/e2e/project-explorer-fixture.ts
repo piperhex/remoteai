@@ -20,6 +20,7 @@ const directories = new Map<string, ProjectDirectory[]>([
   ...Object.values(explorerShortcuts).map(path => [path, []] as [string, ProjectDirectory[]]),
   ['', ['C:/', 'D:/'].map(path => ({ name: path, path, directory: true }))],
   ['C:/', [{ name: 'Users', path: 'C:/Users', directory: true }]],
+  ['C:/Users', [{ name: 'RemoteUser', path: explorerShortcuts.home, directory: true }]],
   ['D:/', [{ name: 'jiutian-projects', path: 'D:/jiutian-projects', directory: true }]],
   ['D:/jiutian-projects', [{ name: 'backend', path: 'D:/jiutian-projects/backend', directory: true }]],
   ['D:/jiutian-projects/backend', [{ name: 'zczd-wms-b', path: explorerRoot, directory: true }]],

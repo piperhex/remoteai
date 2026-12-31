@@ -32,8 +32,11 @@ for (const running of [true, false]) {
       await page.screenshot({ path: `../../.codex-tmp/account-usage-dark-${running}-${width}.png`,
         animations: "disabled" });
     }
-    await page.getByRole("button", { name: "工具箱", exact: true }).click();
-    await page.getByRole("tab", { name: "表格", exact: true }).click();
+    await page.locator(".app-sidebar").getByRole("button", { name: "设置", exact: true }).click();
+    const display = page.locator("#account-display-mode");
+    await display.getByText("表格", { exact: true }).click();
+    await expect(display.locator(".ant-segmented-item-selected")).toHaveText("表格");
+    await page.getByRole("button", { name: "账户管理", exact: true }).click();
     await expect(page.locator(".compact-model-token-chart").first()).toHaveAttribute(
       "aria-label", "今日 Token 用量: 85.8K",
     );

@@ -1,7 +1,6 @@
-import { resources as clientResources } from '@remoteai/i18n/client';
-const english: Readonly<Record<string, string>> = clientResources.en;
-const russian: Readonly<Record<string, string>> = clientResources.ru;
 // @vitest-environment jsdom
+import { resources } from '@remoteai/i18n/client';
+import { messageVariants } from '../../scripts/testing/clientMessages';
 import { act, forwardRef, useImperativeHandle } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -19,6 +18,7 @@ vi.mock("../api/errorLogs", () => ({ recordToastLog: api.recordToastLog }));
 vi.mock("../api/backend", () => ({ syncCodexNotification: api.syncCodexNotification }));
 vi.mock('../../../../shared/platform/localBackend', async () => await import('../api/backend'));
 
+const { en: english, ru: russian } = resources;
 const BACKEND_MESSAGE = "无法读取配置";
 const chinese = /[一-鿿]/;
 
@@ -81,7 +81,7 @@ describe("useToast", () => {
   it("does not change translated dictionary text when it is translated again", () => {
     for (const [language, dictionary] of [["en", english], ["ru", russian]] as const) {
       const changed = Object.values(dictionary)
-        .map(String)
+        .flatMap(messageVariants)
         .filter((value) => !chinese.test(value) && formatRemoteError(language, value) !== value);
       expect(changed, language).toEqual([]);
     }

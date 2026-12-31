@@ -1,5 +1,9 @@
 #[derive(Debug, thiserror::Error)]
 pub(super) enum GuiError {
+    #[error("client.cliGui.projectUnavailable")]
+    ProjectComputer,
+    #[error("client.cliGui.unsupportedContent")]
+    ProjectInput,
     #[error(transparent)]
     RemoteComputer(crate::remote_command::RemoteError),
     #[error(transparent)]

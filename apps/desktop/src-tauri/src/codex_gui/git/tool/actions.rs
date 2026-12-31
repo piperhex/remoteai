@@ -14,12 +14,13 @@ pub(crate) enum Action {
     Push,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Clone, Copy, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum Strategy {
     #[default]
     Merge,
     Rebase,
+    FfOnly,
 }
 
 #[derive(Deserialize)]
@@ -33,37 +34,49 @@ pub(crate) struct ActionRequest {
 }
 
 impl ActionRequest {
+    /// Only used after the extended workflow has checked the branch, head and destination.
+    pub(super) fn for_integration(strategy: Strategy, update: bool) -> Self {
+        Self {
+            action: if update { Action::Update } else { Action::Pull },
+            head: None,
+            branch: None,
+            target: None,
+            strategy,
+        }
+    }
+
     pub(super) fn changes_worktree(&self) -> bool {
         matches!(self.action, Action::Switch | Action::Pull | Action::Update)
     }
 }
 
 pub(super) fn run(root: &Path, args: &[&str]) -> Result<bool> {
-    command_options(root, false)
-        .args([
-            "-c",
-            "credential.interactive=false",
-            "-c",
-            "merge.autoStash=false",
-            "-c",
-            "rebase.autoStash=false",
-            "-c",
-            "submodule.recurse=false",
-            "-c",
-            "core.editor=false",
-        ])
-        .env("GIT_MERGE_AUTOEDIT", "no")
-        .env("GIT_SEQUENCE_EDITOR", "false")
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .map(|status| status.success())
-        .map_err(|_| GitError::Unavailable)
+    let mut git = command_options(root, false);
+    super::sync::network::configure_transfer(&mut git, root, args)?;
+    git.args([
+        "-c",
+        "credential.interactive=false",
+        "-c",
+        "merge.autoStash=false",
+        "-c",
+        "rebase.autoStash=false",
+        "-c",
+        "submodule.recurse=false",
+        "-c",
+        "core.editor=false",
+    ])
+    .env("GIT_MERGE_AUTOEDIT", "no")
+    .env("GIT_SEQUENCE_EDITOR", "false")
+    .args(args)
+    .stdin(Stdio::null())
+    .stdout(Stdio::null())
+    .stderr(Stdio::null())
+    .status()
+    .map(|status| status.success())
+    .map_err(|_| GitError::Unavailable)
 }
 
-fn switch(root: &Path, target: &str) -> Result<()> {
+pub(super) fn switch(root: &Path, target: &str) -> Result<()> {
     let repository = branches::read(root)?;
     let branch = repository
         .branches
@@ -71,18 +84,32 @@ fn switch(root: &Path, target: &str) -> Result<()> {
         .find(|branch| branch.r#ref == target && !branch.occupied)
         .ok_or(GitError::Checkout)?;
     let success = if branch.remote {
-        let remote = repository
-            .remotes
-            .iter()
-            .filter(|remote| branch.name.starts_with(&format!("{remote}/")))
-            .max_by_key(|remote| remote.len())
+        let (_, local) = branch
+            .remote_head(&repository.remotes)
             .ok_or(GitError::Branch)?;
-        let local = &branch.name[remote.len() + 1..];
         validate_branch(root, local)?;
-        run(root, &["switch", "--track", "-c", local, &branch.r#ref])?
+        run(
+            root,
+            &[
+                "switch",
+                "--no-overwrite-ignore",
+                "--track",
+                "-c",
+                local,
+                &branch.r#ref,
+            ],
+        )?
     } else {
         validate_branch(root, &branch.name)?;
-        run(root, &["switch", "--no-guess", &branch.name])?
+        run(
+            root,
+            &[
+                "switch",
+                "--no-guess",
+                "--no-overwrite-ignore",
+                &branch.name,
+            ],
+        )?
     };
     if success {
         Ok(())
@@ -91,16 +118,14 @@ fn switch(root: &Path, target: &str) -> Result<()> {
     }
 }
 
-fn fetch(root: &Path, remote: Option<&str>) -> Result<()> {
+pub(in crate::codex_gui::git) fn fetch(root: &Path, remote: Option<&str>) -> Result<()> {
     if output(root, &["remote"])?.is_empty() {
         return Err(GitError::Remote);
     }
-    let mut args = vec!["fetch", "--no-recurse-submodules"];
-    match remote {
-        Some(remote) => args.extend(["--", remote]),
-        None => args.push("--all"),
-    }
-    if run(root, &args)? {
+    let Some(remote) = remote else {
+        return super::sync::network::fetch_all(root);
+    };
+    if run(root, &["fetch", "--no-recurse-submodules", "--", remote])? {
         Ok(())
     } else {
         Err(GitError::Network)
@@ -153,7 +178,7 @@ pub(super) fn update_merge(root: &Path, tracking: &str, target: &str, stash: &st
 }
 
 fn check_current(root: &Path, request: &ActionRequest) -> Result<()> {
-    let branch = output(root, &["symbolic-ref", "--quiet", "--short", "HEAD"]).ok();
+    let branch = branches::current(root);
     if branch != request.branch || changes::head(root) != request.head {
         return Err(GitError::Changed);
     }

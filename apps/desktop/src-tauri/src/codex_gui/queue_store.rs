@@ -2,12 +2,13 @@
 use super::prompt::AttachmentKind;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, path::Path};
+use std::{collections::BTreeMap, path::Path, time::Duration};
 use tauri::{AppHandle, Manager};
 
 const MAX_SNAPSHOT_BYTES: usize = 256 * 1024 * 1024;
 const MAX_THREADS: usize = 1000;
 const MAX_MESSAGES: usize = 100;
+const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Debug, thiserror::Error)]
 pub(super) enum QueueError {
@@ -51,6 +52,8 @@ struct QueueMessage {
     client_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     continue_turn_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    plan_mode: Option<bool>,
     text: String,
     images: Vec<String>,
     skills: Vec<Skill>,
@@ -95,6 +98,8 @@ struct Attachment {
     path: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     data: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    discovery: Option<super::discovery::Reference>,
 }
 
 fn identifier(value: &str) -> bool {
@@ -139,7 +144,7 @@ fn connect(root: &Path) -> Result<Connection> {
     let connection =
         Connection::open(root.join("codex-gui-outbox.db")).map_err(|_| QueueError::Storage)?;
     connection
-        .busy_timeout(std::time::Duration::from_secs(5))
+        .busy_timeout(BUSY_TIMEOUT)
         .map_err(|_| QueueError::Storage)?;
     connection.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
         CREATE TABLE IF NOT EXISTS outbox (id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL);")
@@ -170,6 +175,8 @@ fn save(connection: &mut Connection, mut snapshot: QueueSnapshot) -> Result<Queu
     if read(&transaction)?.revision != snapshot.revision {
         return Err(QueueError::Conflict);
     }
+    // Older clients keep an empty list after the last message leaves a conversation.
+    snapshot.threads.retain(|_, messages| !messages.is_empty());
     snapshot.revision = snapshot
         .revision
         .checked_add(1)
@@ -186,14 +193,44 @@ fn save(connection: &mut Connection, mut snapshot: QueueSnapshot) -> Result<Queu
     Ok(snapshot)
 }
 
+/// A readable outbox must stay available even when legacy cleanup cannot write.
+fn restore(mut connection: Connection) -> Result<(QueueSnapshot, bool)> {
+    let snapshot = read(&connection)?;
+    if !snapshot.threads.values().any(Vec::is_empty) {
+        return Ok((snapshot, false));
+    }
+    // Each operation owns its connection. Never wait behind a writer for optional cleanup.
+    if connection.busy_timeout(Duration::ZERO).is_err() {
+        return Ok((snapshot, false));
+    }
+    match save(&mut connection, snapshot) {
+        Ok(saved) => Ok((saved, true)),
+        // Another writer may have advanced the revision. Propagate genuine read failures.
+        Err(_) => Ok((read(&connection)?, false)),
+    }
+}
+
+fn access_store(
+    mut connection: Connection,
+    snapshot: Option<QueueSnapshot>,
+    publish: impl FnOnce(u64),
+) -> Result<QueueSnapshot> {
+    let (current, changed) = match snapshot {
+        Some(snapshot) => (save(&mut connection, snapshot)?, true),
+        None => restore(connection)?,
+    };
+    if changed {
+        publish(current.revision);
+    }
+    Ok(current)
+}
+
 async fn access(app: AppHandle, snapshot: Option<QueueSnapshot>) -> Result<QueueSnapshot> {
     tauri::async_runtime::spawn_blocking(move || {
         let root = app.path().app_data_dir().map_err(|_| QueueError::Storage)?;
-        let mut connection = connect(&root)?;
-        match snapshot {
-            Some(snapshot) => save(&mut connection, snapshot),
-            None => read(&connection),
-        }
+        access_store(connect(&root)?, snapshot, |revision| {
+            super::web::publish(&app, "codex-gui-queue-changed", revision);
+        })
     })
     .await
     .map_err(|_| QueueError::Storage)?
@@ -211,21 +248,92 @@ pub(crate) async fn codex_gui_queue_save(
     app: AppHandle,
     snapshot: QueueSnapshot,
 ) -> std::result::Result<QueueSnapshot, String> {
-    let saved = access(app.clone(), Some(snapshot))
+    access(app, Some(snapshot))
         .await
-        .map_err(|error| error.to_string())?;
-    super::web::publish(&app, "codex-gui-queue-changed", saved.revision);
-    Ok(saved)
+        .map_err(|error| error.to_string())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
+
+    mod recovery;
+
+    fn draft() -> serde_json::Value {
+        json!({
+            "id":"message","clientId":"phone-receipt","text":"follow up","images":[],"skills":[],
+            "model":"model","effort":"high","access":"read-only","needsReview":true,
+            "attachments":[{"kind":"file","name":"note.txt","path":"","data":"YQ=="}]
+        })
+    }
+
+    #[test]
+    fn compacts_legacy_queues_once_and_preserves_pending_messages_and_revision_checks() {
+        let root = tempfile::tempdir().unwrap();
+        let mut connection = connect(root.path()).unwrap();
+        let mut legacy = json!({"revision":42,"threads":{"pending":[draft()]}});
+        for i in 1..MAX_THREADS {
+            legacy["threads"][format!("old-{i}")] = json!([]);
+        }
+        connection
+            .execute("INSERT INTO outbox VALUES (1, ?1)", [legacy.to_string()])
+            .unwrap();
+
+        let (restored, changed) = restore(connect(root.path()).unwrap()).unwrap();
+        assert!(changed);
+        let expected = json!({"revision":43,"threads":{"pending":[draft()]}});
+        assert_eq!(serde_json::to_value(restored).unwrap(), expected);
+        let stale = serde_json::from_value(legacy).unwrap();
+        assert!(matches!(
+            save(&mut connection, stale),
+            Err(QueueError::Conflict)
+        ));
+        drop(connection);
+
+        let (restored, changed) = restore(connect(root.path()).unwrap()).unwrap();
+        assert!(!changed);
+        assert_eq!(serde_json::to_value(restored).unwrap(), expected);
+    }
+
+    #[test]
+    fn accepts_a_new_draft_after_a_thousand_empty_queues_but_still_limits_pending_threads() {
+        let root = tempfile::tempdir().unwrap();
+        let mut connection = connect(root.path()).unwrap();
+        let mut input = json!({"revision":0,"threads":{"new":[draft()]}});
+        for i in 0..MAX_THREADS {
+            input["threads"][format!("old-{i}")] = json!([]);
+        }
+        let saved = save(&mut connection, serde_json::from_value(input).unwrap()).unwrap();
+        let mut expected = json!({"revision":1,"threads":{"new":[draft()]}});
+        assert_eq!(serde_json::to_value(saved).unwrap(), expected);
+        assert_eq!(
+            serde_json::to_value(read(&connection).unwrap()).unwrap(),
+            expected
+        );
+
+        for i in 1..MAX_THREADS {
+            expected["threads"][format!("active-{i}")] = json!([draft()]);
+        }
+        let mut full = save(&mut connection, serde_json::from_value(expected).unwrap()).unwrap();
+        assert_eq!(full.threads.len(), MAX_THREADS);
+        full.threads.insert(
+            "extra".into(),
+            serde_json::from_value(json!([draft()])).unwrap(),
+        );
+        assert!(matches!(
+            save(&mut connection, full),
+            Err(QueueError::Invalid)
+        ));
+        let retained = read(&connection).unwrap();
+        assert_eq!(retained.revision, 2);
+        assert_eq!(retained.threads.len(), MAX_THREADS);
+        assert!(!retained.threads.contains_key("extra"));
+    }
 
     #[test]
     fn restores_an_attachment_only_computer_message_for_dispatch() {
         use crate::codex_gui::protocol::GuiRequest;
-        use serde_json::json;
 
         let attachment = json!({
             "kind": "computer", "name": "Office PC", "path": "remote-computer://office-pc"

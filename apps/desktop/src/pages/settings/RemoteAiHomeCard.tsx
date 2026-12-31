@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Alert, Button, Modal, Radio, Space, Typography } from 'antd';
 import { FolderOpen, HardDrive } from 'lucide-react';
 import { open } from '@tauri-apps/plugin-dialog';
+import { watchLocalGuiTool } from '../../api/guiToolUpdates';
 import { invoke } from '../../../../../shared/platform/localBackend';
 import type { Translate } from '../../i18n';
 import { homeError, type HomeLocation, useRemoteAiHome } from './useRemoteAiHome';
@@ -16,17 +17,15 @@ export function RemoteAiHomeCard({ t }: { t: Translate }) {
   useEffect(() => {
     if (!exiting) return;
     let active = true;
-    let timer: ReturnType<typeof setTimeout>;
-    // A refused shutdown leaves the old desktop open. Restore the dialog once the helper has released it.
-    const check = async () => {
-      const failed = await invoke<HomeLocation>('remoteai_home_location').then(value => value.failed, () => false);
-      if (!active) return;
-      if (failed) {
-        setError('settings.remoteaiHome.failed'); setBusy(false); setExiting(false);
-      } else { timer = setTimeout(check, 3000); }
+    // A refused shutdown leaves the old desktop open. Restore the dialog on helper failure.
+    const receive = (value: HomeLocation) => {
+      if (!active || !value.failed) return;
+      setError('settings.remoteaiHome.failed'); setBusy(false); setExiting(false);
     };
-    timer = setTimeout(check, 3000);
-    return () => { active = false; clearTimeout(timer); };
+    const stop = watchLocalGuiTool<HomeLocation>({ operation: 'homeMigration' }, receive, () => {
+      void invoke<HomeLocation>('remoteai_home_location').then(receive).catch(() => undefined);
+    });
+    return () => { active = false; stop(); };
   }, [exiting, setError]);
 
   async function choose() {

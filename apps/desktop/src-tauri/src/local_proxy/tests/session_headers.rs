@@ -83,6 +83,10 @@ fn proxy_roundtrip_separates_the_two_credentials_and_preserves_the_forwarding_po
     );
     assert_boundary_credentials(&details);
     let listed = proxy_session_request_view(&session, ProxyHistoryView::Summary).unwrap();
+    assert_eq!(
+        serde_json::to_value(&listed).unwrap()[0]["http"]["protocol"],
+        "HTTP"
+    );
     assert_no_credentials(&serde_json::to_string(&listed).unwrap());
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("diagnostics.jsonl");

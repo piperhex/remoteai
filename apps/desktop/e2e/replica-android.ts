@@ -13,6 +13,18 @@ import type { Directory } from './replica-support';
 
 type Library = 'notes' | 'boards' | 'workbooks';
 
+function isolatedClipboard() {
+  const noteCopies: string[] = [];
+  return async (req: IncomingMessage) => {
+    if (req.url === '/fixture/state?clipboard') return { noteCopies };
+    if (req.url !== '/fixture/note-clipboard' || req.method !== 'POST') return;
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(chunk);
+    noteCopies.push(Buffer.concat(chunks).toString());
+    return { copied: true };
+  };
+}
+
 function api(kind: Library, cloud: Directory, page: Page) {
   let theme = 'light', offline = false;
   return async (req: IncomingMessage) => {
@@ -64,12 +76,13 @@ export async function androidReplica(options: AndroidReplicaOptions, readBack?: 
   const { kind, page, cloud, peers, serial, fields } = options;
   const prefix = kind.toUpperCase();
   const respond = api(kind, cloud, page);
+  const clipboard = kind === 'notes' ? isolatedClipboard() : undefined;
   let readError: unknown;
   const server = createServer(async (req, res) => {
     if (req.url === '/fixture/state?readback' && readBack) {
       try { await readBack(); } catch (error) { readError = error; }
     }
-    const data = await respond(req);
+    const data = await clipboard?.(req) ?? await respond(req);
     res.writeHead(data ? 200 : 503, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify(data ?? {}));
   });

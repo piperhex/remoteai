@@ -89,7 +89,9 @@ for (const mode of ['local', 'remote', 'web', 'mobile']) {
 }
 
 for (const mode of ['remote', 'mobile']) {
-  test(`${mode}: a live deletion clears open private history and its draft on another device`, async ({ page, browser }) => {
+  test(`${mode}: live deletion closes private history and the Agent Hub preview and clears the draft`, async ({
+    page, browser,
+  }) => {
     const broker = new LoungeSyncBroker();
     const source = await deletionDevice(page, 'local', broker);
     source.private('old live private history');
@@ -103,13 +105,20 @@ for (const mode of ['remote', 'mobile']) {
       await other.getByRole('textbox', { name: '消息', exact: true }).fill('private draft before deletion');
       if (mode === 'mobile') await other.getByRole('button', { name: '添加内容', exact: true }).click();
       await other.getByRole('button', { name: '历史记录', exact: true }).click();
-      const history = other.getByRole('dialog', { name: '历史记录', exact: true });
+      const history = other.getByRole('dialog', { name: /^历史记录(?:\s|$)/ });
       await expect(history).toContainText('old live private history');
+      const bubble = history.locator('.lounge-bubble').filter({ hasText: 'old live private history' });
+      await bubble.click({ button: 'right' });
+      await other.getByRole('menuitem', { name: '引用到 Agent Hub', exact: true }).click();
+      const preview = other.getByRole('dialog', { name: '引用到 Agent Hub', exact: true });
+      await expect(preview).toContainText('old live private history');
+      await preview.getByRole('checkbox').check();
       await page.locator('.lounge-people-list').getByRole('button', { name: '与 bob 私聊', exact: true })
         .click({ button: 'right' });
       await page.getByRole('menuitem', { name: '删除', exact: true }).click();
       await page.getByRole('dialog').getByRole('button', { name: '删除', exact: true }).click();
       await expect.poll(() => deletionTime(other), { timeout: 30_000 }).toBeGreaterThan(0);
+      await expect(preview).toBeHidden();
       await expect(history).toBeHidden(); await expect(person).toHaveCount(0);
       await expect(other.getByText('old live private history', { exact: true })).toHaveCount(0);
       await assertEmptyReopened(other, mode, sink);

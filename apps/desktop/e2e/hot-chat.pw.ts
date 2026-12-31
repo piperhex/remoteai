@@ -56,7 +56,7 @@ test.afterEach(async () => {
   await new Promise<void>((resolve) => server.close(() => resolve()));
 });
 
-test('joins chat to a mapped TCP echo stream on the same WebRTC peer', async ({ context }) => {
+test('joins chat to a mapped TCP echo stream using the same pair of WebRTC peers', async ({ context }) => {
   const echo = createServer(socket => socket.pipe(socket));
   echo.listen(0, '127.0.0.1');
   await once(echo, 'listening');
@@ -94,7 +94,7 @@ test('joins chat to a mapped TCP echo stream on the same WebRTC peer', async ({ 
     expect(message).toEqual({ text: 'chat' });
     expect(connections).toBe(1);
     expect(server.clients.size).toBe(2);
-    for (const page of [phone, pc]) expect(await page.evaluate(() => window.hotChat.stats().peerCreations)).toBe(1);
+    for (const page of [phone, pc]) expect(await page.evaluate(() => window.hotChat.stats().peerCreations)).toBe(2);
     await phone.evaluate(() => window.hotMapping.stop());
     await expect.poll(() => new Promise(resolve => echo.getConnections((_, count) => resolve(count)))).toBe(0);
     expect(await phone.evaluate(() => window.hotChat.request('still direct'))).toEqual({ text: 'still direct' });
@@ -116,7 +116,7 @@ test('shares a live peer through fallback and releases it on last stop', async (
     window.hotChat.secondaryRequest('port'), window.hotChat.request('chat'),
   ]))).toEqual([{ text: 'port' }, { text: 'chat' }]);
   expect(await phone.evaluate(() => window.hotChat.secondaryModes)).toEqual(['direct']);
-  for (const page of [phone, pc]) expect(await page.evaluate(() => window.hotChat.stats().peerCreations)).toBe(1);
+  for (const page of [phone, pc]) expect(await page.evaluate(() => window.hotChat.stats().peerCreations)).toBe(2);
   expect(server.clients.size).toBe(2);
   await phone.evaluate(() => window.hotChat.blockDirect(true));
   await expect(phone.locator('#status')).toHaveText('relay', { timeout: 5000 });
@@ -161,6 +161,7 @@ test('starts chat on relay while applying the RTC answer is paused, then hands o
     await phone.addInitScript(() => {
       const original = RTCPeerConnection.prototype.setRemoteDescription;
       RTCPeerConnection.prototype.setRemoteDescription = async function (description) {
+        if (document.documentElement.dataset.negotiating) return original.call(this, description);
         document.documentElement.dataset.negotiating = 'true';
         await new Promise<void>(resolve => window.addEventListener('resume-rtc', () => resolve(), { once: true }));
         return original.call(this, description);
@@ -178,7 +179,7 @@ test('starts chat on relay while applying the RTC answer is paused, then hands o
     await phone.evaluate(() => { window.dispatchEvent(new Event('resume-rtc')); });
     for (const page of [pc, phone]) {
       await expect(page.locator('#status')).toHaveText('direct', { timeout: 12_000 });
-      expect(await page.evaluate(() => window.hotChat.stats().peerCreations)).toBe(1);
+      expect(await page.evaluate(() => window.hotChat.stats().peerCreations)).toBe(2);
       expect(await page.evaluate(() => window.hotChat.errors)).toEqual([]);
     }
     expect(await phone.evaluate(() => window.hotChat.stats().readyCount)).toBe(1);
@@ -198,7 +199,7 @@ test('keeps relay usable while a twelve-second negotiation completes with the or
   await expect(phone.locator('#status')).toHaveText('direct', { timeout: 25_000 });
   await expect(pc.locator('#status')).toHaveText('direct');
   for (const page of [pc, phone]) {
-    expect(await page.evaluate(() => window.hotChat.stats().peerCreations)).toBe(1);
+    expect(await page.evaluate(() => window.hotChat.stats().peerCreations)).toBe(2);
     expect(await page.evaluate(() => window.hotChat.errors)).toEqual([]);
   }
   expect(await phone.evaluate(() => window.hotChat.stats().beats)).toBeGreaterThan(before + 10);
@@ -222,7 +223,7 @@ test('recovers the same direct channel after a short outage while relay carries 
   await phone.evaluate(() => window.hotChat.dropDirect(false));
   await expect(phone.locator('#status')).toHaveText('direct', { timeout: 8000 });
   for (const page of [pc, phone]) {
-    expect(await page.evaluate(() => window.hotChat.stats().peerCreations)).toBe(1);
+    expect(await page.evaluate(() => window.hotChat.stats().peerCreations)).toBe(2);
     expect(await page.evaluate(() => window.hotChat.errors)).toEqual([]);
   }
   expect(await phone.evaluate(() => window.hotChat.stats().readyCount)).toBe(1);

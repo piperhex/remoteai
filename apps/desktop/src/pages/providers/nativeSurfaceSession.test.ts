@@ -55,6 +55,56 @@ it('ignores a late capture when the menu closes or the session is disposed', asy
   }
 });
 
+it.each(['tab', 'browser'])('releases the %s without waiting for a pending menu snapshot', async kind => {
+  const { session, capture, events } = fixture();
+  session.update(visible); await settle();
+  events.length = 0;
+  let finish!: (image: string) => void;
+  capture.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  session.update(covered); await settle();
+  if (kind === 'tab') await session.close();
+  else {
+    const dismissed = { visible: false, suspendMedia: true };
+    session.update(dismissed); await settle();
+  }
+  const expected = kind === 'tab' ? [] : ['hide', 'clear'];
+  expect(events).toEqual(expected);
+  finish('late-image'); await settle();
+  expect(events).toEqual(expected);
+  await session.close();
+});
+
+it('coalesces hidden layout changes until the browser is shown again', async () => {
+  const { session, events } = fixture();
+  const dismissed = { visible: false, suspendMedia: true };
+  session.update(dismissed); await settle();
+  session.update(dismissed); await settle();
+  session.update(visible); await settle();
+  session.update(dismissed); await settle();
+  expect(events).toEqual(['hide', 'clear', 'show', 'clear', 'hide', 'clear']);
+  await session.close();
+});
+
+it('invalidates an overlay already decoding when the browser is dismissed', async () => {
+  const apply = vi.fn(async (_request: { visible: boolean }) => {});
+  let decoded!: () => void;
+  let painted = false;
+  const session = nativeSurfaceSession({ apply, failed: vi.fn(), capture: async () => 'captured',
+    preview: async (image, current) => {
+      if (!image) return;
+      await new Promise<void>(resolve => { decoded = resolve; });
+      if (current()) painted = true;
+    } });
+  session.update(visible); await settle();
+  session.update(covered); await settle();
+  const dismissed = { visible: false, suspendMedia: true };
+  session.update(dismissed); await settle();
+  expect(apply).toHaveBeenLastCalledWith(dismissed);
+  decoded(); await settle();
+  expect(painted).toBe(false);
+  await session.close();
+});
+
 it('coalesces duplicate overlay observations while capture is pending', async () => {
   const { session, capture, events } = fixture();
   session.update(visible); await settle();

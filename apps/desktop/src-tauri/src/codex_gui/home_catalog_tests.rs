@@ -23,9 +23,15 @@ fn enables_discovery_on_the_gui_route_and_updates_its_port() {
     let config =
         "model = 'saved-model'\n[features]\napi_key_model_discovery = false\nweb_search = true\n";
     let root = std::env::temp_dir();
-    let configured = isolated_config(config, &root, "http://127.0.0.1:54321/codex-gui/v1").unwrap();
     let configured =
-        isolated_config(&configured, &root, "http://127.0.0.1:54322/codex-gui/v1/").unwrap();
+        isolated_config(config, &root, "http://127.0.0.1:54321/codex-gui/v1", false).unwrap();
+    let configured = isolated_config(
+        &configured,
+        &root,
+        "http://127.0.0.1:54322/codex-gui/v1/",
+        false,
+    )
+    .unwrap();
     let document = configured.parse::<DocumentMut>().unwrap();
     assert_eq!(
         document["features"]["api_key_model_discovery"].as_bool(),
@@ -45,23 +51,29 @@ fn enables_discovery_on_the_gui_route_and_updates_its_port() {
 fn discovery_accepts_inline_features_and_rejects_invalid_features() {
     let root = std::env::temp_dir();
     let url = "http://127.0.0.1:54321/codex-gui/v1";
-    let config = isolated_config("features = { web_search = true }", &root, url).unwrap();
+    let config = isolated_config("features = { web_search = true }", &root, url, false).unwrap();
     let document = config.parse::<DocumentMut>().unwrap();
     assert_eq!(
         document["features"]["api_key_model_discovery"].as_bool(),
         Some(true)
     );
     assert_eq!(document["features"]["web_search"].as_bool(), Some(true));
-    assert!(isolated_config("features = false", &root, url).is_err());
+    assert!(isolated_config("features = false", &root, url, false).is_err());
 }
 
 #[test]
 fn explicit_gui_catalog_survives_reconnect_and_provider_reconfiguration() {
     let config = "model_catalog_json = '/user/custom-models.json'\nmodel = 'saved-model'\n";
     let root = std::env::temp_dir();
-    let configured = isolated_config(config, &root, "http://127.0.0.1:54321/codex-gui/v1").unwrap();
-    let reconfigured =
-        isolated_config(&configured, &root, "http://127.0.0.1:54322/codex-gui/v1").unwrap();
+    let configured =
+        isolated_config(config, &root, "http://127.0.0.1:54321/codex-gui/v1", false).unwrap();
+    let reconfigured = isolated_config(
+        &configured,
+        &root,
+        "http://127.0.0.1:54322/codex-gui/v1",
+        false,
+    )
+    .unwrap();
     let document = reconfigured.parse::<DocumentMut>().unwrap();
     assert_eq!(
         document["model_catalog_json"].as_str(),
@@ -82,7 +94,7 @@ fn initial_import_excludes_shared_catalog_but_preserves_later_gui_override() {
     )
     .unwrap();
     let url = "http://127.0.0.1:54321/codex-gui/v1";
-    prepare_from(&source, &target, url).unwrap();
+    prepare_from(&source, &target, url, false).unwrap();
     let config = fs::read_to_string(target.join("config.toml")).unwrap();
     assert!(!config
         .parse::<DocumentMut>()
@@ -93,7 +105,7 @@ fn initial_import_excludes_shared_catalog_but_preserves_later_gui_override() {
         format!("model_catalog_json = 'gui-models.json'\n{config}"),
     )
     .unwrap();
-    prepare_from(&source, &target, url).unwrap();
+    prepare_from(&source, &target, url, false).unwrap();
     let config = fs::read_to_string(target.join("config.toml")).unwrap();
     assert_eq!(
         config.parse::<DocumentMut>().unwrap()["model_catalog_json"].as_str(),

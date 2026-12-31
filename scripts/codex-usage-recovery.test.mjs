@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { after, before, test } from "node:test";
 import { chromium, expect } from "@playwright/test";
 import { composerUsageOverlay } from "./fixtures/usage-statusline-source.mjs";
+import { testBrowserLaunchOptions } from "./test-browser.mjs";
 
 const root = new URL("../apps/desktop/src-tauri/src/dream_skin_native/", import.meta.url);
 const [sync, queryClient, status] = await Promise.all([
@@ -14,6 +15,7 @@ const substitutions = {
   status,
 };
 const template = sync.match(/r#"(\(\(\) => \{\{[\s\S]*?\}\}\)\(\))"#/)[1];
+const healthProbe = sync.match(/const COMPOSER_SYNC_PROBE: &str = r#"([\s\S]*?)"#;/)[1];
 const restore = (proxyRunning = true) => template.replace(/\{\{|\}\}|\{([a-z_]+)\}/g, (token, key) => {
   if (token === "{{") return "{";
   if (token === "}}") return "}";
@@ -22,7 +24,7 @@ const restore = (proxyRunning = true) => template.replace(/\{\{|\}\}|\{([a-z_]+)
   return substitutions[key];
 });
 let browser;
-before(async () => { browser = await chromium.launch({ headless: true }); });
+before(async () => { browser = await chromium.launch(testBrowserLaunchOptions({ headless: true })); });
 after(async () => { await browser?.close(); });
 
 async function loadComposer(page, options = {}) {
@@ -34,7 +36,7 @@ async function loadComposer(page, options = {}) {
     const query = { queryKey: ["models", "list", host, authMethod, 100, provider], isActive: () => active };
     window.modelQuery = query;
     const cache = {
-      getAll: () => [query],
+      getAll: () => [query, ...(window.localConfigs ?? [])],
       subscribe: listener => {
         window.subscriptions.add(listener);
         return () => window.subscriptions.delete(listener);
@@ -91,7 +93,118 @@ test("logged-in proxy usage survives reattachment and reload without duplicate s
   } finally { await page.close(); }
 });
 
-test("typing stays responsive during an unanswered refresh and stale data recovers", async () => {
+test("logged-in OpenAI usage follows the effective local route, including port changes", async () => {
+  const page = await browser.newPage();
+  const usage = page.locator("[data-today-usage]");
+  const change = options => page.evaluate(({ port = 16234, base, active = true, host = "local" }) => {
+    const config = {
+      model_provider: "openai",
+      openai_base_url: base ?? `http://127.0.0.1:${port}/codex-switch-official/v1`,
+      model_providers: { "codex-switch-local": {
+        requires_openai_auth: true,
+        base_url: `http://127.0.0.1:${port}/v1`,
+      } },
+    };
+    const query = { queryKey: ["config", "read-response", host], isActive: () => active, state: { data: { config } } };
+    window.localConfigs = [query];
+    for (const listener of window.subscriptions) listener({ query });
+  }, options);
+  try {
+    await page.clock.install();
+    await loadComposer(page, { authMethod: "chatgpt", provider: "openai" });
+    await page.evaluate(restore());
+    await expect(usage).toHaveCount(0);
+    for (const options of [
+      { base: "https://api.openai.com/v1" }, { base: "http://127.0.0.1:16234/v1" },
+      { base: "http://127.0.0.1:15722/codex-switch-official/v1" },
+      { host: "remote" }, { active: false }, { port: 65536 },
+    ]) {
+      await change(options);
+      await page.clock.runFor(1000);
+      await expect(usage).toHaveCount(0);
+    }
+    assert.equal(await page.evaluate(() => window.usageRequests), 0);
+    for (const port of [15722, 16234]) {
+      await change({ port });
+      await page.evaluate(restore());
+      await expect(page.locator("[data-today-tokens]")).toHaveText("4.79M");
+      await expect(page.locator("[data-speed-controls]")).toBeHidden();
+      assert.equal(await page.evaluate(() => window.subscriptions.size), 1);
+    }
+    await page.evaluate(() => {
+      const [read] = window.localConfigs;
+      const effective = { queryKey: ["config", "effective", "local", null], isActive: () => true,
+        state: { data: { ...read.state.data.config } } };
+      window.localConfigs.push(effective);
+      window.modelQuery.queryKey.length = 5;
+      for (const listener of window.subscriptions) listener({ query: window.modelQuery });
+    });
+    await expect(usage).toBeVisible();
+    for (const modelProvider of ["acme", "openai"]) {
+      await page.evaluate(modelProvider => {
+        window.modelQuery.queryKey[5] = { modelProvider };
+        for (const listener of window.subscriptions) listener({ query: window.modelQuery });
+      }, modelProvider);
+      await expect(usage).toHaveCount(modelProvider === "openai" ? 1 : 0);
+    }
+    await page.evaluate(() => {
+      const effective = window.localConfigs[1];
+      delete effective.state.data.openai_base_url;
+      for (const listener of window.subscriptions) listener({ query: effective });
+    });
+    await expect(usage).toHaveCount(0);
+    await change({ base: "" });
+    await expect(usage).toHaveCount(0);
+    await change({});
+    await expect(usage).toBeVisible();
+    await page.evaluate(restore(false));
+    await expect(usage).toHaveCount(0);
+  } finally { await page.close(); }
+});
+
+test("an idle binding keeps usage fresh without reading accounting or timing again", async () => {
+  const page = await browser.newPage();
+  try {
+    await page.clock.install();
+    await loadComposer(page);
+    await page.evaluate(() => {
+      const identity = document.createElement("div");
+      identity.setAttribute("data-above-composer-conversation-id", "local:thread");
+      document.querySelector("section").prepend(identity);
+      window.metrics = [];
+      window.codexSwitchRequestConversationMetrics = payload => window.metrics.push(JSON.parse(payload));
+    });
+    await page.evaluate(restore());
+    await page.clock.runFor(10);
+    const first = await page.evaluate(() => window.metrics[0]);
+    assert.equal(first.conversationId, "local:thread");
+    const timing = (request, totalOutputTokens) => page.evaluate(({ request, totalOutputTokens }) => {
+      window.__CODEX_SWITCH_USAGE_STATUSLINE__.receiveTiming(request.conversationId, request.requestId,
+        { totalOutputTokens, totalOutputTimeMs: 2000, outputRequestCount: 1 });
+    }, { request, totalOutputTokens });
+    await timing(first, 110);
+    const speed = page.locator('[data-usage-metric="0"]');
+    await expect(speed).toHaveText("55.0 tok/s");
+    for (let index = 0; index < 14; index++) {
+      await page.clock.runFor(5000);
+      assert.equal(await page.evaluate(healthProbe), true);
+    }
+    await expect(page.locator("[data-today-tokens]")).toHaveText("4.79M");
+    assert.deepEqual(await page.evaluate(() => [window.usageRequests, window.metrics.length]), [1, 1]);
+    await timing(first, 120);
+    await expect(speed).toHaveText("60.0 tok/s");
+    await page.evaluate(restore());
+    await page.clock.runFor(1000);
+    assert.deepEqual(await page.evaluate(() => [window.usageRequests, window.metrics.length]), [2, 2]);
+    const second = await page.evaluate(() => window.metrics.at(-1));
+    assert.notEqual(second.requestId, first.requestId);
+    await timing(second, 140);
+    await timing(first, 500);
+    await expect(speed).toHaveText("70.0 tok/s");
+  } finally { await page.close(); }
+});
+
+test("typing stays responsive after a lost heartbeat and the next push restores stale data", async () => {
   const page = await browser.newPage();
   try {
     await page.clock.install();
@@ -101,16 +214,17 @@ test("typing stays responsive during an unanswered refresh and stale data recove
     await expect(page.locator("[data-today-tokens]")).toHaveText("4.79M");
     await page.evaluate(() => { window.summary = null; });
     await page.clock.fastForward(35000);
+    assert.equal(await page.evaluate(() => window.usageRequests), 1);
     await expect(page.locator("[data-today-cost]")).toHaveText("待更新");
     await expect(page.locator("[data-trailing-balance]")).toBeHidden();
     await page.locator("[contenteditable]").fill("Typing while synchronization is pending");
     await page.evaluate(() => {
       window.summary = { enabled: true, totalTokens: 5000000, estimatedCostUsd: 13, primaryRemainingPercent: 89 };
-      window.__CODEX_SWITCH_SPEED_SELECTOR__.completeUsageRequest();
-      window.__CODEX_SWITCH_SPEED_SELECTOR__.requestUsage();
+      window.__CODEX_SWITCH_SPEED_SELECTOR__.updateUsage(window.summary);
     });
     await expect(page.locator("[data-today-tokens]")).toHaveText("5M");
     await expect(page.locator("[data-trailing-balance]")).toHaveText("89%");
+    assert.equal(await page.evaluate(() => window.usageRequests), 1);
     await expect(page.locator("[contenteditable]")).toHaveText("Typing while synchronization is pending");
   } finally {
     await page.close();

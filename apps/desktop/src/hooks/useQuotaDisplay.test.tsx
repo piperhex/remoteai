@@ -55,11 +55,11 @@ it('keeps the previous preference when saving fails', async () => {
   expect(latest.error).toBe(true);
 });
 
-it('does not overlap polls and ignores a pre-save response', async () => {
+it('does not overlap event reads and ignores a pre-save response', async () => {
   await render();
   let resolve!: (status: QuotaDisplayStatus) => void;
   vi.mocked(quotaDisplayApi.load).mockImplementation(() => new Promise(done => { resolve = done; }));
-  await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+  await act(async () => { void latest.refresh(); void latest.refresh(); await vi.advanceTimersByTimeAsync(10_000); });
   expect(quotaDisplayApi.load).toHaveBeenCalledTimes(2);
   vi.mocked(quotaDisplayApi.save).mockResolvedValue({ quotaDisplayAllAccounts: true } as AppSettings);
   await click();

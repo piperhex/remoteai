@@ -1,16 +1,64 @@
+#[path = "executor_capture.rs"]
+mod capture;
+
 use super::{
     platform,
-    protocol::{CommandOutput, CommandRequest, MAX_OUTPUT_BYTES},
+    protocol::{CommandOutput, CommandRequest},
     RemoteError, Result,
 };
 use std::{
     path::PathBuf,
     time::{Duration, Instant},
 };
-use tokio::io::{AsyncRead, AsyncReadExt};
+use tokio_util::task::AbortOnDropHandle;
 
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
-const DRAIN_TIMEOUT: Duration = Duration::from_secs(2);
+
+enum CommandKind {
+    Remote,
+    ProjectCheck,
+}
+
+/// Only the output crosses the wire. Dropping the local owner closes the job and both readers.
+pub(super) struct Execution {
+    pub(super) output: CommandOutput,
+    pub(super) background: Option<Background>,
+}
+
+impl Execution {
+    fn complete(
+        status: Option<std::process::ExitStatus>,
+        (stdout, stderr): (capture::Captured, capture::Captured),
+        tree: Option<platform::ProcessTree>,
+        started: Instant,
+    ) -> Self {
+        Self {
+            output: CommandOutput {
+                stdout: stdout.text,
+                stderr: stderr.text,
+                exit_code: status.and_then(|status| status.code()),
+                timed_out: status.is_none(),
+                truncated: stdout.truncated || stderr.truncated,
+                duration_ms: started.elapsed().as_millis() as u64,
+            },
+            background: tree.map(|tree| Background {
+                tree,
+                _readers: [stdout.reader, stderr.reader],
+            }),
+        }
+    }
+}
+
+pub(super) struct Background {
+    tree: platform::ProcessTree,
+    _readers: [Option<AbortOnDropHandle<()>>; 2],
+}
+
+impl Background {
+    pub(super) fn active(&self) -> bool {
+        self.tree.has_background_processes().unwrap_or(false)
+    }
+}
 
 fn working_directory(request: &CommandRequest) -> Result<PathBuf> {
     let path = request
@@ -29,38 +77,27 @@ fn working_directory(request: &CommandRequest) -> Result<PathBuf> {
     Ok(path)
 }
 
-async fn capture(mut stream: impl AsyncRead + Unpin) -> Result<(String, bool)> {
-    let mut bytes = Vec::new();
-    let mut buffer = [0; 4096];
-    let mut truncated = false;
-    loop {
-        let count = stream
-            .read(&mut buffer)
-            .await
-            .map_err(|_| RemoteError::Execution)?;
-        if count == 0 {
-            break;
-        }
-        let keep = count.min(MAX_OUTPUT_BYTES.saturating_sub(bytes.len()));
-        bytes.extend_from_slice(&buffer[..keep]);
-        truncated |= count > keep;
-    }
-    Ok((String::from_utf8_lossy(&bytes).into_owned(), truncated))
-}
-
 /// Cancellation is checked on a worker; neither shell execution nor pipe draining blocks the UI.
 pub(super) async fn execute(
     request: CommandRequest,
     allowed: impl Fn() -> bool,
-) -> Result<CommandOutput> {
+) -> Result<Execution> {
     request.validate()?;
-    execute_prevalidated(request, allowed).await
+    run(request, allowed, CommandKind::Remote).await
 }
 
-pub(super) async fn execute_prevalidated(
+/// Fixed build and test actions have their own timeout and must always clean up Windows workers.
+pub(super) async fn execute_check(request: CommandRequest) -> Result<CommandOutput> {
+    Ok(run(request, || true, CommandKind::ProjectCheck)
+        .await?
+        .output)
+}
+
+async fn run(
     request: CommandRequest,
     allowed: impl Fn() -> bool,
-) -> Result<CommandOutput> {
+    kind: CommandKind,
+) -> Result<Execution> {
     let cwd = working_directory(&request)?;
     if !allowed() {
         return Err(RemoteError::Cancelled);
@@ -73,49 +110,27 @@ pub(super) async fn execute_prevalidated(
         .map_err(|_| RemoteError::Execution)?;
     let tree = platform::track(&child)?;
     let pid = child.id().ok_or(RemoteError::Execution)?;
-    let stdout = child.stdout.take().ok_or(RemoteError::Execution)?;
-    let stderr = child.stderr.take().ok_or(RemoteError::Execution)?;
-    let stdout = tokio::spawn(capture(stdout));
-    let stderr = tokio::spawn(capture(stderr));
-    let result = wait(&mut child, &request, allowed).await;
-    tree.finish();
+    let output = capture::Pipes::start(&mut child)?;
+    let result = wait(&mut child, &request, &allowed).await;
+    // Drop the armed job immediately on failure. On success keep it armed through the final
+    // reads and authorization check so a cancelled or incomplete command cannot leave children.
+    let keep = matches!(kind, CommandKind::Remote)
+        && matches!(result, Ok(Some(status)) if status.success())
+        && tree.has_background_processes()?;
+    let background = keep.then_some(tree);
     if !matches!(result, Ok(Some(_))) {
         platform::stop(&mut child, pid).await;
     }
-    let captured = finish_capture(stdout, stderr).await;
+    let captured = output.finish().await;
     if captured.is_err() {
         platform::stop(&mut child, pid).await;
     }
     let status = result?;
-    let ((stdout, stdout_cut), (stderr, stderr_cut)) = captured?;
-    Ok(CommandOutput {
-        stdout,
-        stderr,
-        exit_code: status.and_then(|status| status.code()),
-        timed_out: status.is_none(),
-        truncated: stdout_cut || stderr_cut,
-        duration_ms: started.elapsed().as_millis() as u64,
-    })
-}
-
-type Captured = (String, bool);
-type CaptureTask = tokio::task::JoinHandle<Result<Captured>>;
-
-async fn finish_capture(
-    mut stdout: CaptureTask,
-    mut stderr: CaptureTask,
-) -> Result<(Captured, Captured)> {
-    let result = tokio::time::timeout(DRAIN_TIMEOUT, async {
-        Ok((
-            (&mut stdout).await.map_err(|_| RemoteError::Execution)??,
-            (&mut stderr).await.map_err(|_| RemoteError::Execution)??,
-        ))
-    })
-    .await;
-    // A descendant may inherit the pipe after the shell exits. Never detach a draining task forever.
-    stdout.abort();
-    stderr.abort();
-    result.map_err(|_| RemoteError::Execution)?
+    let captured = captured?;
+    if background.is_some() && !allowed() {
+        return Err(RemoteError::Cancelled);
+    }
+    Ok(Execution::complete(status, captured, background, started))
 }
 
 async fn wait(

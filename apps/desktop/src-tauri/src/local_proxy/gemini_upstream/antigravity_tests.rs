@@ -102,7 +102,7 @@ fn antigravity_http_preserves_tools_usage_and_streaming_for_all_cli_protocols() 
             project: "project-1".into(),
             tier: "free-tier".into(),
         };
-        let response = send_to(&body, &credentials, &context, &base).unwrap();
+        let response = send_to(&body, &credentials, &context.model, streaming, &base).unwrap();
         let payload = super::super::framing::receive(response, context, None).unwrap();
         // Both Claude CLI and the Gemini CLI adapter consume the Messages protocol.
         let payload =

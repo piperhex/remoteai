@@ -1,5 +1,6 @@
 import { DESKTOP_OPERATION } from '../../../../shared/remote-desktop/protocol';
-import { object, type RpcRequest, type RpcResponse } from '../../../../shared/remote-chat/protocol';
+import type { RpcRequest, RpcResponse } from '../../../../shared/remote-chat/protocol';
+import { desktopControl } from '../remoteDesktop/watchProtocol';
 import { assistanceStore } from './store';
 
 /** Coordinator labels are immutable; encrypted peer requests cannot choose their own scope. */
@@ -18,12 +19,14 @@ export class AssistanceHostAccess {
     return true;
   }
   restricted(session: string) { return this.sessions.has(session); }
-  denied(session: string, request: RpcRequest): RpcResponse | undefined {
+  denied(session: string, request: RpcRequest, owns: (id: string) => boolean = () => false): RpcResponse | undefined {
     const invitation = this.sessions.get(session);
     if (!invitation) return undefined;
-    const body = object(request.body);
+    const body = request.body as Record<string, unknown> | undefined;
     if (assistanceStore.allows(invitation) && request.method === 'request'
-      && body.operation === DESKTOP_OPERATION && body.action !== 'privacy') return undefined;
+      && ((body?.operation === DESKTOP_OPERATION && body.action !== 'privacy'
+        && body.action !== 'tabletV1' && body.action !== 'extendV1')
+        || desktopControl(request, owns))) return undefined;
     return { kind: 'response', id: request.id, error: '本次协助仅允许远程桌面操作。' };
   }
   release(session: string) { this.sessions.delete(session); }

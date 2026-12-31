@@ -5,17 +5,24 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
 import { testBrowserLaunchOptions } from '../../../scripts/test-browser.mjs';
+import { hostedEventsFixture } from './hosted-ws-fixture.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const dist = path.join(root, 'apps/desktop/dist');
 const output = path.join(root, '.codex-tmp/agenthub-bridge-ui');
 const key = 'fixture-lan-key';
+const events = hostedEventsFixture({ key });
 const calls = [];
 const settings = { codexHomes: [{ id: 'default', name: 'Fixture', path: 'C:/fixture', enabled: true }],
   providerGroups: [], accountGroups: [], themeColor: 'blue', nonProxyEnhancementsEnabled: true,
   codexUsageSummaryEnabled: true, autoDisableStatusCodes: [401, 403], networkProxy: { enabled: false } };
 
 function invoke(command, args) {
+  if (command === 'codex_gui_devices') return { currentDeviceId: 'local', currentDevicePlatform: 'windows', devices: [] };
+  if (command === 'agent_hub_local_agents') return false;
+  if (command === 'get_cloud_client_updates' || command === 'browser_downloads' || command === 'agent_hub_terminal') return [];
+  if (command === 'download_file_action' && args.request?.action === 'list') return [];
+  if (command === 'set_download_watch') return events.watchDownloads(args);
   if (command === 'get_app_info') return { version: 'fixture', codexHome: 'C:/fixture', accountsDir: 'C:/fixture' };
   if (command === 'get_app_settings') return settings;
   if (command === 'get_cloud_auth_state') return { authenticated: false, baseUrl: '', userEmail: null };
@@ -29,16 +36,15 @@ function invoke(command, args) {
   if (command === 'codex_gui_account_selection') return { kind: 'none' };
   if (command === 'codex_gui_queue_read') return { revision: 0, threads: {} };
   if (command === 'codex_gui_model_settings') return { threadId: args.threadId ?? null, selection: null, revision: 0 };
-  if (command === 'codex_gui_events' || command === 'hosted_backend_events') {
-    return { cursor: { streamId: 'fixture', sequence: 0 }, reset: false, events: [] };
-  }
+  if (command === 'set_gui_tool_watch') return events.watch(args, input =>
+    input.operation === 'codexConnection' ? { state: 'disconnected' } : undefined);
   if (command === 'codex_gui_request') {
     if (args.request.operation === 'plugins') return { data: { marketplaces: [], marketplaceLoadErrors: [] } };
     if (args.request.operation === 'recoveryList') return { data: { batchId: 'fixture', candidates: [] } };
     return { data: { data: [], nextCursor: null } };
   }
   if (command.startsWith('list_') || command.startsWith('browse_') || command.startsWith('fetch_cloud_')
-    || ['codex_gui_connect', 'codex_gui_devices', 'get_codex_thread_tags'].includes(command)) return [];
+    || ['codex_gui_connect', 'get_codex_thread_tags'].includes(command)) return [];
   return {};
 }
 
@@ -68,12 +74,14 @@ const server = createServer(async (request, response) => {
   } catch { response.writeHead(404).end(); }
 });
 await mkdir(output, { recursive: true });
+const stop = events.attach(server);
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const origin = `http://127.0.0.1:${server.address().port}`;
 
 async function scenario(browser, { embedded, mode, width, fontSize }) {
   const errors = [], external = [];
   const start = calls.length;
+  const before = { ...events.stats };
   const context = await browser.newContext({ viewport: { width, height: 900 }, locale: 'en-US' });
   await context.addInitScript(({ embedded, mode, fontSize }) => {
     localStorage.setItem('codex-switch:language', 'en');
@@ -109,11 +117,15 @@ async function scenario(browser, { embedded, mode, width, fontSize }) {
     await page.waitForTimeout(1000);
     assert.ok(calls.slice(start).some(call => call.command === 'codex_gui_cli_status' && call.authorized));
     assert.ok(calls.slice(start).some(call => call.command === 'list_accounts' && call.authorized));
+    assert.ok(events.stats.gui > before.gui, 'no GUI WebSocket authenticated after key entry');
+    assert.ok(events.stats.events > before.events, 'no scoped watch event reached the GUI socket');
+    assert.ok(!calls.slice(start).some(call => ['codex_gui_events', 'hosted_backend_events'].includes(call.command)));
     assert.deepEqual(await page.evaluate(() => window.__unexpectedNativeCalls), []);
     assert.doesNotMatch(await page.locator('body').innerText(), /not allowed by ACL/);
     assert.deepEqual(errors, []); assert.deepEqual(external, []);
     await page.screenshot({ path: path.join(output, `${label}-ready.png`), animations: 'disabled' });
-    return { label, commands: [...new Set(calls.slice(start).map(call => call.command))], errors, external };
+    return { label, commands: [...new Set(calls.slice(start).map(call => call.command))], errors, external,
+      guiConnections: events.stats.gui - before.gui, events: events.stats.events - before.events };
   } catch (error) {
     await page.screenshot({ path: path.join(output, `${label}-failure.png`) });
     await writeFile(path.join(output, `${label}-failure.json`), JSON.stringify({ error: String(error),
@@ -134,5 +146,5 @@ if (process.argv.includes('--serve')) {
       { embedded: true, mode: 'dark', width: 900, fontSize: 20 }]) reports.push(await scenario(browser, options));
     await writeFile(path.join(output, 'verification.json'), JSON.stringify(reports, null, 2));
     console.log(JSON.stringify({ reports, screenshots: output }));
-  } finally { await browser?.close(); server.close(); }
+  } finally { await browser?.close(); stop(); server.close(); }
 }

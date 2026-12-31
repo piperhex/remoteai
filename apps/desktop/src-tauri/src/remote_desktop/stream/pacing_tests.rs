@@ -156,6 +156,8 @@ async fn only_video_waits_and_retransmissions_share_the_writer() {
     assert_eq!(progress.started, pacer.progress(0).unwrap().sent);
     assert_eq!((progress.bytes, progress.pending), (100 * MTU as u64, 0));
     let sample = pacer.take_sample();
+    assert_eq!(sample.bytes, 100 * (MTU - 12) as u64);
+    assert_eq!(sample.min_target_bps, Some(RATE));
     assert_eq!(sample.new_requests, 1);
     assert_eq!(
         (sample.packets, sample.repair_requests, sample.repairs),
@@ -163,4 +165,19 @@ async fn only_video_waits_and_retransmissions_share_the_writer() {
     );
     assert_eq!(pacer.take_sample().packets, 0);
     println!("paced 100 RTP packets: {sample:?}");
+}
+
+#[test]
+fn sender_rates_include_a_short_dip_but_exclude_headers_and_retries() {
+    let mut report = Delivery::default();
+    for target in [12_000_000, 1_800_000, 2_520_000, 12_000_000] {
+        report.merge(Delivery {
+            bytes: 125_000,
+            min_target_bps: Some(target),
+            ..Default::default()
+        });
+    }
+    assert_eq!(report.min_target_bps, Some(1_800_000));
+    assert_eq!(report.bitrate(Duration::from_secs(2)), 2_000_000);
+    assert_eq!(Delivery::default().bitrate(Duration::ZERO), 0);
 }

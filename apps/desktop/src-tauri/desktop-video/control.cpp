@@ -1,4 +1,5 @@
 #include "video.hpp"
+#include "nvenc.hpp"
 #include "desktop_context.hpp"
 #include <array>
 #include <cstring>
@@ -6,7 +7,7 @@
 namespace desktop {
 namespace {
 constexpr uint32_t control_magic = 0x32575343;
-constexpr uint32_t min_bitrate = 200'000, max_bitrate = 32'000'000, max_fps = 144;
+constexpr uint32_t min_bitrate = 200'000, max_bitrate = 64'000'000, max_fps = 144;
 }
 
 bool Encoder::poll_controls() {
@@ -33,6 +34,11 @@ bool Encoder::poll_controls() {
 void Encoder::reconfigure(int bitrate, int fps) {
     if (config.bitrate == bitrate && config.fps == fps) return;
     config.bitrate = bitrate; config.fps = fps;
+    if (native) {
+        try { native->reconfigure(config); }
+        catch (const std::runtime_error& error) { fallback(error.what()); }
+        return;
+    }
     const char* name = codec->codec->name;
     if (std::strcmp(name, "h264_nvenc") == 0 || std::strcmp(name, "hevc_nvenc") == 0) {
         // FFmpeg's NVENC wrapper reconfigures these public fields on the next submitted frame.

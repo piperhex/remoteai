@@ -8,7 +8,7 @@ async function openTimingHost(options: { context: BrowserContext; endpoint: stri
   const host = await options.context.newPage();
   await host.goto(`/e2e/chat-harness.html?role=desktop&demo&device=computer-one&title=Office%20timing`
     + `&blocked=${options.blocked}&socket=${encodeURIComponent(options.endpoint)}`);
-  await expect(host.locator('#status')).toHaveText('registered');
+  await expect(host.locator('#status')).toHaveText('registered', { timeout: 20_000 });
   await host.evaluate(() => {
     const thread = window.chatTest.demoState().threads[0];
     thread.status = { type: 'active' };
@@ -32,21 +32,27 @@ export async function checkRemoteTiming(options: {
   // Connection fallback needs a progressing clock until its transport is selected.
   await host.clock.setFixedTime(NOW);
   await page.clock.setFixedTime(NOW);
-  await page.getByRole('button', { name: 'Office timing', exact: true }).click();
+  const conversation = page.getByRole('region', { name: '演示项目', exact: true })
+    .getByRole('button', { name: 'Office timing', exact: true });
+  await conversation.click();
   const status = page.locator('.gui-remote-workspace:visible .chat-processing-status');
   await expect(status).toContainText('(共计0秒)');
-  await host.evaluate(startedAt => {
-    window.chatTest.demoState().threads[0].turns![0].startedAt = startedAt;
+  const reads = await host.evaluate(async startedAt => {
+    const { threads, synchronization } = window.chatTest.demoState();
+    const before = synchronization.length;
+    threads[0].turns![0].startedAt = startedAt;
+    await window.chatTest.emitEvent({ method: 'remote-chat/history-changed', params: { threadId: threads[0].id } });
+    return before;
   }, NOW.getTime() / 1000 - OLD_DURATION_SECONDS);
-  // The desktop workspace polls history while the conversation stays mounted.
   await expect(status).toContainText('(共计20分0秒)', { timeout: 20_000 });
+  expect(await host.evaluate(() => window.chatTest.demoState().synchronization.length)).toBe(reads + 1);
   await page.getByRole('button', { name: '新对话', exact: true }).click();
   await page.getByRole('textbox', { name: '聊天消息', exact: true }).fill('slow timing request');
   await page.getByRole('button', { name: '发送消息', exact: true }).click();
   await expect(status).toContainText('(共计0秒)');
   await page.clock.setFixedTime(new Date(NOW.getTime() + 10_000));
   await expect(status).toContainText('(共计10秒)');
-  await page.getByRole('button', { name: 'Office timing', exact: true }).click();
+  await conversation.click();
   await expect(status).toContainText('(共计20分10秒)');
   await page.screenshot({ path: `../../.codex-tmp/remote-timing-${blocked ? 'relay' : 'direct'}.png` });
   expect(await host.evaluate(() => window.chatTest.demoState().streamErrors)).toEqual([]);

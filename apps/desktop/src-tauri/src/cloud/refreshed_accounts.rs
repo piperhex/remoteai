@@ -3,35 +3,43 @@ use super::*;
 
 const UPLOAD_ATTEMPTS: u64 = 3;
 
-pub(crate) async fn pull_refreshed_account<R: Runtime>(
+/// Called on the compatibility reader's blocking worker, never on the socket or UI thread.
+/// A skipped read must not acknowledge notifications newer than an incoming snapshot.
+pub(super) fn pull_refreshed_accounts<R: Runtime>(
     app: &tauri::AppHandle<R>,
-    expected_access_token: &str,
-    id: &str,
-) -> Result<(), String> {
-    let app = app.clone();
-    let expected_access_token = expected_access_token.to_owned();
-    let id = id.to_owned();
-    tauri::async_runtime::spawn_blocking(move || {
-        let (mut settings, mut credentials) = cloud_snapshot(&app)?;
-        // Ignore messages queued on a socket authenticated before logout or a token change.
-        if credentials.access_token.as_deref() != Some(expected_access_token.as_str()) {
-            return Ok(());
+    login: &HookSession,
+    ids: &HashSet<String>,
+) -> Result<bool, String> {
+    let (mut settings, mut credentials) = cloud_snapshot(app)?;
+    // Same-login token refresh is fine. A replacement login must never inherit the request.
+    if !login.current(app) || account_updates_active(app) {
+        return Ok(false);
+    }
+    let remote = get_remote_accounts(app, &api_client()?, &mut settings, &mut credentials)?;
+    if account_updates_active(app) {
+        return Ok(false);
+    }
+    let mut changed = false;
+    let mut failure = None;
+    for account in remote
+        .accounts
+        .iter()
+        .filter(|account| ids.contains(&account.id))
+    {
+        // A malformed record must not prevent the other announced rotations from landing.
+        match with_cloud_session(app, &credentials, || {
+            apply_remote_account_with_activation(app, account, false)
+        }) {
+            Ok(applied) => changed |= applied,
+            Err(error) => failure = Some(error),
         }
-        let remote = get_remote_accounts(&app, &api_client()?, &mut settings, &mut credentials)?;
-        let Some(account) = remote.accounts.into_iter().find(|account| account.id == id) else {
-            return Ok(());
-        };
-        let changed = with_cloud_session(&app, &credentials, || {
-            apply_remote_account_with_activation(&app, &account, false)
-        })?;
-        if changed {
-            app.emit("accounts-changed", ())
-                .map_err(|error| error.to_string())?;
-        }
-        persist_cloud_sync(&app, &settings, &credentials)
-    })
-    .await
-    .map_err(|error| format!("Account credential download task failed: {error}"))?
+    }
+    if changed {
+        app.emit("accounts-changed", ())
+            .map_err(|error| error.to_string())?;
+    }
+    persist_cloud_sync(app, &settings, &credentials)?;
+    failure.map_or(Ok(true), Err)
 }
 
 pub(crate) fn refreshed_account_uploader<R: Runtime>(

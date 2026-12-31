@@ -13,6 +13,55 @@ const markdown = [
 ].join('\n');
 
 for (const modeName of ['local', 'remote', 'web', 'phone'] as const) {
+  test(modeName + ' moves WYSIWYG blocks by keyboard and keeps only the heading ID field', async ({ page }) => {
+    const phone = modeName === 'phone';
+    const dark = modeName === 'remote';
+    if (phone) await page.setViewportSize({ width: 393, height: 810 });
+    if (dark) await page.setViewportSize({ width: 994, height: 800 });
+    await startNotes(page, { mode: modeName, cloud: new Directory(), dark, size: dark ? 18 : 14 });
+    await visit(page, modeName);
+    await create(page);
+    await pasteMarkdown(page, '## 出行准备\n\n明早九点从南门出发。\n\n- [x] 预订车票\n- [ ] 带上相机和雨伞\n');
+    await expect(body(page).locator('h2')).toBeVisible();
+    await switchMode(page, 'wysiwyg');
+    const rich = frame(page).locator('.vditor-wysiwyg');
+    const panel = rich.locator('.vditor-panel:has(> [data-type=remove])');
+    const id = panel.locator('input[placeholder^="ID"]');
+    await rich.locator('h2').click();
+    await expect(id).toBeEditable();
+    await expect(panel.locator('button:visible')).toHaveCount(0);
+    await id.fill('weekend');
+    await id.press('Shift+Alt+ArrowDown');
+    await expect(rich.locator('h2 + p')).toBeVisible();
+    await expect(rich.locator('h2')).toHaveAttribute('data-id', 'weekend');
+    await capture(page, modeName + '-wysiwyg-heading-id', true);
+    const paragraph = rich.getByText('明早九点从南门出发。');
+    await paragraph.click();
+    await expect(panel).toBeHidden();
+    await capture(page, modeName + '-wysiwyg-paragraph', true);
+    for (const key of ['u', 'd']) {
+      await page.keyboard.press('Control+Shift+' + key);
+      await expect(rich.locator('h2 + p')).toBeVisible();
+    }
+    await page.keyboard.press('Shift+Alt+ArrowUp');
+    await expect(rich.locator('p + h2')).toBeVisible();
+    await capture(page, modeName + '-wysiwyg-moved', true);
+    await page.keyboard.press('Shift+Alt+ArrowUp');
+    await expect(rich.locator('p + h2')).toBeVisible();
+    await page.keyboard.press('Shift+Alt+ArrowDown');
+    await expect(rich.locator('h2 + p')).toBeVisible();
+    await rich.locator('h2').click();
+    await expect(id).toHaveValue('weekend');
+    await rich.getByText('预订车票').click();
+    await expect(panel).toBeHidden();
+    await page.keyboard.press('Shift+Alt+ArrowDown');
+    await expect(rich.locator('li').last()).toContainText('预订车票');
+    await page.keyboard.press('Shift+Alt+ArrowDown');
+    await expect(rich.locator('li').last()).toContainText('预订车票');
+    await page.keyboard.press('Control+z');
+    await expect(rich.locator('li').first()).toContainText('预订车票');
+  });
+
   test(modeName + ' formats Markdown, switches modes and searches offline content', async ({ page }) => {
     const cloud = new Directory();
     const errors: string[] = [];

@@ -1,4 +1,6 @@
 import { useRetainedPhone } from '../../../../../shared/remote-chat/useChatTarget';
+import { useDiscoveryRequests } from '../../../../../shared/chat/DiscoveryReferences';
+import { guiApi } from '../../../../../shared/conversation/api';
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { ChatConnections, useDeviceConnections, useDeviceConnection }
   from '../../../../../shared/remote-chat/deviceConnections';
@@ -17,14 +19,14 @@ import { RemoteGuiWorkspaces } from "./remote/RemoteGuiWorkspaces";
 import type { ThreadNavigation } from "./useNotificationNavigation";
 import { accountScopeOf } from '../../taskPet/targets';
 import type { ReportSshHost } from '../../../../../shared/terminal/workspace/useSshHosts';
-import type { ReportPortHost } from '../discovery/DesktopPorts';
+import type { ReportToolHost } from '../discovery/ToolHost';
 
 function localChatIsTextOnly() {
   const { models, settings } = getGuiController().getSnapshot();
   return textOnlyChat(models, settings.model);
 }
 
-function LocalPhoneConnection({ phoneId, detachPhone }: { phoneId: string; detachPhone: () => void }) {
+function LocalPhoneConnection({ phoneId, detachPhone }: { phoneId?: string; detachPhone: () => void }) {
   const controller = getGuiController();
   const connected = useSyncExternalStore(controller.subscribe, () => controller.getSnapshot().connection === 'ready');
   useDeviceConnection({ phoneId, connected, detachPhone });
@@ -33,9 +35,11 @@ function LocalPhoneConnection({ phoneId, detachPhone }: { phoneId: string; detac
 
 export function GuiWorkspace(props: {
   acceptBrowserAnnotation?: boolean;
+  acceptReference?: boolean;
   computers: ReturnType<typeof useGuiComputers>;
   onSshHost?: ReportSshHost;
-  onPortHost?: ReportPortHost;
+  onToolHost?: ReportToolHost;
+  toolDeviceId?: string;
   sshDeviceId?: string;
   active: boolean; accounts: Account[]; providers: Provider[]; privacyMode: boolean;
   loading: boolean; windowControls?: ReactNode;
@@ -43,7 +47,9 @@ export function GuiWorkspace(props: {
   plugins: Omit<SkillsMarketPageProps, "active">;
 }) {
   const { computers } = props;
+  useDiscoveryRequests(hasLocalBackend ? guiApi : undefined);
   const { choose } = computers;
+  const localAgent = computers.localAgents?.current;
   const target = props.notificationTarget;
   const handledNotification = useRef<string>();
   useEffect(() => {
@@ -52,9 +58,11 @@ export function GuiWorkspace(props: {
     if (target.deviceId && (!destination || !destination.online || !computers.identity
       || target.accountScope !== accountScopeOf(computers.identity))) return;
     handledNotification.current = target.requestId;
+    if (destination && destination.deviceId === localAgent?.deviceId) return;
     choose(destination || null);
-  }, [target, computers.devices, computers.identity, choose]);
-  const remote = hasLocalBackend ? computers.current : null;
+  }, [target, computers.devices, computers.identity, choose, localAgent?.deviceId]);
+  // A local agent selection changes only Agent Hub. Other dashboard tools keep their own computer.
+  const remote = hasLocalBackend ? computers.workspaceHost : null;
   const localActive = props.active && !remote;
   const scope = JSON.stringify([computers.identity?.baseUrl, computers.identity?.userId]);
   const links = useDeviceConnections(scope, computers.devices);
@@ -65,13 +73,14 @@ export function GuiWorkspace(props: {
   const focusMode = useGuiLayout(props.active);
   const selection = useGuiAccountSelection({ ...props, active: localActive });
   return <ChatConnections.Provider value={links}>
-    {phone && <LocalPhoneConnection phoneId={phone.deviceId} detachPhone={() => {
+    {hasLocalBackend && <LocalPhoneConnection phoneId={phone?.online ? phone.deviceId : undefined} detachPhone={() => {
       if (!remote) return choose(null);
       clearPhone();
       getGuiController().setPhone();
     }} />}
     <div hidden={Boolean(remote)} style={{ height: '100%' }}>
     <CodexGuiPage acceptBrowserAnnotation={props.acceptBrowserAnnotation && !remote} active={localActive}
+    acceptReference={props.acceptReference && !remote}
     phone={phone} notificationTarget={target?.deviceId ? undefined : target}
     syncComputers={computers} accountRequired={selection.accountRequired}
     focusMode={focusMode} providers={selection.providers} aggregateApis={selection.aggregateApis ?? []}
@@ -86,10 +95,11 @@ export function GuiWorkspace(props: {
     } /></div>
     {hasLocalBackend && computers.identity &&
       <RemoteGuiWorkspaces key={scope} acceptBrowserAnnotation={props.acceptBrowserAnnotation}
+        acceptReference={props.acceptReference}
         active={props.active} current={remote} identity={computers.identity} computers={computers}
         taskRequest={target?.deviceId && target.accountScope === accountScopeOf(computers.identity) ? target : undefined}
         sshDevice={computers.devices.find(device => device.deviceId === props.sshDeviceId)} onSshHost={props.onSshHost}
-        onPortHost={props.onPortHost}
+        toolDeviceId={props.toolDeviceId} onToolHost={props.onToolHost}
         privacyMode={props.privacyMode} focusMode={focusMode} windowControls={props.windowControls} />
     }
   </ChatConnections.Provider>;

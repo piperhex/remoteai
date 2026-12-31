@@ -5,7 +5,7 @@ import { once } from "node:events";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { connectAppServer } from "./fixtures/codex-app-server-client.mjs";
+import { connectLoopbackAppServer } from "./fixtures/codex-app-server-client.mjs";
 import { guiContextCatalog } from "./fixtures/gui-context-catalog.mjs";
 
 assert.ok(process.argv[2], "Pass the Codex executable path");
@@ -19,6 +19,7 @@ const tools = JSON.parse(await readFile(new URL(
   "../apps/desktop/src-tauri/src/codex_gui/conversation_tools/tools.json", import.meta.url), "utf8"));
 const requests = [];
 const calls = [];
+const snapshots = [];
 const authorizations = [];
 const createArguments = { requestId: "create-model-smoke", message: "Model choice smoke",
   title: "Initial title smoke", model: "fixture-other", effort: "low" };
@@ -34,7 +35,7 @@ const expectedCalls = [
   } },
 ];
 
-function mcp(message, response, authorized) {
+async function mcp(message, response, authorized) {
   authorizations.push(authorized);
   if (message.id === undefined) { response.writeHead(202).end(); return; }
   let result;
@@ -43,6 +44,16 @@ function mcp(message, response, authorized) {
       serverInfo: { name: "codex_gui", version: "1.0.0" } };
   } else if (message.method === "tools/call") {
     calls.push(message.params);
+    if (message.params.name === "gui_create_conversation") {
+      const meta = message.params._meta["x-codex-turn-metadata"];
+      const snapshot = await client.rpc("thread/resume", { threadId: meta.thread_id, excludeTurns: true });
+      assert.equal(snapshot.thread.id, meta.thread_id);
+      assert.equal(snapshot.thread.status.type, "active");
+      assert.equal(snapshot.sandbox.type, "dangerFullAccess");
+      assert.equal(snapshot.approvalPolicy, "never");
+      assert.equal(meta.sandbox_mode, "danger-full-access");
+      snapshots.push(meta.turn_id);
+    }
     result = { content: [{ type: "text", text: JSON.stringify({ conversations: [], total: 0 }) }] };
   } else result = tools;
   response.writeHead(200, { "Content-Type": "application/json" })
@@ -72,7 +83,8 @@ const server = createServer(async (request, response) => {
   let raw = "";
   for await (const chunk of request) raw += chunk;
   const body = JSON.parse(raw);
-  if (request.url === "/mcp") mcp(body, response, request.headers.authorization === "Bearer fixture");
+  if (request.url === "/mcp") await mcp(body, response, request.headers.authorization === "Bearer fixture");
+  else if (server.listenerCount("heldReply")) server.emit("heldReply", () => model(body, response));
   else model(body, response);
 });
 server.listen(0, "127.0.0.1");
@@ -90,10 +102,99 @@ requires_openai_auth = false
 supports_websockets = false
 `);
 // MCP and the normal GUI overrides must all follow app-server, or the CLI drops the root overrides.
-const client = connectAppServer({ executable: resolve(process.argv[2]), home, cwd: home, overrides: [
+const client = connectLoopbackAppServer({ executable: resolve(process.argv[2]), home, cwd: home, overrides: [
+  "thread_unload_delay_secs=0",
   `mcp_servers.codex_gui.url="${base}/mcp"`,
   'mcp_servers.codex_gui.http_headers={ Authorization = "Bearer fixture" }',
 ] });
+
+async function unloadChild(threadId) {
+  const first = client.events.length;
+  assert.equal((await client.rpc("thread/unsubscribe", { threadId })).status, "unsubscribed");
+  await client.waitFor(event => event.method === "thread/closed" && event.params.threadId === threadId
+    && client.events.indexOf(event) >= first);
+}
+
+// Keep a real turn active until the follow-up is accepted. A stale steer must not start another turn.
+async function checkActiveSteer(threadId) {
+  const before = requests.length;
+  const held = once(server, "heldReply", { signal: AbortSignal.timeout(30_000) });
+  const input = [{ type: "text", text: "Say hello.", text_elements: [] }];
+  const { turn } = await client.rpc("turn/start", { threadId, input });
+  const [release] = await held;
+  const params = { threadId, expectedTurnId: turn.id, input };
+  try {
+    const { thread } = await client.rpc("thread/read", { threadId, includeTurns: true });
+    assert.equal(thread.status.type, "active");
+    assert.equal(thread.turns.at(-1).id, turn.id);
+    assert.equal((await client.rpc("turn/steer", params)).turnId, turn.id);
+  } finally {
+    release();
+  }
+  const done = await client.waitFor(event => event.method === "turn/completed" && event.params.turn.id === turn.id);
+  assert.equal(done.params.turn.status, "completed");
+  assert.ok(requests.length > before);
+  for (const request of requests.slice(before)) {
+    const meta = JSON.parse(request.client_metadata["x-codex-turn-metadata"]);
+    assert.equal(meta.thread_id, threadId);
+    assert.equal(meta.sandbox_mode, "danger-full-access");
+  }
+  const count = requests.length;
+  await assert.rejects(client.rpc("turn/steer", params));
+  assert.equal(requests.length, count);
+}
+
+// A loaded CLI thread can ignore thread/resume overrides. Exercise the RPCs used by an idle
+// follow-up after the host saved a lower access mode, without asking the model to run any tools.
+async function checkRestrictedFollowUp(threadId, selection) {
+  const { thread } = await client.rpc("thread/read", { threadId, includeTurns: true });
+  assert.equal(thread.id, threadId);
+  assert.ok(["idle", "notLoaded"].includes(thread.status.type));
+  const prior = await client.rpc("thread/resume", { threadId });
+  assert.equal(prior.thread.status.type, "idle");
+  assert.equal(prior.sandbox.type, "dangerFullAccess");
+  assert.equal(prior.approvalPolicy, "never");
+  assert.equal(prior.approvalsReviewer, "user");
+  const updates = { sandboxPolicy: { type: "readOnly", networkAccess: false },
+    approvalPolicy: "on-request", approvalsReviewer: "user" };
+  await client.rpc("thread/settings/update", { threadId, ...updates });
+  const granted = await client.rpc("thread/resume", { threadId });
+  assert.equal(granted.thread.id, threadId);
+  assert.equal(granted.thread.status.type, "idle");
+  assert.equal(granted.sandbox.type, "readOnly");
+  assert.equal(granted.sandbox.networkAccess, false);
+  assert.equal(granted.approvalPolicy, "on-request");
+  assert.equal(granted.approvalsReviewer, "user");
+  // Check that the lightweight pre-send snapshot exposes the same authorization as the full resume.
+  const latest = await client.rpc("thread/resume", { threadId, excludeTurns: true });
+  assert.equal(latest.thread.id, threadId);
+  assert.equal(latest.thread.status.type, "idle");
+  assert.equal(latest.thread.cwd, granted.thread.cwd);
+  for (const field of ["sandbox", "approvalPolicy", "approvalsReviewer", "activePermissionProfile"]) {
+    assert.deepEqual(latest[field], granted[field]);
+  }
+  const before = requests.length;
+  const priorCalls = calls.length;
+  const { turn } = await client.rpc("turn/start", { threadId, sandboxPolicy: granted.sandbox,
+    approvalPolicy: granted.approvalPolicy, approvalsReviewer: granted.approvalsReviewer,
+    input: [{ type: "text", text: "Reply briefly", text_elements: [] }] });
+  const done = await client.waitFor(event => event.method === "turn/completed" && event.params.turn.id === turn.id);
+  assert.equal(done.params.turn.status, "completed");
+  assert.equal(calls.length, priorCalls, "A follow-up must not invoke any tools");
+  assert.ok(requests.length > before, "Restricted follow-up did not reach the model");
+  for (const request of requests.slice(before)) {
+    assert.equal(request.model, selection.model);
+    assert.equal(request.reasoning.effort, selection.effort);
+    const meta = JSON.parse(request.client_metadata["x-codex-turn-metadata"]);
+    assert.equal(meta.thread_id, threadId);
+    assert.equal(meta.sandbox_mode, "read-only");
+  }
+  const after = await client.rpc("thread/resume", { threadId });
+  assert.deepEqual(after.sandbox, granted.sandbox);
+  assert.equal(after.approvalPolicy, "on-request");
+  assert.equal(after.approvalsReviewer, "user");
+}
+
 try {
   await client.initialize();
   const { thread } = await client.rpc("thread/start", {
@@ -102,9 +203,11 @@ try {
   await client.rpc("config/mcpServer/reload");
   for (let index = 0; index < 2; index++) {
     if (index) await client.rpc("thread/resume", { threadId: thread.id, config: {} });
-    const { turn } = await client.rpc("turn/start", { threadId: thread.id,
+    // The live turn can override the initial thread policy. Only the fixture MCP tools are called.
+    const { turn } = await client.rpc("turn/start", { threadId: thread.id, sandboxPolicy: { type: "dangerFullAccess" },
       input: [{ type: "text", text: "查询正在运行的对话", text_elements: [] }] });
     await client.waitFor((event) => event.method === "turn/completed" && event.params.turn.id === turn.id);
+    if (!index) assert.deepEqual(snapshots, [turn.id]);
   }
   for (const request of requests) {
     for (const tool of tools.tools) {
@@ -121,9 +224,11 @@ try {
   }
   const caller = calls[0]._meta["x-codex-turn-metadata"];
   // Exercise the CLI contract used by the Rust creation path and a subsequent tool-driven follow-up.
-  for (const selection of [{ model: caller.model, effort: caller.reasoning_effort }, createArguments]) {
-    const { thread: child } = await client.rpc("thread/start", { cwd: home, model: selection.model,
-      sandbox: "workspace-write", approvalPolicy: "never", config: { model_reasoning_effort: selection.effort } });
+  const inherited = { model: caller.model, effort: caller.reasoning_effort };
+  for (const [selection, unload] of [[inherited, false], [createArguments, true]]) {
+    const { thread: child, sandbox } = await client.rpc("thread/start", { cwd: home, model: selection.model,
+      sandbox: "danger-full-access", approvalPolicy: "never", config: { model_reasoning_effort: selection.effort } });
+    assert.equal(sandbox.type, "dangerFullAccess");
     if (selection.title) {
       const before = requests.length;
       await client.rpc("thread/name/set", { threadId: child.id, name: selection.title });
@@ -143,15 +248,20 @@ try {
       for (const request of requests.slice(start)) {
         assert.equal(request.model, selection.model);
         assert.equal(request.reasoning.effort, selection.effort);
+        const meta = JSON.parse(request.client_metadata["x-codex-turn-metadata"]);
+        assert.equal(meta.sandbox_mode, "danger-full-access");
       }
       if (selection.title) {
         const saved = await client.rpc("thread/read", { threadId: child.id });
         assert.equal(saved.thread.name, selection.title, "The initial title must survive the first send and follow-up");
       }
     }
+    if (unload) await unloadChild(child.id);
+    else await checkActiveSteer(child.id);
+    await checkRestrictedFollowUp(child.id, selection);
   }
   assert.ok(authorizations.length >= 3 && authorizations.every(Boolean), "MCP authentication missing");
-  console.log("PASS: GUI MCP exposes remote device selection and preserves conversation titles and model choices.");
+  console.log("PASS: GUI MCP preserves routing, title, model and active turns. Idle follow-ups honor reduced access.");
 } finally {
   await client.close();
   server.closeAllConnections(); server.close();

@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { chromium } from '@playwright/test';
 import { testBrowserLaunchOptions } from '../../../scripts/test-browser.mjs';
+import { hostedEventsFixture } from './hosted-ws-fixture.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const dist = path.join(root, 'apps/desktop/dist');
@@ -17,6 +18,7 @@ assert.ok(lanIp);
 await mkdir(output, { recursive: true });
 const requests = [];
 const errors = [];
+const events = hostedEventsFixture({ key: 'file-transfer-fixture', onError: error => errors.push(String(error)) });
 const downloads = new Map();
 const fileRequests = [];
 const settings = { codexHomes: [{ id: 'default', name: 'Fixture', path: 'C:/fixture', enabled: true }],
@@ -26,9 +28,14 @@ const skin = { supported: true, available: true, restartRequired: false, platfor
   runtimeInstalled: true, session: 'ready', savedThemes: [], activeThemeId: null };
 const emptyList = new Set(['list_accounts', 'list_providers', 'list_aggregate_apis', 'list_proxy_sessions',
   'list_device_groups', 'list_port_mappings', 'list_downloads', 'codex_gui_connect', 'get_codex_thread_tags',
-  'fetch_cloud_notifications', 'fetch_cloud_faqs', 'fetch_cloud_home_presets', 'codex_gui_devices']);
+  'fetch_cloud_notifications', 'fetch_cloud_faqs', 'fetch_cloud_home_presets']);
 
 function invoke(command, args) {
+  if (command === 'codex_gui_devices') return { currentDeviceId: 'local', currentDevicePlatform: 'windows', devices: [] };
+  if (command === 'agent_hub_local_agents') return false;
+  if (command === 'get_cloud_client_updates' || command === 'browser_downloads' || command === 'agent_hub_terminal') return [];
+  if (command === 'download_file_action' && args.request?.action === 'list') return [];
+  if (command === 'set_download_watch') return events.watchDownloads(args);
   if (emptyList.has(command) || command.startsWith('list_')) return [];
   if (command === 'get_app_info') return { version: 'fixture', codexHome: 'C:/fixture', accountsDir: 'C:/fixture/accounts' };
   if (command === 'get_app_settings') return settings;
@@ -38,7 +45,8 @@ function invoke(command, args) {
   if (['browse_codex_threads', 'browse_codex_thread_bin', 'measure_codex_thread_tokens'].includes(command)) return [];
   if (command === 'get_local_proxy_status') return { running: false, port: 18080, accountIds: [], activeAccountIds: [],
     requestCount: 0, sessionCount: 0, routingRules: [], hasLanApiKey: false };
-  if (command === 'codex_gui_events' || command === 'hosted_backend_events') return { cursor: null, events: [] };
+  if (command === 'set_gui_tool_watch') return events.watch(args, input =>
+    input.operation === 'codexConnection' ? { state: 'disconnected' } : undefined);
   if (command === 'codex_gui_request') return { data: [], nextCursor: null };
   if (command === 'claude_account_request') return args.request?.action === 'list' ? [] : {};
   if (command === 'get_dream_skin_status') return skin;
@@ -82,6 +90,7 @@ async function transfer(request, response) {
 async function serve(request, response) {
   if (request.url.startsWith('/__codex_switch__/files/')) { await transfer(request, response); return; }
   if (request.url === '/__codex_switch__/api/invoke') {
+    assert.equal(request.headers['x-api-key'], 'file-transfer-fixture');
     let body = ''; for await (const part of request) body += part;
     const { command, args } = JSON.parse(body);
     requests.push(command);
@@ -107,14 +116,19 @@ async function serve(request, response) {
 const server = createServer((request, response) => {
   void serve(request, response).catch(error => { errors.push(String(error)); response.destroy(); });
 });
+const stop = events.attach(server);
 await new Promise(resolve => server.listen(0, '0.0.0.0', resolve));
 let browser;
 let page;
 try {
   browser = await chromium.launch(testBrowserLaunchOptions());
   const context = await browser.newContext({ viewport: { width: 1440, height: 960 }, locale: 'zh-CN' });
+  await context.addInitScript(() => {
+    localStorage.setItem('codex-switch:hosted-web-api-key', 'file-transfer-fixture');
+    localStorage.setItem('codex-switch:language', 'zh');
+  });
   page = await context.newPage();
-  page.on('pageerror', error => errors.push(error.message));
+  page.on('pageerror', error => errors.push(error.stack ?? error.message));
   await context.route('**/*', route => {
     const url = new URL(route.request().url());
     return url.hostname === lanIp ? route.continue() : route.abort();
@@ -166,11 +180,14 @@ try {
   await page.screenshot({ path: path.join(output, 'hosted-http-initial.png'), fullPage: true, animations: 'disabled' });
   await writeFile(path.join(output, 'inspection.json'), JSON.stringify({
     text: await page.locator('body').innerText(), requests: [...new Set(requests)], fileRequests, errors,
-    buttons: await page.getByRole('button').allTextContents(),
+    buttons: await page.getByRole('button').allTextContents(), push: events.stats,
   }, null, 2));
   console.log(JSON.stringify({ origin: page.url(), secureContext: await page.evaluate(() => isSecureContext),
     actions: fileRequests, errors, screenshotDirectory: output }, null, 2));
   assert.deepEqual(errors, []);
+  assert.ok(events.stats.gui > 0);
+  assert.equal(events.stats.rejected, 0);
+  assert.ok(!requests.some(command => ['codex_gui_events', 'hosted_backend_events'].includes(command)));
   await context.close();
 } catch (error) {
   if (page) {
@@ -180,6 +197,6 @@ try {
   }
   throw error;
 } finally {
-  await browser?.close(); server.closeAllConnections();
+  await browser?.close(); stop(); server.closeAllConnections();
   await new Promise(resolve => server.close(resolve));
 }

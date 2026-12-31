@@ -9,14 +9,68 @@ use std::{
     path::Path,
 };
 
+mod delete;
+
 #[derive(Clone, Copy, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum Action {
     Rollback,
+    // Old clients only confirmed a worktree deletion.
     Delete,
+    DeleteAndUnstageAdded,
+}
+
+fn parents(path: &str) -> impl Iterator<Item = &str> {
+    path.match_indices('/').map(|(index, _)| &path[..index])
+}
+
+/// Even a literal Git pathspec can match a directory recursively. Protect both sides of
+/// file/directory transitions, including entries that now exist only in the index.
+pub(super) fn validate_scope<'a>(
+    changes: &[changes::Change],
+    paths: impl IntoIterator<Item = &'a String>,
+) -> Result<()> {
+    let targets: HashSet<_> = paths.into_iter().map(String::as_str).collect();
+    let directories: HashSet<_> = targets.iter().flat_map(|path| parents(path)).collect();
+    let mut changed = changes
+        .iter()
+        .flat_map(|file| std::iter::once(&file.path).chain(file.original_path.as_ref()));
+    if changed.any(|path| {
+        directories.contains(path.as_str()) || parents(path).any(|dir| targets.contains(dir))
+    }) {
+        return Err(GitError::Changed);
+    }
+    Ok(())
+}
+
+/// A staged deletion can hide an ignored file left by rm --cached. Its contents are
+/// absent from both the index and the stash, even when Git reports a clean worktree.
+pub(super) fn validate_removed(
+    root: &Path,
+    changes: &[changes::Change],
+    paths: &[String],
+) -> Result<()> {
+    let selected: HashSet<_> = paths.iter().collect();
+    for file in changes {
+        let removed = match file.status.as_bytes().first() {
+            Some(b'D') => &file.path,
+            Some(b'R') => file.original_path.as_ref().ok_or(GitError::Changed)?,
+            _ => continue,
+        };
+        if selected.contains(removed) {
+            validate_file(root, removed)?;
+            match fs::symlink_metadata(root.join(removed)) {
+                Err(error) if error.kind() == ErrorKind::NotFound => {}
+                Ok(_) => return Err(GitError::Workspace("client.gitExtras.keepLocal")),
+                Err(_) => return Err(GitError::File),
+            }
+        }
+    }
+    Ok(())
 }
 
 fn selected_paths(
+    root: &Path,
     current: &changes::Changes,
     selected: &[SelectedFile],
     action: Action,
@@ -49,7 +103,13 @@ fn selected_paths(
     {
         return Err(GitError::Changed);
     }
-    Ok(paths.into_iter().collect())
+    for path in &paths {
+        validate_file(root, path)?;
+    }
+    validate_scope(&current.files, &paths)?;
+    let paths = paths.into_iter().collect::<Vec<_>>();
+    validate_removed(root, &current.files, &paths)?;
+    Ok(paths)
 }
 
 /// Resolve the real write set before admission; execution validates it again under the Git index lock.
@@ -63,11 +123,7 @@ pub(super) fn affected_paths(
     if current.head.as_deref() != head {
         return Err(GitError::Changed);
     }
-    let paths = selected_paths(&current, selected, action)?;
-    for path in &paths {
-        validate_file(root, path)?;
-    }
-    Ok(paths)
+    selected_paths(root, &current, selected, action)
 }
 
 pub(super) fn validate_file(root: &Path, path: &str) -> Result<()> {
@@ -99,7 +155,7 @@ pub(super) fn validate_file(root: &Path, path: &str) -> Result<()> {
     }
 }
 
-fn remove_files(root: &Path, paths: &[String]) -> Result<()> {
+pub(super) fn remove_files(root: &Path, paths: &[String]) -> Result<()> {
     for path in paths {
         // Never recurse or follow a link. The complete selection was validated before any mutation.
         match fs::remove_file(root.join(path)) {
@@ -161,7 +217,7 @@ fn remove_from_index(transaction: &IndexTransaction, root: &Path, paths: &[Strin
     Ok(())
 }
 
-fn rollback(
+pub(super) fn rollback(
     transaction: &IndexTransaction,
     root: &Path,
     head: Option<&str>,
@@ -218,12 +274,13 @@ pub(super) fn execute(
     if current.files.iter().any(|file| file.conflict) {
         return Err(GitError::Conflict);
     }
-    let paths = selected_paths(&current, selected, action)?;
-    for path in &paths {
-        validate_file(root, path)?;
-    }
+    let paths = selected_paths(root, &current, selected, action)?;
     match action {
         Action::Rollback => rollback(&transaction, root, head, &paths),
-        Action::Delete => remove_files(root, &paths),
+        Action::Delete | Action::DeleteAndUnstageAdded => {
+            let _editor = crate::codex_gui::project_editor::locks::acquire(root, true)
+                .map_err(|_| GitError::Locked)?;
+            delete::Plan::new(root, &current, &paths, action)?.execute(&transaction)
+        }
     }
 }

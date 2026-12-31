@@ -6,6 +6,7 @@ import { fetchDeepSeekModels } from "../../api/backend";
 
 import { CONTEXT_WINDOW_OPTIONS, modelOptions, normalizeModels, parseContextWindowK } from "./providerUtils";
 import { ProviderFastModeSupportControl } from "./ProviderFormFields";
+import { ProviderImageUpload, useProviderImageUpload } from "./ProviderImageUpload";
 import type { ProviderModalProps } from "./ProviderModal";
 export function OpenAiProviderModal({ provider, saving, onClose, onSave, t }: ProviderModalProps) {
   const [name, setName] = useState("Remote AI");
@@ -92,6 +93,7 @@ export function DeepSeekProviderModal({ provider, saving, onClose, onSave, t }: 
   const [modelsError, setModelsError] = useState("");
   const [modelsLoaded, setModelsLoaded] = useState(false);
   const [supportsFastMode, setSupportsFastMode] = useState(true);
+  const imageUpload = useProviderImageUpload(provider, DEEPSEEK_BASE_URL);
   const modelRequestId = useRef(0);
 
   useEffect(() => {
@@ -172,6 +174,7 @@ export function DeepSeekProviderModal({ provider, saving, onClose, onSave, t }: 
       contextWindow,
       modelSelectionControlledByCodex: provider?.modelSelectionControlledByCodex ?? true,
       fastModeEnabled: supportsFastMode,
+      imageUploadEnabled: imageUpload.enabled,
       apiKey: apiKey.trim() || undefined,
       apiFormat: "openaiChat",
       balancePlatform: "deepSeek",
@@ -201,6 +204,7 @@ export function DeepSeekProviderModal({ provider, saving, onClose, onSave, t }: 
             onChange={(event) => setApiKey(event.target.value)} />
           <ProviderFastModeSupportControl supportsFastMode={supportsFastMode} saving={saving}
             onChange={setSupportsFastMode} t={t} />
+          <ProviderImageUpload {...imageUpload} saving={saving} t={t} />
           <div className="provider-form-label-row">
             <label htmlFor="deepseek-models">{t("providers.deepSeek.models")}</label>
             <Button size="small" icon={<RefreshCw size={13} />} loading={modelsLoading}

@@ -37,8 +37,9 @@ test('tree submenus open beside the hovered row and remain reachable across the 
   }).browserActions)).toEqual([{ path: 'C:/project/src', action: 'terminal' }]);
   await treeFile(page, 'notes.txt').click({ button: 'right' });
   await expect(item(page, '新建')).toHaveCount(0);
-  await expect(item(page, '在资源管理器打开')).not.toHaveAttribute('aria-haspopup');
-  await item(page, '在资源管理器打开').click();
+  await expect(item(page, '文件历史')).toBeVisible();
+  await expect(item(page, '在资源管理器中打开')).not.toHaveAttribute('aria-haspopup');
+  await item(page, '在资源管理器中打开').click();
   expect(await page.evaluate(() => (window as unknown as {
     browserActions: { path: string; action: string }[];
   }).browserActions.at(-1))).toEqual({ path: 'C:/project/notes.txt', action: 'explorer' });

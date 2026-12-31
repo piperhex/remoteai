@@ -20,7 +20,6 @@ import {
   LONG_CONTEXT_COST_EVENT, LONG_CONTEXT_COST_STORAGE_KEY, MODEL_LONG_CONTEXT_THRESHOLD_STORAGE_KEY,
 } from "../../utils/tokenCostLongContext";
 
-const STATS_REFRESH_INTERVAL_MS = 60_000;
 
 function todayStartTimestamp() {
   const today = new Date();
@@ -55,7 +54,6 @@ export function useConcurrentUsageStats(
     const refreshCosts = () => void refresh().catch(() => undefined);
     const refreshDisplay = () => setDisplay(loadTokenCostDisplaySettings());
     refreshCosts();
-    const timer = window.setInterval(refreshCosts, STATS_REFRESH_INTERVAL_MS);
     const unsubscribe = subscribeToTokenUsageChanges(refreshCosts);
     const refreshStoredMultiplier = (event: StorageEvent) => {
       if (event.storageArea !== window.localStorage
@@ -72,7 +70,6 @@ export function useConcurrentUsageStats(
     window.addEventListener("storage", refreshStoredMultiplier);
     window.addEventListener(TOKEN_COST_DISPLAY_EVENT, refreshDisplay);
     return () => {
-      window.clearInterval(timer);
       unsubscribe();
       window.removeEventListener(TOKEN_COST_CUSTOM_RULES_EVENT, refreshCosts);
       window.removeEventListener(TOKEN_COST_REFERENCE_MODEL_EVENT, refreshCosts);

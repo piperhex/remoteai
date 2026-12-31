@@ -1,8 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
+import { hostedEventsFixture } from '../scripts/hosted-ws-fixture.mjs';
 
 interface Completion { requestId: string; threadId: string; title: string }
 async function fixture(page: Page) {
-  const events: Completion[] = [];
+  const events = hostedEventsFixture();
+  await events.route(page);
   const requests: string[] = [];
   const externalRequests: string[] = [];
   page.on('request', request => {
@@ -10,21 +12,17 @@ async function fixture(page: Page) {
       externalRequests.push(request.url());
     }
   });
-  let polls = 0;
   await page.route('**/__codex_switch__/api/invoke', async route => {
     const { command } = route.request().postDataJSON() as { command: string };
     requests.push(command);
     let result: unknown = null;
-    if (command === 'codex_gui_events') {
-      polls++;
-      result = { cursor: { streamId: 'fixture', sequence: polls }, reset: false,
-        events: events.splice(0).map(payload => ({ name: 'codex-gui-completion', payload })) };
-    } else if (command === 'codex_gui_dictation_prepare') result = { sessionId: 'file-session' };
+    if (command === 'codex_gui_dictation_prepare') result = { sessionId: 'file-session' };
     else if (command === 'codex_gui_dictation_transcribe') result = { text: '音频文件已转写' };
     else expect(command).toBe('codex_gui_dictation_cancel');
     await route.fulfill({ json: { ok: true, result } });
   });
-  return { events, requests, externalRequests, ready: () => expect.poll(() => polls).toBeGreaterThan(0) };
+  const complete = (...items: Completion[]) => events.push(...items.map(payload => ({ name: 'codex-gui-completion', payload })));
+  return { complete, requests, externalRequests, ready: () => expect.poll(() => events.stats.gui).toBe(1) };
 }
 
 for (const enlarged of [false, true]) {
@@ -36,7 +34,7 @@ for (const enlarged of [false, true]) {
     await client.ready();
     expect(await page.evaluate(() => isSecureContext)).toBe(false);
     const event = { requestId: 'complete-1', threadId: 'exact-thread', title: '局域网客户端 · 回复完成' };
-    client.events.push(event, event);
+    client.complete(event, event);
     await expect(page.locator('.ant-notification-notice')).toHaveCount(1);
     await expect(page.getByText('此页面使用站内通知；系统通知需要 HTTPS。')).toBeVisible();
     await expect(page.locator('.ant-notification-notice')).toHaveCSS('opacity', '1');
@@ -48,8 +46,12 @@ for (const enlarged of [false, true]) {
     expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(enlarged ? 760 : 1280);
     await page.getByRole('button', { name: '查看会话' }).click();
     await expect(page.getByTestId('navigation')).toHaveText('exact-thread');
-    client.events.push(event);
-    await expect.poll(() => client.events.length).toBe(0);
+    client.complete(event);
+    // A fresh batch acts as a delivery barrier for the preceding duplicate.
+    client.complete({ ...event, requestId: 'next', title: '另一条回复完成' });
+    await expect(page.getByText('另一条回复完成')).toBeVisible();
+    await expect(page.locator('.ant-notification-notice')).toHaveCount(1);
+    await page.locator('.ant-notification-notice-close').click();
     await expect(page.locator('.ant-notification-notice')).toHaveCount(0);
     expect(errors).toEqual([]);
     expect(client.externalRequests).toEqual([]);
@@ -98,7 +100,7 @@ test('secure context offers explicit opt-in and never repeats a dismissed permis
   const client = await fixture(page);
   await page.goto('http://127.0.0.1:1511/e2e/hosted-notifications-harness.html');
   await client.ready(); expect(await page.evaluate(() => isSecureContext)).toBe(true);
-  client.events.push({ requestId: 'secure-complete', threadId: 'secure-thread', title: '回复完成' });
+  client.complete({ requestId: 'secure-complete', threadId: 'secure-thread', title: '回复完成' });
   const enable = page.getByRole('button', { name: '开启系统通知', exact: true });
   await expect(enable).toBeVisible();
   await page.waitForTimeout(350);
@@ -107,7 +109,7 @@ test('secure context offers explicit opt-in and never repeats a dismissed permis
   await enable.click();
   expect(await page.evaluate(() => sessionStorage.getItem('permission-calls'))).toBe('1');
   await expect(enable).not.toBeVisible();
-  client.events.push({ requestId: 'secure-complete-next', threadId: 'secure-thread-2', title: '另一个回复已完成' });
+  client.complete({ requestId: 'secure-complete-next', threadId: 'secure-thread-2', title: '另一个回复已完成' });
   await expect(page.locator('.ant-notification-notice')).toHaveCount(2);
   expect(await page.evaluate(() => sessionStorage.getItem('permission-calls'))).toBe('1');
 });

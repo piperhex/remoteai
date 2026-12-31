@@ -5,6 +5,7 @@ import { Folder, FolderPlus } from "lucide-react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { isDesktopApp } from "../../api/backend";
 import { folderName, type SavedProject } from "../../../../../shared/conversation/projectCatalog";
+import { PROJECT_NAME_LIMIT } from '../../../../../shared/chat/projectEdit';
 import { useProjectFolderDrop } from "./useProjectFolderDrop";
 import styles from "./CreateProjectDialog.module.less";
 
@@ -45,7 +46,8 @@ export function CreateProjectDialog({ disabled, onCreate, onClose, onError }: {
         onClick={confirm}>{uiText("client.composer.createProject")}</Button>
     </div>}>
     <Input ref={input} className={styles.name} prefix={<Folder size={19} aria-hidden="true" />}
-      aria-label={uiText("client.composer.projectName")} placeholder={uiText("client.composer.projectName")} value={name} maxLength={120} disabled={busy}
+      aria-label={uiText("client.composer.projectName")} placeholder={uiText("client.composer.projectName")}
+      value={name} maxLength={PROJECT_NAME_LIMIT} disabled={busy}
       onChange={(event) => setName(event.target.value)} onPressEnter={confirm} />
     <div className={styles.label}>{uiText("client.composer.sourceFolder")}</div>
     {isDesktopApp ? <button ref={folder} type="button" className={styles.folder} disabled={busy}

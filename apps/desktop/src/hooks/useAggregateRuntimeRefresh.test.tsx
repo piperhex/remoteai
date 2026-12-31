@@ -12,6 +12,10 @@ vi.mock("../api/backend", async (original) => ({
   loadProviders: vi.fn(), loadAggregateApis: vi.fn(), loadLocalProxyStatus: vi.fn(),
   subscribeToProviderEvents: vi.fn(() => () => undefined),
 }));
+import { updates } from "../remoteChat/toolFeed.fixture";
+vi.mock("../api/guiToolUpdates", async () => ({
+  watchLocalGuiTool: (await import("../remoteChat/toolFeed.fixture")).initialAndUpdates,
+}));
 const notify = vi.fn();
 const status: LocalProxyStatus = {
   running: true, fastModeEnabled: false, fastModeAvailable: false, address: "127.0.0.1", port: 1234,
@@ -30,7 +34,7 @@ let container: HTMLDivElement;
 function Fixture({ open }: { open: boolean }) {
   const data = useProviderData(notify);
   // Deliberately change the callback identity on every render, as a page caller may do.
-  useAggregateRuntimeRefresh({ active: open, refresh: () => data.load() });
+  useAggregateRuntimeRefresh({ active: open, refresh: next => data.refreshAggregateApis(next) });
   return <output>{JSON.stringify(data.aggregateApis[0]?.memberHealth)}</output>;
 }
 
@@ -61,7 +65,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it("refreshes inactive aggregate health while the manager is open and skips overlapping intervals", async () => {
+it("applies pushed aggregate health while the manager is open without rescanning providers", async () => {
   await render(false);
   expect(backend.loadAggregateApis).toHaveBeenCalledOnce();
   const pending = deferred<AggregateApi[]>();
@@ -77,11 +81,27 @@ it("refreshes inactive aggregate health while the manager is open and skips over
   expect(container.textContent).toContain("coolingDown");
   vi.mocked(backend.loadAggregateApis).mockResolvedValue([aggregate]);
   await advance(2_000);
+  expect(container.textContent).toContain("coolingDown");
+  await act(async () => updates.push("aggregateApis", [aggregate]));
   expect(container.textContent).toContain("healthy");
-  expect(backend.loadAggregateApis).toHaveBeenCalledTimes(3);
+  expect(backend.loadAggregateApis).toHaveBeenCalledTimes(2);
   await render(false);
   await advance(6_000);
-  expect(backend.loadAggregateApis).toHaveBeenCalledTimes(3);
+  expect(backend.loadAggregateApis).toHaveBeenCalledTimes(2);
+});
+
+it("keeps a pushed revision received while the compatibility snapshot is in flight", async () => {
+  await render(false);
+  const pending = deferred<AggregateApi[]>();
+  vi.mocked(backend.loadAggregateApis).mockReturnValueOnce(pending.promise);
+  await render(true);
+  const latest: AggregateApi = { ...aggregate, memberHealth: {
+    a: { state: "coolingDown", consecutiveFailures: 2, retryAfterSeconds: 30 },
+  } };
+  await act(async () => updates.push("aggregateApis", [latest]));
+  await act(async () => pending.resolve([aggregate]));
+  expect(container.textContent).toContain("coolingDown");
+  expect(backend.loadAggregateApis).toHaveBeenCalledTimes(2);
 });
 
 it("preserves the in-flight guard across closing and reopening, then stops on unmount", async () => {
@@ -95,8 +115,8 @@ it("preserves the in-flight guard across closing and reopening, then stops on un
   expect(backend.loadAggregateApis).toHaveBeenCalledTimes(2);
   await act(async () => pending.resolve([aggregate]));
   await advance(2_000);
-  expect(backend.loadAggregateApis).toHaveBeenCalledTimes(3);
+  expect(backend.loadAggregateApis).toHaveBeenCalledTimes(2);
   await act(async () => root.render(null));
   await advance(6_000);
-  expect(backend.loadAggregateApis).toHaveBeenCalledTimes(3);
+  expect(backend.loadAggregateApis).toHaveBeenCalledTimes(2);
 });

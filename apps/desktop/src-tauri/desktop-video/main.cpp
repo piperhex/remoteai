@@ -26,7 +26,7 @@ Config parse(int argc, char** argv) {
     const std::string_view codec = argc == 8 ? argv[7] : "h264";
     if (width < 2 || height < 2 || width > 16384 || height > 16384
         || width * height > 16'777'216 || width % 2 || height % 2
-        || fps < 1 || fps > 144 || bitrate < 200'000 || bitrate > 32'000'000 || monitor == 0
+        || fps < 1 || fps > 144 || bitrate < 200'000 || bitrate > 64'000'000 || monitor == 0
         || (backend != "gpu" && backend != "gdi" && backend != "dxgi" && backend != "gdi-gpu")
         || (codec != "h264" && codec != "h265")) throw std::runtime_error("invalid settings");
     const auto capture = backend == "dxgi" ? CaptureBackend::Dxgi
@@ -42,13 +42,14 @@ template<class Source> void stream_gpu(const Config& config, Encoder& encoder) {
     FrameWait wait;
     for (;;) {
         if (encoder.poll_controls()) {
-            gate.set_fps(encoder.fps()); gate.observe(true); capture.frame_rate(encoder.fps());
+            gate.refresh(encoder.fps());
+            capture.frame_rate(encoder.fps());
         }
         const bool captured = capture.poll(gate);
         const auto now = Clock::now();
         if (captured && gate.due(now)) {
-            encoder.submit(capture.texture().get(), capture.rotation());
-            gate.submitted(now);
+            encoder.submit(capture.texture().get(), gate.regions(), capture.rotation());
+            gate.submitted(now, encoder.tracks_regions());
         }
         encoder.receive();
         wait.until(Clock::now() + std::chrono::milliseconds(1));
@@ -60,20 +61,16 @@ void stream_gdi(const Config& config, Encoder& encoder) {
     capture.open();
     DamageGate gate(config.fps);
     FrameWait wait;
-    auto next = Clock::now();
     for (;;) {
-        if (encoder.poll_controls()) { gate.set_fps(encoder.fps()); gate.observe(true); }
-        const auto interval = std::chrono::nanoseconds(1'000'000'000 / encoder.fps());
+        if (encoder.poll_controls()) gate.refresh(encoder.fps());
         capture.poll(gate);
         const auto now = Clock::now();
         if (gate.due(now)) {
-            encoder.submit(capture);
-            gate.submitted(now);
+            encoder.submit(capture, gate.regions());
+            gate.submitted(now, encoder.tracks_regions());
         }
         encoder.receive();
-        const auto finished = Clock::now();
-        next += interval * ((finished - next) / interval + 1);
-        wait.until(next);
+        wait.until(gate.next_slot(Clock::now()));
     }
 }
 }

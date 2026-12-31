@@ -9,6 +9,7 @@ const MIB: u64 = 1024 * 1024;
 pub(super) enum Target {
     Website(Url),
     Html(Url),
+    Pdf(Url),
     Document(Document),
 }
 
@@ -53,6 +54,7 @@ fn local(path: PathBuf) -> Option<Target> {
         "rmind" => 128 * MIB,
         "xlsx" => 50 * MIB,
         "html" | "htm" => return Url::from_file_path(path).ok().map(Target::Html),
+        "pdf" => return Url::from_file_path(path).ok().map(Target::Pdf),
         _ => return None,
     };
     Some(Target::Document(Document { path, limit }))

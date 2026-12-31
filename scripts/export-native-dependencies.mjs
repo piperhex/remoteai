@@ -4,7 +4,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inspectSourceBoundaries } from '../shared/scripts/source-boundaries.mjs';
+import { noteEditorSources } from '../shared/scripts/build-note-editor.mjs';
 import { exportEditor } from '../packages/xlsx-viewer/scripts/build.mjs';
+import { exportPpt } from '../packages/ppt/scripts/build.mjs';
 import { exportEditor as exportBoardEditor } from '../packages/excalidraw/scripts/build.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -18,14 +20,10 @@ const pending = new Set([
   'shared/dependencies.json',
   'apps/desktop/src-tauri/icons/32x32.png', 'apps/desktop/src-tauri/icons/128x128.png',
   'shared/localization/testLocale.ts', 'shared/project-browser/nativeEntry.tsx',
+  'shared/git/native/entry.tsx', 'shared/appearance/fontSizePlugin.ts',
   'shared/lounge/nativeDocumentEntry.tsx', 'shared/file-preview/nativeHtmlPreparation.ts',
   'shared/remote-desktop/ime.ts', 'shared/chat/touchTextSelection.ts',
-  'shared/notes/editor.js', 'shared/notes/editor.css',
-  'shared/notes/editorShortcuts.js', 'shared/notes/editorFormatting.js',
-  'shared/notes/editorIndent.js', 'shared/notes/editorLinks.js',
-  'shared/notes/tableMarkdown.js', 'shared/notes/editorTables.js',
-  'shared/notes/tableToolbar.js', 'shared/notes/tableToolbar.css',
-  'shared/notes/tablePopup.js', 'shared/notes/tablePopup.css',
+  ...noteEditorSources,
   'shared/scripts/build-note-editor.mjs',
   'shared/terminal/theme.ts', 'shared/terminal/grid.ts', 'shared/terminal/webview.js', 'shared/terminal/webviewTouch.js',
 ]);
@@ -83,7 +81,8 @@ function copy(relative) {
   if (!contents.includes(0)) contents = Buffer.from(contents.toString('utf8').replaceAll('\r\n', '\n'));
   files[relative] = hash(contents);
   fs.mkdirSync(path.dirname(target), { recursive: true });
-  fs.writeFileSync(target, contents);
+  // A note editor update should not invalidate the native Rust build by touching unchanged sources.
+  if (!fs.existsSync(target) || !contents.equals(fs.readFileSync(target))) fs.writeFileSync(target, contents);
   return contents.toString('utf8');
 }
 
@@ -111,11 +110,12 @@ writeJson(path.join(vendor, 'package.json'), {
     .filter(([name]) => name.startsWith('@types/'))),
 });
 const workbookEditor = await exportEditor(vendor, files);
+const ppt = await exportPpt(vendor, files);
 const excalidraw = await exportBoardEditor(vendor, files);
 writeJson(path.join(vendor, 'source-lock.json'), {
   repository: 'https://github.com/piperhex/remoteai.git', revision: git(['rev-parse', 'HEAD']),
   sharedSource: { repository: 'https://github.com/piperhex/remoteai-shared.git',
-    revision: git(['rev-parse', 'HEAD'], path.join(root, 'shared')) }, i18n, workbookEditor, excalidraw, files,
+    revision: git(['rev-parse', 'HEAD'], path.join(root, 'shared')) }, i18n, workbookEditor, ppt, excalidraw, files,
 });
 for (const relative of Object.keys(previous)) {
   const target = path.resolve(vendor, relative);

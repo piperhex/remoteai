@@ -5,13 +5,15 @@ import { conversation } from '../../../shared/conversation/events';
 import { ChatComposer } from '../../../shared/remote-chat/views/ChatComposer';
 import type { ComposerProps } from '../../../shared/remote-chat/views/composerProps';
 import { invoke } from '../src/api/backend';
+import { watchLocalGuiTool } from '../src/api/guiToolUpdates';
+import { withGuiToolWatch } from '../../../shared/remote-chat/toolUpdates';
 import { initialSettings, settingsFixture } from '../../../shared/remote-chat/testing/settingsFixture';
 import type { GuiState } from '../../../shared/conversation/types';
 import { DesktopUsageContext } from '../../../shared/chat/DesktopUsageContext';
 import { useVisibleChatUsage } from '../../../shared/remote-chat/views/useVisibleChatUsage';
 import { QuotaAccountFixture } from './quota-account-fixture';
 
-export const readQuota = () => invoke('codex_gui_usage_summary');
+export const readQuota = withGuiToolWatch(() => invoke('codex_gui_usage_summary'), watchLocalGuiTool);
 const noop = () => {};
 const controller = new GuiController();
 const thread = { id: 'quota-preview', cwd: '', preview: '', updatedAt: 1, turns: [] };
@@ -29,7 +31,7 @@ const remoteProps: ComposerProps = {
   active: true, ready: true, sending: false, running: false, settingsBusy: false, settingsError: '',
   compacting: false, compactReason: null, cwd: '',
   updateSettings: async () => {}, interrupt: async () => {}, compact: async () => true, send: async () => true,
-  goals: { load: async () => {}, clear: async () => true },
+  goalBusy: false, goals: { load: async () => {}, clear: async () => true },
   catalog: { skills: [], loaded: true, loading: false, error: '', refresh: noop },
   loadFiles: async () => ({ directory: '', parent: null, entries: [], truncated: false }),
   loadCatalog: async () => ({ data: [], plugins: [] }),

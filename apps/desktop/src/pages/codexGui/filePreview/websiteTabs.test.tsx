@@ -154,6 +154,45 @@ it('closes batches atomically, releases resources once and cancels pending navig
   expect(release).toHaveBeenCalledOnce();
 });
 
+it('keeps edited attachments open until discard is approved for reload, navigation and batch close', async () => {
+  let approve!: () => void;
+  const beforeDiscard = vi.fn((action: () => void) => { approve = action; });
+  const first = { key: 'deck', title: 'deck.pptx', url: 'file:///deck.pptx', render: () => null,
+    beforeDiscard, release: vi.fn() };
+  const second = { key: 'other', title: 'other.png', url: 'file:///other.png', render: () => null, release: vi.fn() };
+  await act(async () => { tabs.openResource(first); tabs.openResource(second); });
+  const ids = tabs.tabs.map(tab => tab.id);
+  await act(async () => tabs.onAction(ids[0], 'reload'));
+  expect(tabs.commands[ids[0]]).toBeUndefined();
+  await act(async () => tabs.onNavigate(ids[0], 'https://example.test'));
+  expect(resolves.size).toBe(0);
+  const after = vi.fn();
+  await act(async () => tabs.onCloseTabs(ids, after));
+  expect(beforeDiscard).toHaveBeenCalledTimes(3);
+  expect(tabs.tabs).toHaveLength(2);
+  expect(after).not.toHaveBeenCalled();
+  await act(async () => approve());
+  expect(tabs.tabs).toEqual([]);
+  expect(first.release).toHaveBeenCalledOnce(); expect(second.release).toHaveBeenCalledOnce();
+  expect(after).toHaveBeenCalledOnce();
+});
+
+it('opens a new attachment tab when the old tab contains an edited local file', async () => {
+  const attachment = { key: 'deck', title: 'deck.pptx', url: 'file:///deck.pptx', render: () => null };
+  await act(async () => tabs.openResource(attachment));
+  const id = tabs.activeId;
+  const local = { url: new URL('file:///local.pptx'), name: 'local.pptx', path: '/local.pptx', beforeDiscard: vi.fn() };
+  await act(async () => tabs.onOpenFile(id, local));
+  await act(async () => tabs.openResource({ ...attachment }));
+  const next = tabs.activeId;
+  expect(next).not.toBe(id);
+  expect(tabs.tabs.map(tab => tab.url)).toEqual([local.url.href, attachment.url]);
+  expect(local.beforeDiscard).not.toHaveBeenCalled();
+  await act(async () => tabs.openResource({ ...attachment }));
+  expect(tabs.activeId).toBe(next);
+  expect(tabs.tabs).toHaveLength(2);
+});
+
 it('parks a native tab only after its previous placement has completed', async () => {
   let finish!: () => void;
   vi.mocked(invoke).mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));

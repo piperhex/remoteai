@@ -4,8 +4,11 @@ import { expect, test, type Page, type Locator } from '@playwright/test';
 import type { BrowserHostMessage, BrowserSettings } from '../../../shared/project-browser/nativeBridge';
 import { browserRequest, browserRoot } from './project-browser-fixture';
 import { longPress } from './project-browser-touch';
+import { timelineFixture } from './git-timeline-fixture';
 
 const require = createRequire(import.meta.url);
+const { createAsyncGitFixture } = require('../../../shared/remote-chat/testing/gitFixture') as
+  typeof import('../../../shared/remote-chat/testing/gitFixture');
 const { handleBrowserRequest } = require('../../../shared/project-browser/nativeBridge') as
   typeof import('../../../shared/project-browser/nativeBridge');
 const { createProjectBrowserClient } = require('../../../shared/project-browser/protocol') as
@@ -17,6 +20,7 @@ test.describe.configure({ timeout: 90_000 });
 async function nativeBrowser(page: Page) {
   const html = readFileSync(new URL('../../native/assets/project-browser.html', import.meta.url), 'utf8');
   const client = createProjectBrowserClient(browserRequest);
+  client.timeline = timelineFixture(createAsyncGitFixture());
   const settings: BrowserSettings = { type: 'settings', cwd: browserRoot, connected: true, labels: {}, theme: {},
     autoSaveDelay: 0, language: 'zh', capabilities: { reference: false, quoteSelection: false, blame: true } };
   const emit = (message: BrowserHostMessage) => page.evaluate(value => window.projectBrowserMessage(value), message);
@@ -46,6 +50,43 @@ async function swipeGutter(page: Page, target: Locator) {
 }
 
 for (const mode of ['native', 'mobile web']) {
+  test(`${mode}: review a revision from Blame and undo a line rollback on touch`, async ({ page }, info) => {
+    const errors: string[] = [];
+    page.on('pageerror', error => errors.push(error.message));
+    if (mode === 'native') await nativeBrowser(page);
+    else {
+      await page.goto('/e2e/workspace-drawer-harness.html?mode=web&workflows&font=14');
+      await page.getByRole('button', { name: '文件浏览', exact: true }).tap();
+    }
+    const file = page.getByRole('treeitem', { name: 'notes.txt', exact: true });
+    await longPress(page, file);
+    await page.getByRole('menuitem', { name: '文件历史', exact: true }).tap();
+    const history = page.getByRole('dialog', { name: '文件历史', exact: true });
+    await expect(history).toContainText('更新项目说明');
+    await history.getByRole('button', { name: '关闭', exact: true }).tap();
+    await file.tap();
+    const editor = page.getByRole('tabpanel', { name: 'notes.txt', exact: true });
+    await editor.getByRole('button', { name: '显示 Git Blame', exact: true }).tap();
+    const marker = editor.locator('.pf-blame-label').first();
+    await expect(marker).toContainText('Alice');
+    await longPress(page, marker, '关闭 Git Blame 批注');
+    await page.getByRole('menuitem', { name: '查看提交 11111111', exact: true }).tap();
+    await expect(history.locator('pre')).toContainText('Project notes');
+    await history.getByRole('button', { name: '查看上一版本' }).tap();
+    await expect(history.locator('pre')).toHaveText('old note');
+    const name = mode === 'native' ? 'native-phone' : 'web-phone';
+    await page.screenshot({ path: info.outputPath(name + '-touch-history.png'), caret: 'initial' });
+    await history.getByRole('button', { name: '关闭', exact: true }).tap();
+    await editor.getByRole('button', { name: '显示行改动', exact: true }).tap();
+    await expect(editor.locator('.pf-previous-code')).toHaveText('Earlier notes');
+    await page.screenshot({ path: info.outputPath(name + '-touch-lines.png'), caret: 'initial' });
+    await editor.getByRole('button', { name: '回退这处改动', exact: true }).tap();
+    await expect(editor.locator('.cm-content')).toContainText('Earlier notes');
+    await editor.getByRole('button', { name: '撤销', exact: true }).tap();
+    await expect(editor.locator('.cm-content')).toContainText('Project notes');
+    expect(errors).toEqual([]);
+  });
+
   test(`${mode}: long press opens and closes blame without folding or trapping scrolling`, async ({ page }, info) => {
     const errors: string[] = [];
     page.on('pageerror', error => errors.push(error.message));

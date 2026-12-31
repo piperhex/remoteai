@@ -80,6 +80,38 @@ it('cancels the capacity countdown before a manual retry so it cannot submit aga
   expect(vi.mocked(guiApi.request).mock.calls.filter(([request]) => request.operation === 'send')).toHaveLength(1);
 });
 
+it('lets the host own the connection timer and scopes cancellation to one error', async () => {
+  vi.useFakeTimers();
+  const threadId = 'one';
+  const turnId = 'socket';
+  const errorId = 'failure';
+  const retryAtMs = Date.now() + 3000;
+  const live = { threadId, turnId, errorId, retryAtMs };
+  const error = { eventId: errorId, message: 'client.proxyWebSocket.interrupted' };
+  receive({ method: 'turn/started', params: { threadId, turn: { id: turnId, status: 'inProgress', items: [] } } });
+  receive({ method: 'error', params: { threadId, turnId, willRetry: false, error } });
+  receive({ method: 'turn/completed', params: { threadId, turn: {
+    id: turnId, status: 'failed', items: [], error, connectionRetry: { errorId, retryAtMs, attempt: 2 },
+  } } });
+  const current = () => conversationRetryState(controller.getSnapshot()).target;
+  expect(current()).toEqual(live);
+  const clear = (errorId: string) => receive({
+    method: 'turn/connectionRetry/cleared', params: { threadId, turnId, errorId },
+  });
+  clear('stale');
+  expect(current()).toEqual(live);
+  expect(await retryConversation(controller, { threadId, turnId })).toBe(false);
+  vi.mocked(guiApi.request).mockResolvedValueOnce(true);
+  expect(await retryConversation(controller, live, true)).toBe(true);
+  expect(guiApi.request).toHaveBeenCalledWith({ operation: 'retryStream', threadId, turnId, errorId, cancel: true });
+  clear(errorId);
+  expect(current()).toEqual({ threadId, turnId });
+  expect(await retryConversation(controller, live)).toBe(false);
+  expect(await retryConversation(controller, { threadId, turnId }, true)).toBe(false);
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(guiApi.request).not.toHaveBeenCalledWith(expect.objectContaining({ operation: 'send' }));
+});
+
 it.each<Partial<GuiState>>([{ sending: true }, { connection: 'offline' }, { archived: true },
   { compacting: 'one' }, { workspaceBusy: true }, { modelSettingsLoading: true }])(
   'blocks retry while busy: %j', patch => {

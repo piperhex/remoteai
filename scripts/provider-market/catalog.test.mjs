@@ -4,7 +4,7 @@ import test from 'node:test';
 import { convertPreset, isThirdParty } from './build-cc-switch.mjs';
 import { planImport } from './publish-catalog.mjs';
 
-const catalog = JSON.parse(readFileSync(new URL('../../docs/provider-market/cc-switch-codex.json', import.meta.url)));
+const catalog = JSON.parse(readFileSync(new URL('./cc-switch-codex.json', import.meta.url)));
 const entries = catalog.entries;
 
 test('the source snapshot covers 79 platform families and all 84 configurations', () => {

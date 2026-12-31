@@ -11,12 +11,17 @@ pub(crate) enum ProjectCommand {
     NpmBuild,
     NpmLint,
     NpmTest,
+    NpmFormatCheck,
+    NpmFormat,
     CargoBuild,
     CargoLint,
     CargoTest,
+    CargoFormatCheck,
+    CargoFormat,
     GoBuild,
     GoLint,
     GoTest,
+    GoFormat,
 }
 
 impl ProjectCommand {
@@ -24,6 +29,8 @@ impl ProjectCommand {
         match kind {
             "build" => Self::NpmBuild,
             "lint" => Self::NpmLint,
+            "format:check" => Self::NpmFormatCheck,
+            "format" => Self::NpmFormat,
             _ => Self::NpmTest,
         }
     }
@@ -38,6 +45,11 @@ impl ProjectCommand {
             Self::GoBuild => "go build ./...",
             Self::GoLint => "go vet ./...",
             Self::GoTest => "go test ./...",
+            Self::NpmFormatCheck => "npm run format:check",
+            Self::NpmFormat => "npm run format",
+            Self::CargoFormatCheck => "cargo fmt --all -- --check",
+            Self::CargoFormat => "cargo fmt --all",
+            Self::GoFormat => "go fmt ./...",
         }
     }
 }
@@ -55,7 +67,7 @@ pub(crate) async fn run(cwd: &Path, command: ProjectCommand) -> Result<CheckOutp
         shell: Shell::Auto,
         timeout_seconds: 1800,
     };
-    let result = executor::execute_prevalidated(request, || true).await?;
+    let result = executor::execute_check(request).await?;
     let mut output = format!("{}\n{}", result.stdout, result.stderr);
     if result.truncated {
         output.push_str("\n输出较长，已省略后续内容。");

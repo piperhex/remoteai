@@ -285,6 +285,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "uuid",
+ "windows-sys",
  "zip",
 ]
 

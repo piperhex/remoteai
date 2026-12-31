@@ -1,4 +1,5 @@
 #include "video.hpp"
+#include "duplication_damage.hpp"
 #include <string>
 
 namespace desktop {
@@ -50,7 +51,7 @@ DxgiCapture::DxgiCapture(ID3D11Device* gpu, const Config& config) {
     orientation = description.Rotation;
 }
 
-void DxgiCapture::copy(ID3D11Texture2D* source) {
+Extent DxgiCapture::copy(ID3D11Texture2D* source) {
     D3D11_TEXTURE2D_DESC description{}, previous{};
     source->GetDesc(&description);
     if (latest) latest->GetDesc(&previous);
@@ -65,6 +66,7 @@ void DxgiCapture::copy(ID3D11Texture2D* source) {
     }
     // Own the texture before ReleaseFrame; later idle refreshes must not read a released desktop surface.
     context->CopyResource(latest.get(), source);
+    return {static_cast<int>(description.Width), static_cast<int>(description.Height)};
 }
 
 bool DxgiCapture::poll(DamageGate& gate) {
@@ -75,9 +77,9 @@ bool DxgiCapture::poll(DamageGate& gate) {
     // Access loss exits this helper. The service reopens the active desktop and refreshes monitor dimensions.
     winrt::check_hresult(result);
     AcquiredFrame acquired{duplication.get()};
-    const bool changed = information.LastPresentTime.QuadPart != 0 || !latest;
-    if (changed) copy(resource.as<ID3D11Texture2D>().get());
-    gate.observe(changed);
-    return static_cast<bool>(latest);
+    if (information.LastPresentTime.QuadPart == 0 && latest) return true;
+    const auto size = copy(resource.as<ID3D11Texture2D>().get());
+    observe_duplication(*duplication.get(), gate, {size, orientation}, information.TotalMetadataBufferSize);
+    return true;
 }
 }

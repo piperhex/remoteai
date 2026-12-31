@@ -19,6 +19,15 @@ SilentInstall silent
   ${EndIf}
 !macroend
 
+!macro CheckMissing key name
+  ClearErrors
+  ReadRegStr $0 SHCTX "${CSW_ASSOC_ROOT}\${key}" "${name}"
+  ${Unless} ${Errors}
+    SetErrorLevel ${__LINE__}
+    Quit
+  ${EndUnless}
+!macroend
+
 !macro CheckFile ext progId
   !insertmacro Check "Classes\.${ext}\OpenWithProgids" "RemoteAI.${progId}" ""
   !insertmacro Check "Clients\StartMenuInternet\RemoteAI\Capabilities\FileAssociations" ".${ext}" "RemoteAI.${progId}"
@@ -30,6 +39,8 @@ Section
   StrCpy $INSTDIR "@directory@\Remote AI"
   WriteRegStr SHCTX "${CSW_ASSOC_ROOT}\Classes\.md" "" "Other.Markdown"
   WriteRegStr SHCTX "${CSW_ASSOC_ROOT}\Classes\.md\OpenWithProgids" "Other.Markdown" ""
+  WriteRegStr SHCTX "${CSW_ASSOC_ROOT}\Classes\.pdf" "" "Other.PDF"
+  WriteRegStr SHCTX "${CSW_ASSOC_ROOT}\Classes\.pdf\OpenWithProgids" "Other.PDF" ""
   WriteRegStr SHCTX "${CSW_ASSOC_ROOT}\Classes\https\shell\open\command" "" "Other.Browser"
   !insertmacro CswRegisterAssociations
   !insertmacro CheckFile md Markdown
@@ -38,6 +49,8 @@ Section
   !insertmacro CheckFile xlsx Workbook
   !insertmacro CheckFile html HTML
   !insertmacro CheckFile htm HTML
+  !insertmacro CheckFile pdf PDF
+  !insertmacro Check "Classes\.pdf" "" "Other.PDF"
   !insertmacro Check "Classes\RemoteAI.URL\shell\open\command" "" '"$INSTDIR\csw.exe" --open-url "%1"'
   !insertmacro Check "Classes\RemoteAI.URL" "URL Protocol" ""
   !insertmacro Check "RegisteredApplications" "Remote AI" "${CSW_ASSOC_ROOT}\Clients\StartMenuInternet\RemoteAI\Capabilities"
@@ -49,20 +62,15 @@ Section
   !insertmacro CswUnregisterAssociations
   StrCpy $INSTDIR "@directory@\Remote AI"
   !insertmacro CheckFile md Markdown
+  !insertmacro CheckFile pdf PDF
   !insertmacro CswUnregisterAssociations
   !insertmacro Check "Classes\.md" "" "Other.Markdown"
   !insertmacro Check "Classes\.md\OpenWithProgids" "Other.Markdown" ""
+  !insertmacro Check "Classes\.pdf" "" "Other.PDF"
+  !insertmacro Check "Classes\.pdf\OpenWithProgids" "Other.PDF" ""
   !insertmacro Check "Classes\https\shell\open\command" "" "Other.Browser"
-  ClearErrors
-  ReadRegStr $0 SHCTX "${CSW_ASSOC_ROOT}\RegisteredApplications" "Remote AI"
-  ${Unless} ${Errors}
-    SetErrorLevel 2
-    Quit
-  ${EndUnless}
-  ClearErrors
-  ReadRegStr $0 SHCTX "${CSW_ASSOC_ROOT}\Classes\.md\OpenWithProgids" "RemoteAI.Markdown"
-  ${Unless} ${Errors}
-    SetErrorLevel 3
-    Quit
-  ${EndUnless}
+  !insertmacro CheckMissing "RegisteredApplications" "Remote AI"
+  !insertmacro CheckMissing "Classes\.md\OpenWithProgids" "RemoteAI.Markdown"
+  !insertmacro CheckMissing "Classes\.pdf\OpenWithProgids" "RemoteAI.PDF"
+  !insertmacro CheckMissing "Classes\RemoteAI.PDF\shell\open\command" ""
 SectionEnd

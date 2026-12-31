@@ -1,4 +1,6 @@
 import { type ReactNode, useState } from "react";
+import { CircleHelp } from "lucide-react";
+import { NoMatchingSettings, SettingsSearch, useSettingsSearch } from "../../../../../shared/appearance/SettingsSearch";
 import {
   AppearanceSettingsCards,
   PrivacySettingsCards,
@@ -48,16 +50,38 @@ const SETTINGS_SECTIONS = [
   "storage",
 ] as const;
 
-export function SettingsGroupsNav({ t }: Pick<SettingsPageProps, "t">) {
-  return (
-    <nav className="settings-groups-nav" aria-label={t("settings.sections.navigation")}>
-      {SETTINGS_SECTIONS.map((section) => (
-        <a key={section} href={`#settings-${section}`}>
-          {t(`settings.sections.${section}.title`)}
-        </a>
-      ))}
-    </nav>
-  );
+type PageProps = SettingsPageProps & { onHelp: () => void };
+
+function SettingsLayout({ children, cleanupOpen, onHelp, t }: Pick<PageProps, 'cleanupOpen' | 'onHelp' | 't'>
+  & { children: ReactNode }) {
+  const search = useSettingsSearch('.settings-group-cards > *, .cloud-account-identity', !cleanupOpen);
+  const sections = SETTINGS_SECTIONS.filter(id => !search.results || search.results.ids.includes(`settings-${id}`));
+  const changeQuery = (value: string) => {
+    search.setQuery(value);
+    search.root.current?.closest('main')?.scrollTo(0, 0);
+  };
+
+  return <>
+    <header data-tauri-drag-region className="topbar settings-topbar">
+      <h1>{t('topbar.settings')}</h1>
+      {!cleanupOpen && <SettingsSearch value={search.query} onChange={changeQuery} t={uiText} />}
+      <button type="button" className="refresh-all settings-help-button" onClick={onHelp}>
+        <CircleHelp size={17} />{t('help.open')}
+      </button>
+      {!cleanupOpen && sections.length > 0 && <nav className="settings-groups-nav"
+        aria-label={t('settings.sections.navigation')}>
+        {sections.map(section => <a key={section} href={`#settings-${section}`} onClick={event => {
+          const header = event.currentTarget.closest('header');
+          const target = document.getElementById(`settings-${section}`);
+          if (target && header) target.style.scrollMarginTop = `${header.offsetHeight + 16}px`;
+        }}>{t(`settings.sections.${section}.title`)}</a>)}
+      </nav>}
+    </header>
+    {cleanupOpen ? children : <div className={`${styles.styleScope} settings-page`} ref={search.root}>
+      {children}
+    </div>}
+    {!cleanupOpen && search.results?.count === 0 && <NoMatchingSettings t={uiText} />}
+  </>;
 }
 
 function SettingsSection({ children, description, id, title }: SettingsSectionProps) {
@@ -72,15 +96,21 @@ function SettingsSection({ children, description, id, title }: SettingsSectionPr
   );
 }
 
-export function SettingsPage(settings: SettingsPageProps) {
+export function SettingsPage(settings: PageProps) {
+  return <SettingsLayout t={settings.t} onHelp={settings.onHelp} cleanupOpen={settings.cleanupOpen}>
+    {settings.cleanupOpen ? <>
+      <CleanupPage service={localCleanup} t={uiText} onBack={() => settings.onCleanupOpenChange(false)} />
+      {hasLocalBackend && <ProxyHistoryCleanup t={settings.t} onBackToProxy={settings.onBackToProxy} />}
+      {isDesktopApp && <PreviousHomesCleanup t={settings.t} />}
+    </> : <SettingsCards {...settings} />}
+  </SettingsLayout>;
+}
+
+function SettingsCards(settings: SettingsPageProps) {
   const [bubbleStyleModalOpen, setBubbleStyleModalOpen] = useState(false);
-  if (settings.cleanupOpen) return <><CleanupPage service={localCleanup} t={uiText}
-    onBack={() => settings.onCleanupOpenChange(false)} />
-    {hasLocalBackend && <ProxyHistoryCleanup t={settings.t} onBackToProxy={settings.onBackToProxy} />}
-    {isDesktopApp && <PreviousHomesCleanup t={settings.t} />}</>;
 
   return (
-    <div className={`${styles.styleScope} settings-page`}>
+    <>
       {settings.cloudIdentity}
       <SettingsSection id="settings-appearance"
         title={settings.t("settings.sections.appearance.title")}
@@ -128,6 +158,6 @@ export function SettingsPage(settings: SettingsPageProps) {
         <StorageSettingsCards settings={settings} />
         <CleanupSettingsCard onOpen={() => settings.onCleanupOpenChange(true)} />
       </SettingsSection>
-    </div>
+    </>
   );
 }

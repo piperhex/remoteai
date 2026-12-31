@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { delimiter, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { homedir } from 'node:os';
-import { createPaseoClient, type PaseoClient } from '@getpaseo/client';
+import { createSessionClient, type SessionClient } from './sessionClient';
 import { cliVersion, managedCommand, CLI_PACKAGES } from './version';
 import { installPackages } from './npm';
 import { AccountBridge } from './bridge';
@@ -27,9 +27,9 @@ export class CliRuntime {
   private installing?: Promise<void>;
   private progress?: InstallationProgress;
   private failures = new Map<ExternalEngine, string>();
-  private connecting?: Promise<PaseoClient>;
+  private connecting?: Promise<SessionClient>;
   private daemon?: Daemon;
-  private client?: PaseoClient;
+  private client?: SessionClient;
   private bridge?: Promise<AccountBridge>;
   private versions = new Map<ExternalEngine, { value: string; checkedAt: number }>();
   constructor(readonly root: string, private changed: () => void) {
@@ -93,7 +93,7 @@ export class CliRuntime {
     return await import(pathToFileURL(entry).href) as ServerModule;
   }
 
-  connect(): Promise<PaseoClient> {
+  connect(): Promise<SessionClient> {
     return this.connecting ??= this.start().catch(async error => {
       try { await this.release(); }
       catch (cleanupError) { console.error('CLI runtime startup cleanup failed', cleanupError); }
@@ -145,7 +145,7 @@ export class CliRuntime {
     await this.daemon.start();
     const port = this.daemon.getListenTarget()?.port;
     if (!port) throw new Error('client.cliGui.connectionFailed');
-    this.client = createPaseoClient({ url: `ws://127.0.0.1:${port}/ws`, password });
+    this.client = createSessionClient(port, password);
     await this.client.connect();
     return this.client;
   }

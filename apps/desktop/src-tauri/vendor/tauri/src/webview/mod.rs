@@ -150,6 +150,20 @@ pub struct InvokeRequest {
 #[cfg_attr(docsrs, doc(cfg(feature = "wry")))]
 pub struct PlatformWebview(tauri_runtime_wry::Webview);
 
+#[cfg(all(feature = "wry", target_os = "macos"))]
+impl Drop for PlatformWebview {
+  fn drop(&mut self) {
+    use objc2::{rc::Retained, runtime::AnyObject};
+
+    // SAFETY: tauri-runtime-wry 2.11.4 transfers one owned reference for each handle via
+    // Retained::into_raw in WithWebview. Its raw Webview has no destructor. The callback
+    // borrows these handles on the main thread; balance only those three references here.
+    for handle in [self.0.webview, self.0.manager, self.0.ns_window] {
+      unsafe { drop(Retained::<AnyObject>::from_raw(handle.cast())) };
+    }
+  }
+}
+
 #[cfg(feature = "wry")]
 impl PlatformWebview {
   /// Returns [`webkit2gtk::WebView`] handle.

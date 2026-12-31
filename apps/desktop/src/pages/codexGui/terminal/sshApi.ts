@@ -5,7 +5,9 @@ import type { TerminalEvent, TerminalInfo } from '../../../../../../shared/termi
 import { TerminalOutput } from '../../../remoteChat/terminalOutput';
 import { desktopSshProfiles } from '../../../api/sshProfiles';
 import { hasLocalBackend, isHostedWebApp } from '../../../../../../shared/platform/localBackend';
-import { openHostedTerminal, terminalInvoke, sshToolInvoke, closeHostedTerminal } from './hostedTransport';
+import { openHostedTerminal, terminalInvoke, sshToolInvoke, closeHostedTerminal, watchHostedSsh } from './hostedTransport';
+import { withGuiToolWatch } from '../../../../../../shared/remote-chat/toolUpdates';
+import { watchLocalGuiTool } from '../../../api/guiToolUpdates';
 
 interface Attachment { output: TerminalOutput; listener?: (event: TerminalEvent) => void }
 const attachments = new Map<string, Attachment>();
@@ -17,7 +19,12 @@ export function openNativeSsh(request: SshConnect, onEvent: (event: TerminalEven
   return invoke<TerminalInfo>('codex_gui_ssh_open', { request, onEvent: channel });
 }
 export const probeSsh = (endpoint: SshEndpoint) => sshToolInvoke<string>('codex_gui_ssh_probe', { endpoint });
-export const monitorSsh = (id: string) => terminalInvoke<ServerSample>('codex_gui_ssh_monitor', { id });
+export const monitorSsh = withGuiToolWatch(
+  (id: string) => terminalInvoke<ServerSample>('codex_gui_ssh_monitor', { id }),
+  (input, receive, unavailable) => isHostedWebApp
+    ? watchHostedSsh(String(input.id), receive, unavailable)
+    : watchLocalGuiTool({ operation: 'guiLocalSshMonitor', id: input.id }, receive, unavailable),
+);
 export const ensureSshX11 = (options: SshX11) => sshToolInvoke<void>('codex_gui_ssh_ensure_x11', { options });
 export const sshFiles = (id: string, request: SshFileAction) =>
   terminalInvoke<SshFileReply>('codex_gui_ssh_files', { id, request });

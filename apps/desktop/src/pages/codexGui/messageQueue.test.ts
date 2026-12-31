@@ -40,6 +40,23 @@ beforeEach(async () => {
 });
 afterEach(() => { controller.dispose(); localStorage.clear(); });
 
+it("keeps implementation instructions in a separate turn after a queued plan", async () => {
+  const plan = { text: "Design the form", images: [], skills: [] };
+  const implement = { ...plan, text: "Implement it" };
+  controller.queue.enqueue(thread.id, { ...plan, planMode: true });
+  controller.queue.enqueue(thread.id, { ...implement, planMode: false });
+  await finish();
+  const batches = () => vi.mocked(guiApi.request).mock.calls.map(([request]) => request)
+    .filter(request => request.operation === "sendBatch");
+  expect(batches()).toEqual([expect.objectContaining({ planMode: true, messages: [plan] })]);
+  expect(messages()).toMatchObject([{ planMode: false, text: implement.text }]);
+  receive({ method: "turn/completed", params: { threadId: thread.id,
+    turn: { id: "batch", status: "completed", items: [] } } });
+  await settle();
+  expect(batches()[1]).toMatchObject({ planMode: false, messages: [implement] });
+  expect(messages()).toHaveLength(0);
+});
+
 it("replays the original once when two clients queue a continuation of the same empty interrupted turn", async () => {
   const empty = { id: "live", status: "interrupted", items: [] };
   const input = { text: "Compare the charts", images: ["data:image/png;base64,QQ=="], skills: [] };
@@ -201,6 +218,19 @@ it("prevents reordering a dispatched message or moving another message across it
   resume({ thread });
   await settle();
   expect(messages().map((item) => item.text)).toEqual(["waiting"]);
+});
+
+it("forgets drained queues across more than 1000 conversations while preserving pending messages", async () => {
+  await controller.send("keep", []);
+  const [waiting] = messages();
+  for (let index = 0; index < 1001; index++) {
+    const id = `other-${index}`;
+    controller.queue.enqueue(id, { text: "temporary", images: [], skills: [] });
+    controller.queue.remove(id, controller.getSnapshot().queued[id][0].id);
+  }
+  expect(controller.getSnapshot().queued).toEqual({ one: [waiting] });
+  await finish();
+  expect(controller.getSnapshot().queued).toEqual({});
 });
 
 it("takes a message out for editing while the remaining queue still sends", async () => {

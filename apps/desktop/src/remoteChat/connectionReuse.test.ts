@@ -42,6 +42,7 @@ class Socket {
 const baseUrl = 'https://test.invalid';
 const authorize = vi.fn(async () => ({ baseUrl, accessToken: 'test' }));
 const reuse = { baseUrl, scope: {}, account: 'account' };
+const RPC_CAPACITY = 128;
 const clients: ChatConnection[] = [];
 type Options = ConstructorParameters<typeof ChatConnection>[0];
 const events = () => ({ mode: vi.fn(), ready: vi.fn(), event: vi.fn(), error: vi.fn(), stage: vi.fn(),
@@ -118,9 +119,15 @@ it('coalesces simultaneous chat and mapping, retains the shared link until the l
   expect(Socket.all).toHaveLength(1);
   expect(wire.links).toHaveLength(1);
   expect(sent()).toHaveLength(1);
-  reply(sent()[0], { ...mappingHandshake, fileBulkV1: true });
+  reply(sent()[0], { ...mappingHandshake, fileBulkV1: true, guiToolWatchV1: true });
   await handshake; await tick();
   expect(mapping.snapshot().ready).toBe(true);
+  expect(chat.client.supportsGuiToolWatch).toBe(true);
+  const accounts = start().client;
+  expect(accounts.supportsGuiToolWatch).toBe(true);
+  expect(sent()).toHaveLength(1);
+  accounts.stop();
+  expect(accounts.supportsGuiToolWatch).toBe(false);
   link.mode('direct');
   expect(chat.handlers.mode).toHaveBeenLastCalledWith('direct');
   expect(chat.handlers.ready).toHaveBeenCalledOnce();
@@ -327,16 +334,22 @@ it('isolates RPC limits and faulty event callbacks across clients', async () => 
   const a = start({ event: () => { throw new Error('consumer failed'); } }), b = start();
   const link = await pair();
   link.mode('direct');
-  const full = Array.from({ length: 32 }, () => a.client.request('request', { operation: 'list' }));
-  await expect(a.client.request('request')).rejects.toThrow();
+  const full = Array.from({ length: RPC_CAPACITY }, () => a.client.request('request', { operation: 'list' }));
+  await expect(a.client.request('request', { operation: 'list' })).rejects.toThrow();
+  expect(sent()).toHaveLength(RPC_CAPACITY);
   const other = b.client.request('request', { operation: 'list' });
+  expect(wire.links).toHaveLength(1);
+  reply(sent()[0], 1);
+  const next = a.client.request('request', { operation: 'viewThread', threadId: 'next' });
+  expect(sent()).toHaveLength(RPC_CAPACITY + 2);
   link.message({ kind: 'event', event: 'delivered' });
   expect(b.handlers.event).toHaveBeenCalledWith('delivered');
   expect(warning).toHaveBeenCalledOnce();
   warning.mockRestore();
-  for (const message of sent()) reply(message, 1);
+  for (const message of sent().slice(1)) reply(message, 1);
   await expect(other).resolves.toBe(1);
-  await expect(Promise.all(full)).resolves.toHaveLength(32);
+  await expect(next).resolves.toBe(1);
+  await expect(Promise.all(full)).resolves.toHaveLength(RPC_CAPACITY);
 });
 
 it('does not cache unversioned stream capabilities and permits a fresh handshake', async () => {
@@ -357,17 +370,17 @@ it('does not cache unversioned stream capabilities and permits a fresh handshake
 it('keeps chat initialization available even when stream control is saturated', async () => {
   const clients = new SessionClients();
   clients.paired('session', wire.send);
-  const streams = Array.from({ length: 32 }, () =>
+  const streams = Array.from({ length: RPC_CAPACITY }, () =>
     clients.streamRequest({ operation: 'guiResourceStream', action: 'close' }));
   await expect(clients.streamRequest({ operation: 'guiResourceStream', action: 'open' })).rejects.toThrow();
   const greeting = clients.connect();
   const requests = sent();
-  expect(requests).toHaveLength(33);
+  expect(requests).toHaveLength(RPC_CAPACITY + 1);
   for (const { id, method } of requests.reverse()) {
     clients.receive({ kind: 'response', id, data: method === 'connect' ? basicChatHandshake : method });
   }
   await expect(greeting).resolves.toEqual(basicChatHandshake);
-  await expect(Promise.all(streams)).resolves.toEqual(Array(32).fill('request'));
+  await expect(Promise.all(streams)).resolves.toEqual(Array(RPC_CAPACITY).fill('request'));
   clients.disconnected();
   expect(vi.getTimerCount()).toBe(0);
 });

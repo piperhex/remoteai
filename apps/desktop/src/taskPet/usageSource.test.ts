@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Account, LocalProxyStatus, Provider, UsageSummary } from '../types';
+import type { Account, LocalProxyStatus, Provider, ProviderBalance, UsageSummary } from '../types';
 import type { PetUsageSource } from '../../../../shared/companionPet/usage';
+import { PET_USAGE_READ, PET_USAGE_REFRESH } from '../../../../shared/companionPet/usage';
+import { GuiToolUpdates, TOOL_WATCH } from '../../../../shared/remote-chat/toolUpdates';
+import { ToolUpdateHost } from '../remoteChat/toolUpdates';
 
 const api = vi.hoisted(() => ({
   isHostedWebApp: false,
@@ -8,6 +11,7 @@ const api = vi.hoisted(() => ({
   loadAccountTokenUsage: vi.fn(), loadProviderTokenUsage: vi.fn(), queryProviderBalance: vi.fn(),
   queryProviderUsage: vi.fn(), refreshAccountUsage: vi.fn(), fetchResetCredits: vi.fn(),
   subscribeToBackendEvents: vi.fn((_change: () => void) => vi.fn()),
+  subscribeToProviderBalance: vi.fn((_id: string, _change: (balance: ProviderBalance) => void) => vi.fn()),
   subscribeToProviderEvents: vi.fn((_change: () => void) => vi.fn()),
   subscribeToTokenUsageChanges: vi.fn((_change: () => void) => vi.fn()), quotaDisplay: vi.fn(),
 }));
@@ -45,7 +49,7 @@ beforeEach(async () => {
   api.queryProviderBalance.mockResolvedValue({ apiAmount: 14.5, apiUnit: 'USD', apiUnlimited: false });
   source = (await import('./usageSource')).desktopPetUsageSource;
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 describe('desktop companion usage source', () => {
   it('reads active official quota and caches display fields without leaking account details', async () => {
@@ -172,15 +176,108 @@ describe('desktop companion usage source', () => {
     unsubscribe?.();
   });
 
-  it('avoids the legacy synthetic event polling when hosted in a browser', async () => {
+  it('subscribes to the real backend event stream when hosted in a browser', async () => {
     api.isHostedWebApp = true;
     vi.resetModules();
     source = (await import('./usageSource')).desktopPetUsageSource;
     const unsubscribe = source.subscribe?.(vi.fn());
-    expect(api.subscribeToBackendEvents).not.toHaveBeenCalled();
-    expect(api.subscribeToProviderEvents).not.toHaveBeenCalled();
-    expect(api.subscribeToTokenUsageChanges).not.toHaveBeenCalled();
+    expect(api.subscribeToBackendEvents).toHaveBeenCalledTimes(1);
+    expect(api.subscribeToProviderEvents).toHaveBeenCalledTimes(1);
+    expect(api.subscribeToTokenUsageChanges).toHaveBeenCalledTimes(1);
     expect(window.addEventListener).toHaveBeenCalledWith('quota-display-preference-changed', expect.any(Function));
     unsubscribe?.();
+  });
+
+  it('uses one source for local and remote viewers, including reconnects and manual refreshes', async () => {
+    vi.useFakeTimers();
+    const local = vi.fn(), remote = vi.fn(), unavailable = vi.fn();
+    const read = vi.fn(async () => source.read());
+    const host: ToolUpdateHost = new ToolUpdateHost(read, async event => client.receive(event.params));
+    const client: GuiToolUpdates = new GuiToolUpdates(async body =>
+      host.handle({ kind: 'request', id: 'pet', method: 'request', body })?.data);
+    const closeLocal = source.subscribe!(local);
+    const closeRemote = client.watch({ operation: PET_USAGE_READ }, remote, unavailable);
+    expect(read).not.toHaveBeenCalled();
+    client.setConnected(true);
+    await vi.dynamicImportSettled();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(remote).toHaveBeenCalledWith(expect.objectContaining({ credits: 2 }));
+    expect(api.subscribeToBackendEvents).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(read).toHaveBeenCalledOnce();
+    expect(api.fetchResetCredits).toHaveBeenCalledOnce();
+    expect(host.handle({ kind: 'request', id: 'invalid', method: 'request', body: {
+      operation: TOOL_WATCH, watchId: 'forged', input: { operation: PET_USAGE_REFRESH },
+    } })?.data).toEqual({ watching: false });
+    api.fetchResetCredits.mockResolvedValue({ credits: [1] });
+    await source.refresh();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(local).toHaveBeenCalledOnce();
+    expect(remote).toHaveBeenLastCalledWith(expect.objectContaining({ credits: 1 }));
+    expect(api.refreshAccountUsage).toHaveBeenCalledOnce();
+    expect(api.fetchResetCredits).toHaveBeenCalledTimes(2);
+    closeLocal();
+    client.setConnected(false);
+    expect(api.subscribeToBackendEvents.mock.results[0].value).toHaveBeenCalledOnce();
+    api.loadAccounts.mockResolvedValue([]);
+    client.setConnected(true);
+    await vi.dynamicImportSettled();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(remote).toHaveBeenLastCalledWith({ kind: 'unavailable' });
+    expect(api.subscribeToBackendEvents).toHaveBeenCalledTimes(2);
+    expect(unavailable).not.toHaveBeenCalled();
+    closeRemote();
+    expect(api.subscribeToBackendEvents.mock.results[1].value).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(read).toHaveBeenCalledTimes(3);
+    host.close();
+  });
+
+  it('keeps the last token event inside the display cache lifetime without requerying balances', async () => {
+    api.loadProviders.mockResolvedValue([createProvider()]);
+    const changed = vi.fn();
+    const stop = source.subscribe!(changed);
+    expect(await source.read()).toMatchObject({ todayTokens: 0 });
+    api.loadProviderTokenUsage.mockResolvedValue([{ providerId: 'provider-a', todayTokens: 5, totalTokens: 15 }]);
+    api.subscribeToTokenUsageChanges.mock.calls[0][0]();
+    expect(changed).toHaveBeenCalledOnce();
+    expect(await source.read()).toMatchObject({ todayTokens: 5, totalTokens: 15 });
+    expect(api.queryProviderBalance).toHaveBeenCalledOnce();
+    stop();
+  });
+
+  it('does not activate a detached pet while its usage source is loading', async () => {
+    const read = vi.fn(async () => source.read());
+    const send = vi.fn(async () => {});
+    const host = new ToolUpdateHost(read, send);
+    host.handle({ kind: 'request', id: 'pet', method: 'request', body: {
+      operation: TOOL_WATCH, watchId: 'short-lived', input: { operation: PET_USAGE_READ },
+    } });
+    host.close();
+    await vi.dynamicImportSettled();
+    expect(read).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+    expect(api.subscribeToBackendEvents).not.toHaveBeenCalled();
+  });
+
+  it('uses pushed balances and ignores late credit updates after switching providers', async () => {
+    api.loadProviders.mockResolvedValue([createProvider()]);
+    const changed = vi.fn();
+    const stop = source.subscribe!(changed);
+    await source.read();
+    const [id, push] = api.subscribeToProviderBalance.mock.calls[0];
+    expect(id).toBe('provider-a');
+    push({ apiAmount: 25, apiUnit: 'USD', apiUnlimited: false } as ProviderBalance);
+    expect(changed).toHaveBeenCalledOnce();
+    expect(await source.read()).toMatchObject({ balance: [{ amount: 25, unit: 'USD' }] });
+    expect(api.queryProviderBalance).toHaveBeenCalledOnce();
+    api.loadProviders.mockResolvedValue([]);
+    api.subscribeToProviderEvents.mock.calls[0][0]();
+    expect(api.subscribeToProviderBalance.mock.results[0].value).toHaveBeenCalledOnce();
+    expect(await source.read()).toMatchObject({ kind: 'quota' });
+    push({ apiAmount: 50, apiUnit: 'USD', apiUnlimited: false } as ProviderBalance);
+    expect(changed).toHaveBeenCalledTimes(2);
+    expect(await source.read()).toMatchObject({ kind: 'quota' });
+    stop();
   });
 });

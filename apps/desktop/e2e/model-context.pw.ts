@@ -12,7 +12,14 @@ for (const width of [1280, 390]) {
       backend.startTurn("a");
       await expect(page.getByRole("button", { name: "停止生成", exact: true })).toBeVisible();
       await page.getByRole("button", { name: "GUI 设置", exact: true }).click();
-      await page.getByRole("tab", { name: "上下文", exact: true }).click();
+      const contextTab = page.getByRole("tab", { name: "上下文", exact: true });
+      if (width === 390) {
+        await page.getByRole("tablist").getByRole("button", { name: "ellipsis" }).hover();
+        await page.getByRole("option", { name: "上下文", exact: true }).click();
+      } else {
+        await contextTab.click();
+      }
+      await expect(contextTab).toHaveAttribute("aria-selected", "true");
       const field = page.getByRole("combobox", { name: "first 上下文容量", exact: true });
       await expect(field).toHaveAttribute("placeholder", "128");
       const beats = Number(await page.getByLabel("刷新次数").textContent());

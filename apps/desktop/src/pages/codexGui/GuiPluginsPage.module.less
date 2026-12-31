@@ -15,7 +15,8 @@
 
   :global(.skills-market-page) { padding: 0; gap: 20px; }
   :global(.skills-market-grid) {
-    grid-template-columns: repeat(auto-fill, minmax(min(205px, 100%), 1fr));
+    --card-width: max(205px, calc(205px * var(--app-font-scale, 1)));
+    grid-template-columns: repeat(auto-fill, minmax(min(var(--card-width), 100%), 1fr));
     gap: 14px;
   }
   :global(.skill-card) { border-radius: 12px; box-shadow: none; }
@@ -26,6 +27,20 @@
   :global(.skill-card-title h3) { font-size: 13px; }
   :global(.skill-card-title button) { width: 24px; height: 24px; }
   :global(.skill-card-body > p) { height: 42px; font-size: 11px; line-height: 1.3; color: var(--muted); }
+  // Keep the complete access explanation visible on built-in plugins at every font size.
+  :global(.skill-card:has(.skill-card-access)) {
+    align-self: stretch;
+    display: flex;
+    flex-direction: column;
+    overflow-wrap: anywhere;
+    :global(.skill-card-body) { display: flex; flex: 1; flex-direction: column; }
+    :global(.skill-card-title h3) { white-space: normal; }
+    :global(.skill-card-body > p) { display: block; height: auto; min-height: 3lh; }
+    :global(.skill-card-meta) { margin-top: auto; flex-wrap: wrap; }
+    :global(.skill-card-meta span) { max-width: 100%; }
+    :global(.official-plugin-actions) { grid-template-columns: repeat(auto-fit, minmax(min(7em, 100%), 1fr)); }
+    button { overflow-wrap: anywhere; }
+  }
   :global(.skill-card-meta) { gap: 6px; }
   :global(.skill-card-preview > div:has(> svg):not(.skill-card-default-preview)) {
     width: 56px; height: 56px; border-radius: 16px;

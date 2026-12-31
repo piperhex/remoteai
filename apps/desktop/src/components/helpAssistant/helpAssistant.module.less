@@ -1,3 +1,5 @@
+// Keep minimized tools clear of the launcher and its shadow at the edge of the desktop.
+:global(body):has(.root) { --app-bottom-right-inset: 60px; }
 .root {
   position: fixed;
   right: max(22px, env(safe-area-inset-right));

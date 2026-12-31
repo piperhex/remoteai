@@ -1,0 +1,315 @@
+// The editor is a separate document. Only the controls scale with the host preference.
+.presentation-tools() {
+  --tool-size: calc(.8125rem * var(--app-font-scale, 1));
+  --tool-label: calc(.75rem * var(--app-font-scale, 1));
+  --tool-bg: var(--pptx-card);
+  --tool-text: var(--pptx-foreground);
+  --tool-accent: var(--pptx-primary);
+  --tool-muted: color-mix(in srgb, var(--presentation-muted) 84%, var(--tool-text));
+  --tool-line: color-mix(in srgb, var(--presentation-muted) 24%, var(--tool-bg));
+  --tool-field: color-mix(in srgb, var(--presentation-muted) 7%, var(--tool-bg));
+  --tool-hover: color-mix(in srgb, var(--tool-accent) 6%, var(--tool-bg));
+  --tool-selected: color-mix(in srgb, var(--tool-accent) 12%, var(--tool-bg));
+  --tool-outline: color-mix(in srgb, var(--tool-accent) 42%, var(--tool-bg));
+  --tool-focus: 0 0 0 3px color-mix(in srgb, var(--tool-accent) 14%, transparent);
+  --tool-on-accent: var(--presentation-on-accent, #fff);
+  --tool-inset: clamp(12px, 3vw, 20px);
+  --tool-height: 34px;
+  --tool-transition: background-color .14s, border-color .14s, color .14s, box-shadow .14s, transform .14s;
+  @media (pointer: coarse) { --tool-height: 44px; }
+  @media (prefers-reduced-motion: reduce) { --tool-transition: none; }
+}
+html[data-office-theme=dark] { --presentation-on-accent: #10201d; }
+#surface :is(.pptxv-mobile-actions, .pptxv-notes) { .presentation-tools(); }
+
+// A compatibility notice can otherwise cover the active input, especially above a phone keyboard.
+@media (max-width: 767px), (max-width: 1023px) and (max-height: 520px) {
+  #surface:has(.pptxv-mobile-sheet-host:not([hidden]), .pptxv-notes[data-collapsed=false]) pptx-ui-compat-toasts {
+    visibility: hidden;
+  }
+}
+
+@keyframes presentation-rise {
+  from { opacity: .4; translate: 0 12px; }
+}
+@keyframes presentation-fade { from { opacity: 0; } }
+
+#surface .pptxv-mobile-actions {
+  color: var(--tool-text);
+  font-size: var(--tool-size);
+  line-height: 1.45;
+  -webkit-tap-highlight-color: transparent;
+
+  // Reserve space in the viewer's flex column so its fit-to-screen mode keeps the
+  // edited object visible. The backdrop still dismisses the sheet over the canvas.
+  .pptxv-mobile-sheet-host { position: static; flex: none; }
+  .pptxv-mobile-sheet-backdrop { background: rgb(16 28 33 / 5%); cursor: default; }
+  .pptxv-mobile-sheet {
+    max-height: min(63dvh, 660px);
+    border: 0;
+    border-radius: 18px 18px 0 0;
+    background: var(--tool-bg);
+    box-shadow: 0 -8px 28px rgb(13 27 33 / 13%);
+    overflow: hidden;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .pptxv-mobile-sheet-backdrop { animation: presentation-fade .16s ease-out; }
+    .pptxv-mobile-sheet { animation: presentation-rise .18s ease-out; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .pptxv-mobile-sheet { transition: none; }
+  }
+  .pptxv-mobile-sheet-header {
+    position: relative;
+    display: flex;
+    align-items: center;
+    flex: none;
+    gap: 9px;
+    padding: 8px var(--tool-inset) 4px;
+    min-height: 46px;
+    border-color: var(--tool-line);
+    user-select: none;
+    &:active { cursor: grabbing; }
+    strong { font-size: 1.12em; font-weight: 650; }
+    > svg {
+      width: 1.4em;
+      height: 1.4em;
+      stroke: var(--tool-accent);
+      fill: none;
+      stroke-width: 1.9;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+  }
+  .pptxv-mobile-sheet-handle {
+    position: absolute;
+    top: 7px;
+    left: calc(50% - 18px);
+    width: 36px;
+    background: var(--tool-muted);
+    opacity: .3;
+  }
+  .presentation-sheet-close {
+    display: grid;
+    place-items: center;
+    width: var(--tool-height);
+    min-height: var(--tool-height);
+    margin-inline: auto -6px;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--tool-muted);
+    &::before, &::after {
+      content: '';
+      grid-area: 1 / 1;
+      width: 16px;
+      height: 1.6px;
+      border-radius: 2px;
+      background: currentColor;
+      transform: rotate(45deg);
+    }
+    &::after { transform: rotate(-45deg); }
+  }
+
+  .pptxv-mobile-sheet-body {
+    display: block;
+    min-height: 0;
+    overflow: auto;
+    padding: 0;
+    color: var(--tool-muted);
+  }
+  @media (max-height: 420px) {
+    .pptxv-mobile-sheet { max-height: calc(100dvh - var(--presentation-bar-height, 62px) - 12px); }
+    .pptxv-mobile-sheet-header { padding-block: 1px; min-height: 42px; }
+  }
+  .pptxv-mobile-sheet-body > :is(pptx-ui-mobile-insert, .pptxv-mobile-slide-list) {
+    padding: 14px var(--tool-inset) 16px;
+  }
+
+  :is(.pptxv-mobile-sheet-header, .pptxv-mobile-sheet-body) button {
+    cursor: pointer;
+    font: inherit;
+    transition: var(--tool-transition);
+    &:disabled { opacity: .46; cursor: default; }
+    &:enabled:active { transform: scale(.98); }
+  }
+  @media (hover: hover) {
+    .presentation-sheet-close:hover { background: var(--tool-field); color: var(--tool-text); }
+  }
+
+  .pptxv-mobile-slide-list {
+    max-height: none;
+    overflow: visible;
+    gap: 10px;
+    button {
+      gap: clamp(8px, 2.5vw, 16px);
+      padding: 9px 12px;
+      background: var(--tool-bg);
+      color: var(--tool-text);
+      border: 1px solid var(--tool-line);
+      border-radius: 12px;
+      text-align: start;
+      font-weight: 500;
+      &::after {
+        content: attr(aria-label);
+        overflow-wrap: anywhere;
+        display: -webkit-box;
+        -webkit-line-clamp: 3;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+      }
+      &.is-active {
+        border-color: var(--tool-accent);
+        color: var(--tool-accent);
+        background: var(--tool-hover);
+        box-shadow: inset 0 0 0 1px var(--tool-accent);
+        font-weight: 600;
+      }
+      &:enabled:active { background: var(--tool-selected); }
+      @media (hover: hover) {
+        &:hover:not(.is-active) { background: var(--tool-hover); border-color: var(--tool-outline); }
+      }
+    }
+    .pptxv-mobile-slide-num {
+      display: grid;
+      place-items: center;
+      flex: none;
+      min-width: 1.9em;
+      min-height: 1.9em;
+      padding-inline: 4px;
+      font-size: var(--tool-label);
+      font-variant-numeric: tabular-nums;
+      border-radius: 7px;
+      background: var(--tool-field);
+      color: var(--tool-muted);
+    }
+    .is-active .pptxv-mobile-slide-num { background: var(--tool-accent); color: var(--tool-on-accent); }
+    .pptxv-mobile-slide-frame {
+      border-color: var(--tool-line);
+      border-radius: 5px;
+      box-shadow: 0 2px 5px rgb(0 0 0 / 6%);
+    }
+    .pptxv-mobile-slide-title { display: none; }
+    @media (max-width: 350px) {
+      button { flex-wrap: wrap; }
+      button::after { flex-basis: 100%; }
+    }
+  }
+
+  .pptxv-mobile-sheet-body:has(.pptxv-mobile-comment-add) { padding: 16px var(--tool-inset); }
+  :is(.pptxv-mobile-comment, .pptxv-mobile-comment-add) {
+    gap: 10px;
+    padding-block: 14px;
+    border-color: var(--tool-line);
+    &.pptxv-mobile-comment:first-child { padding-top: 0; }
+    &:last-child { padding-bottom: 0; }
+    textarea { min-height: 5em; resize: vertical; }
+    button {
+      flex: 0 1 auto;
+      width: auto;
+      min-width: 5em;
+      padding: 6px 14px;
+      border-radius: 9px;
+      border-color: var(--tool-line);
+      background: var(--tool-bg);
+      color: var(--tool-text);
+      font-weight: 500;
+      &:enabled:active { background: var(--tool-selected); }
+      @media (hover: hover) {
+        &:enabled:hover { background: var(--tool-hover); border-color: var(--tool-outline); }
+      }
+    }
+  }
+  .pptxv-mobile-comment-actions {
+    flex-wrap: wrap;
+    gap: 8px;
+    button { min-width: min(4em, 100%); padding-inline: .7em; }
+    button:first-child { color: var(--tool-accent); background: var(--tool-selected); border-color: transparent; }
+    button:last-child {
+      margin-inline-start: auto;
+      color: var(--pptx-destructive);
+      border-color: transparent;
+      &:hover { background: color-mix(in srgb, currentColor 9%, transparent); border-color: transparent; }
+    }
+  }
+  .pptxv-mobile-comment-add > button {
+    justify-self: end;
+    background: var(--tool-accent);
+    color: var(--tool-on-accent);
+    border-color: transparent;
+    &:enabled:is(:hover, :active) { background: color-mix(in srgb, var(--tool-accent) 90%, var(--tool-text)); }
+    &:disabled { background: var(--tool-field); color: var(--tool-muted); opacity: .7; }
+  }
+}
+
+.sheet-text-field() {
+  scroll-margin-block: 5px;
+  padding: 10px 12px;
+  font: inherit;
+  line-height: 1.55;
+  color: var(--tool-text);
+  background: var(--tool-field);
+  border: 1px solid var(--tool-line);
+  border-radius: 10px;
+  transition: var(--tool-transition);
+  &::placeholder { color: var(--tool-muted); }
+  &:focus {
+    border-color: var(--tool-accent);
+    background: var(--tool-bg);
+    box-shadow: var(--tool-focus);
+    outline: 2px solid transparent;
+  }
+}
+#surface .pptxv-mobile-sheet-body textarea { .sheet-text-field(); }
+
+// Match the viewer's compact mode, including a short landscape viewport.
+@media (max-width: 767px), (max-width: 1023px) and (max-height: 520px) {
+  #surface .pptxv-notes[data-collapsed=false] {
+    position: relative;
+    font-size: var(--tool-size);
+    max-height: calc(100% - var(--presentation-bar-height, 62px) - 12px);
+    border-color: var(--tool-line);
+    background: var(--tool-bg);
+    box-shadow: 0 -4px 16px rgb(13 27 33 / 6%);
+    .pptxv-notes-header {
+      flex: none;
+      flex-direction: row-reverse;
+      justify-content: end;
+      gap: 8px;
+      width: fit-content;
+      max-width: 46%;
+      min-height: calc(var(--tool-height) + 14px);
+      padding: 9px var(--tool-inset);
+      font: inherit;
+      font-size: 1.12em;
+      font-weight: 600;
+      color: var(--tool-text);
+      border-radius: 8px;
+      transition: var(--tool-transition);
+      &:hover { background: var(--tool-hover); }
+    }
+    .pptxv-notes-chevron { color: var(--tool-accent); font-size: 1em; }
+    .pptxv-notes-body {
+      overflow: auto;
+      padding: 2px var(--tool-inset) 12px;
+      overscroll-behavior: contain;
+    }
+    .pptxv-notes-toolbar { position: static; margin: 0; }
+    .pptxv-notes-textarea, .pptxv-notes-rich-editor {
+      .sheet-text-field();
+      min-height: min(6em, 38dvh);
+    }
+    // The viewer reapplies the deck's default black text and fixed sizing after a list command.
+    // Adapt only the displayed defaults. Keep the inline document formatting intact for saving.
+    .pptxv-notes-rich-editor {
+      [data-run]:is([style*="font-size:16px"], [style*="font-size: 16px"]) { font-size: inherit !important; }
+      [data-notes-marker] { color: var(--tool-muted) !important; }
+      a[data-hyperlink] { color: var(--tool-accent) !important; }
+    }
+  }
+  html[data-office-theme=dark] #surface .pptxv-notes-rich-editor {
+    span[data-run]:is([style*="color:#000000" i], [style*="color: rgb(0, 0, 0)" i]) {
+      color: var(--tool-text) !important;
+    }
+  }
+}

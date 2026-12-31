@@ -1,4 +1,6 @@
 import type { RpcRequest } from '../../../shared/remote-chat/protocol';
+import { CONTINUE_MESSAGE } from '../../../shared/remote-chat/composerAction';
+import { documentResponse } from './library-document-fixture';
 import { directoryScope, readDirectoryQuery, sidebarEntries, summaryEntry }
   from '../../../shared/chat/directory/documents';
 import { DIRECTORY_OPERATION, DIRECTORY_SCHEMA } from '../../../shared/chat/directory/protocol';
@@ -10,7 +12,8 @@ import { portFixture } from '../../../shared/testing/portFixture';
 import type { ChatLink } from '../../../shared/remote-chat/link';
 import type { GuiEvent, Item, Thread, Turn } from '../../../shared/conversation/types';
 import previewImage from '../src-tauri/icons/32x32.png?inline';
-import { changeDemoComposer, composerErrors, demoComposer, refreshDemoModels } from './demo-composer';
+import { changeDemoComposer, composerErrors, demoComposer, refreshDemoModels, startDemoComposer }
+  from './demo-composer';
 import { guiSidebar } from '../src/pages/codexGui/sidebarBridge';
 import { SIDEBAR_EVENT } from '../../../shared/remote-chat/sidebar';
 import { readProjects, saveProject } from '../../../shared/conversation/projectCatalog';
@@ -114,11 +117,13 @@ export function demoResponse(request: RpcRequest, link: DemoLink, deviceId?: str
     validateChatHandshake(request.body);
     const events = [...approvals.values()].map(({ event }) => event);
     // Advertise only capabilities implemented by this fixture.
-    return { protocolVersion: CHAT_PROTOCOL_VERSION, approvals: events, filePreviewsV1: true,
+    return { protocolVersion: CHAT_PROTOCOL_VERSION, approvals: events, filePreviewsV1: true, planModeV1: true,
       ...(phoneChats && { phoneChatsV1: true, directorySyncV1: true }),
       portManagerV1: deviceId !== 'laptop' };
   }
   const input = (request.body ?? {}) as Record<string, unknown>;
+  const document = documentResponse(input, link);
+  if (document) return document;
   if (input.operation === LIST_PORTS || input.operation === END_PORT_PROCESS) {
     operations.push({ ...input, method: request.method, deviceId });
     return ports(input);
@@ -158,15 +163,18 @@ export function demoResponse(request: RpcRequest, link: DemoLink, deviceId?: str
     primaryRemainingPercent: 75, primaryRemainingAggregated: false, providerEstimatedCost: null };
   if (input.operation === 'tokenSummary') return demoTokenSummary(input);
   if (request.method === 'respond') return respond(input);
-  if (input.operation === 'models') return { data: demoComposer().models, nextCursor: null, composer: demoComposer() };
+  if (input.operation === 'models') {
+    const composer = demoComposer(input.threadId);
+    return { data: composer.models, nextCursor: null, composer };
+  }
   if (input.operation === 'modelsRefresh') {
-    const composer = refreshDemoModels(link);
+    const composer = refreshDemoModels(link, input.threadId);
     return { data: composer.models, nextCursor: null, composer };
   }
   if (input.operation === 'skills') return { ...demoSkills(), ...(input.includePlugins ? { plugins: demoPlugins } : {}) };
   if (input.operation === 'projectFiles') return demoProjectFiles(input);
   if (input.operation === 'projectDirectories') return demoProjectDirectories(input, deviceId);
-  if (input.operation === 'composerSet') return changeDemoComposer(input.settings, link);
+  if (input.operation === 'composerSet') return changeDemoComposer(input.settings, link, input.threadId);
   if (input.operation === 'threadRead') return guiSidebar.markRead(input);
   if (input.operation === 'queueRead') return demoQueueSnapshot();
   if (input.operation === 'guiAccountsRead' || input.operation === 'guiAccountSelect') return demoGuiAccounts(input);
@@ -176,11 +184,16 @@ export function demoResponse(request: RpcRequest, link: DemoLink, deviceId?: str
       .map(({ turns: _turns, ...thread }) => thread), nextCursor: null,
     sidebar: guiSidebar.observe([...threads.values()]) };
   if (input.operation === 'start') {
-    const thread: Thread = { id: uniqueId('chat'), name: '手机新聊天', preview: '', cwd: String(input.cwd ?? ''),
+    // Android's managed file preview requires a real conversation UUID.
+    const id = window.discoveryAgent ? crypto.randomUUID() : uniqueId('chat');
+    const project = String(input.cwd ?? '').startsWith('remoteai-project://');
+    const thread: Thread = { id, name: project ? '检查 storefront 项目' : '手机新聊天',
+      preview: '', cwd: String(input.cwd ?? ''),
       updatedAt: Math.floor(Date.now() / 1000), turns: [] };
     const phone = androidDeviceFixtures.find(item => item.deviceId ===
       (input.phone as { deviceId?: string })?.deviceId);
     if (phoneChats && phone) targets.set(thread.id, phone.deviceId);
+    startDemoComposer(thread.id);
     threads.set(thread.id, thread);
     notify(link, { method: 'thread/started', params: { thread } });
     return { thread };
@@ -230,6 +243,14 @@ function threadOperation(thread: Thread, input: Record<string, unknown>, link: D
     return { thread, turn: startTurn(thread, String(input.text), link) };
   }
   const turn = thread.turns?.find((entry) => entry.id === input.turnId);
+  if (input.operation === 'retryStream' && turn?.connectionRetry && input.errorId === turn.connectionRetry.errorId) {
+    const { errorId } = turn.connectionRetry;
+    delete turn.connectionRetry;
+    notify(link, { method: 'turn/connectionRetry/cleared',
+      params: { threadId: thread.id, turnId: turn.id, errorId } });
+    if (!input.cancel) startTurn(thread, CONTINUE_MESSAGE, link);
+    return true;
+  }
   if (input.operation === 'interrupt' && turn) {
     finish({ thread, turn, link }, 'interrupted');
     return {};
@@ -259,7 +280,8 @@ function startTurn(thread: Thread, text: string, link: DemoLink) {
   thread.status = { type: 'active' };
   thread.preview = text;
   notify(link, { method: 'turn/started', params: { threadId: thread.id, turn } });
-  if (text.includes('approval') || text.includes('question')) requestApproval({ thread, turn, link }, text);
+  if (thread.cwd.startsWith('remoteai-project://')) projectApproval({ thread, turn, link });
+  else if (text.includes('approval') || text.includes('question')) requestApproval({ thread, turn, link }, text);
   else if (text.includes('image preview')) previewTurn({ thread, turn, link }, text);
   else void stream({ thread, turn, link }, text.includes('slow'));
   return turn;
@@ -364,6 +386,19 @@ async function stream(context: Context, slow: boolean) {
   finish(context);
 }
 
+function projectApproval(context: Context) {
+  const { thread, turn, link } = context;
+  const id = uniqueId('project-approval');
+  const event: GuiEvent = { id, method: 'mcpServer/elicitation/request', params: {
+    threadId: thread.id, turnId: turn.id, serverName: 'remoteai_project',
+    _meta: { tool_name: 'project_edit', tool_params: {
+      path: 'README.md', revision: 'prior', oldText: 'npm start', text: 'npm run dev',
+    } },
+  } };
+  approvals.set(id, { ...context, event });
+  notify(link, event);
+}
+
 function requestApproval(context: Context, text: string) {
   const id = uniqueId('approval');
   const question = text.includes('question');
@@ -382,6 +417,14 @@ function respond(input: Record<string, unknown>) {
   if (!pending) throw new Error('Unknown demo approval');
   approvals.delete(String(input.id));
   notify(pending.link, { method: 'serverRequest/resolved', params: { requestId: String(input.id) } });
+  if (pending.event.params.serverName === 'remoteai_project' && input.decision === 'accept') {
+    const item: Item = { id: uniqueId('edit'), type: 'fileChange', status: 'completed',
+      changes: [{ path: 'README.md', kind: { type: 'update' }, diff: '@@ @@\n-npm start\n+npm run dev' }] };
+    pending.turn.items.push(item);
+    notify(pending.link, { method: 'item/completed', params: {
+      threadId: pending.thread.id, turnId: pending.turn.id, item,
+    } });
+  }
   finish(pending, input.decision === 'decline' ? 'interrupted' : 'completed');
   return {};
 }

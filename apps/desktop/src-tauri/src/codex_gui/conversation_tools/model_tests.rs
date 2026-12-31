@@ -95,6 +95,7 @@ fn model_arguments_are_validated_and_caller_context_cannot_be_supplied_as_an_arg
         json!({"effort":4}),
         json!({"caller":metadata()}),
         json!({"access":"danger-full-access"}),
+        json!({"inheritedAccess":"danger-full-access"}),
     ] {
         let mut arguments = json!({"requestId":"invalid-model", "message":"hello"});
         arguments
@@ -161,6 +162,7 @@ async fn changed_explicit_choices_conflict_but_changed_caller_metadata_does_not_
     }
     let mut changed_caller = original;
     changed_caller.caller = None;
+    changed_caller.inherited_access = Some(crate::codex_gui::protocol::AccessMode::ReadOnly);
     assert!(matches!(
         Journal::default()
             .claim(root.path(), &Mutation::Create(changed_caller))

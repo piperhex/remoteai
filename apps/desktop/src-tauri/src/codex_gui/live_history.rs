@@ -92,6 +92,7 @@ impl LiveHistory {
             "turn/started"
                 | "error"
                 | "turn/completed"
+                | "turn/connectionRetry/cleared"
                 | "turn/diff/updated"
                 | "turn/plan/updated"
                 | "item/started"
@@ -112,6 +113,9 @@ impl LiveHistory {
         else {
             return;
         };
+        if method == "turn/connectionRetry/cleared" && !self.turns.contains_key(id) {
+            return;
+        }
         if !self.turns.contains_key(id) || method == "turn/started" {
             self.completed.retain(|entry| entry != id);
             self.turns.insert(
@@ -262,6 +266,13 @@ fn update_turn(turn: &mut Value, event: &GuiEvent) {
                 fields.remove("retryError");
             }
             merge_turn(turn, &params["turn"]);
+        }
+        "turn/connectionRetry/cleared"
+            if turn["connectionRetry"]["errorId"] == params["errorId"] =>
+        {
+            if let Some(fields) = turn.as_object_mut() {
+                fields.remove("connectionRetry");
+            }
         }
         "error" => {
             if params["willRetry"] == true {

@@ -1,15 +1,16 @@
+import { useSkinResources } from "./useSkinResources";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Modal } from "antd";
-import { loadDreamSkinResourcesStatus, loadDreamSkinStatus, subscribeToProviderEvents } from "../../api/backend";
+import { loadDreamSkinStatus, subscribeToProviderEvents } from "../../api/backend";
 import type { Translate } from "../../i18n";
-import type { DreamSkinResourcesStatus, DreamSkinStatus } from "../../types";
+import type { DreamSkinStatus } from "../../types";
 import type { StatusState } from "./types";
 import { isRestartRequired } from "./constants";
 import { publishDreamSkinStatus } from "./statusEvents";
 
 export function useDreamSkinStatus(t: Translate, notify: (message: string) => void): StatusState {
   const [status, setStatus] = useState<DreamSkinStatus | null>(null);
-  const [resources, setResources] = useState<DreamSkinResourcesStatus | null>(null);
+  const [resources, setResources] = useSkinResources();
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -33,35 +34,6 @@ export function useDreamSkinStatus(t: Translate, notify: (message: string) => vo
   useEffect(() => { void refresh(); }, [refresh]);
 
   useEffect(() => subscribeToProviderEvents(refresh), [refresh]);
-
-  useEffect(() => {
-    let cancelled = false;
-    let inFlight = false;
-    const poll = () => {
-      if (inFlight) return;
-      inFlight = true;
-      void loadDreamSkinResourcesStatus()
-        .then((next) => { if (!cancelled) setResources(next); })
-        .catch((resourceError) => {
-          if (cancelled) return;
-          setResources((current) => ({
-            phase: "error",
-            installed: current?.installed ?? false,
-            installedVersion: current?.installedVersion,
-            availableVersion: current?.availableVersion,
-            downloadedBytes: current?.downloadedBytes ?? 0,
-            totalBytes: current?.totalBytes,
-            error: String(resourceError),
-          }));
-        }).finally(() => { inFlight = false; });
-    };
-    poll();
-    const timer = window.setInterval(poll, 750);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
-  }, []);
 
   const runStatusOperation = useCallback(async (
     key: string,

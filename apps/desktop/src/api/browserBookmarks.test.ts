@@ -34,6 +34,43 @@ function server() {
 }
 
 describe('account bookmark synchronization', () => {
+  it('waits for a pushed document or a new connection after a failed read', async () => {
+    vi.useFakeTimers();
+    const cloud = server(), channel = cloud.connect();
+    const exchange = vi.spyOn(channel, 'exchange').mockRejectedValueOnce(new Error('unavailable'));
+    const store = new BookmarkStore('alice', memory(), channel);
+    stops.push(store.start());
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(store.snapshot().status).toBe('offline');
+    expect(exchange).toHaveBeenCalledTimes(1);
+    channel.receive({ type: 'bookmarks', document: { revision: 1, entries: [entry('new')] } });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(store.snapshot()).toMatchObject({ status: 'synced', entries: [entry('new')] });
+    expect(exchange).toHaveBeenCalledTimes(1);
+    channel.disconnect();
+    channel.ready(true);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(exchange).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps pending edits offline until a snapshot arrives and retries only the write', async () => {
+    vi.useFakeTimers();
+    const cloud = server(), channel = cloud.connect();
+    const exchange = vi.spyOn(channel, 'exchange')
+      .mockRejectedValueOnce(new Error('read failed')).mockRejectedValueOnce(new Error('write failed'));
+    const store = new BookmarkStore('alice', memory(), channel);
+    store.save(entry('offline'));
+    stops.push(store.start());
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(exchange.mock.calls).toEqual([[]]);
+    channel.receive({ type: 'bookmarks', document: cloud.document() });
+    await vi.advanceTimersByTimeAsync(60_000);
+    const edit = { revision: 0, entries: [entry('offline')] };
+    expect(exchange.mock.calls).toEqual([[], [edit], [edit]]);
+    expect(cloud.document()).toEqual({ ...edit, revision: 1 });
+    expect(store.snapshot().status).toBe('synced');
+  });
+
   it('pushes additions, folder edits and deletion to another device without polling', async () => {
     const cloud = server();
     const first = new BookmarkStore('alice', memory(), cloud.connect());

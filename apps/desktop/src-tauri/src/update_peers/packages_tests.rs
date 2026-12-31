@@ -50,6 +50,7 @@ fn service(path: &Path) -> Arc<Service> {
         reporter: None,
         cache: Arc::new(Cache::new(path.into(), String::new())),
         broker: watch::channel(None).0,
+        availability: watch::channel(None).0,
         mirror_base: watch::channel(None).0,
         uploads: Arc::new(Semaphore::new(2)),
         downloads: Semaphore::new(1),

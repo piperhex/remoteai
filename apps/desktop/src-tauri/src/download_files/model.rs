@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 pub(super) const BLOCK_BYTES: u64 = 1024 * 1024;
-pub(super) const MAX_FILE_BYTES: u64 = 65_536 * BLOCK_BYTES;
+pub(crate) const MAX_FILE_BYTES: u64 = 65_536 * BLOCK_BYTES;
 pub(super) const MAX_WRITE_BYTES: usize = 4 * 1024 * 1024;
 pub(super) type Result<T> = std::result::Result<T, DownloadError>;
 
@@ -65,7 +65,7 @@ impl Task {
     }
 }
 
-fn valid_name(name: &str) -> bool {
+pub(crate) fn valid_name(name: &str) -> bool {
     let stem = name
         .split('.')
         .next()

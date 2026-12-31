@@ -9,12 +9,13 @@ use std::time::{Duration, Instant};
 mod probe;
 #[path = "rate_control_progress.rs"]
 mod progress;
+#[path = "rate_control_quality.rs"]
+mod quality;
+#[path = "rate_control_refresh.rs"]
+mod refresh;
 
 const QUALITY_FPS_FLOOR: u32 = 30;
-const FPS_STEP: u32 = 10;
-const MIN_AUTO_FPS: u32 = 15;
 const MIN_BITRATE: u32 = 200_000;
-const RESOLUTIONS: [u32; 4] = [854, 1280, 1920, 2560];
 const HEALTHY_SAMPLES: u8 = 3;
 const CONGESTED_SAMPLES: u8 = 3;
 const CHANGE_COOLDOWN: u8 = 2;
@@ -30,6 +31,15 @@ const WRITE_STALL: Duration = Duration::from_millis(35);
 const FRAME_STALL: Duration = Duration::from_millis(110);
 const WRITER_SATURATION: Duration = Duration::from_millis(425);
 const NACK_BURST: u64 = 12;
+const LIGHT_LOSS: f64 = 0.025;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Growth {
+    Hold,
+    Cautious,
+    Normal,
+    Fast,
+}
 
 struct Traffic {
     active: bool,
@@ -57,6 +67,7 @@ pub(super) struct RateController {
     current: Profile,
     receiver: progress::Progress,
     probe: probe::Probe,
+    refresh: refresh::Refresh,
     keyframes: u64,
     healthy: u8,
     congested_loss: u8,
@@ -77,6 +88,7 @@ impl RateController {
             current: profile,
             receiver: progress::Progress::default(),
             probe: probe::Probe::default(),
+            refresh: refresh::Refresh::default(),
             keyframes: 0,
             healthy: 0,
             congested_loss: 0,
@@ -95,7 +107,9 @@ impl RateController {
         if self.current != self.requested {
             return None;
         }
-        let start = self.probe.frame(self.current, bytes)?;
+        let start = self
+            .probe
+            .frame(self.current, bytes, !self.receiver.hold_recovery())?;
         self.clear_pressure();
         self.receiver = progress::Progress::default();
         self.receiver.reduce(Instant::now());
@@ -113,6 +127,7 @@ impl RateController {
         let mut capacity = fresh(feedback.capacity, &mut self.last_capacity);
         let traffic = Traffic::measured(sent_bitrate, delivery);
         self.probe.sample(traffic.active, loss.is_some());
+        self.refresh.sample(&traffic, self.busy(traffic.demand));
         let limit = self.receiver_limit(feedback, loss, delivery);
         let draining = feedback.progress.is_some_and(|report| {
             report.received_at.elapsed() <= MAX_FEEDBACK_AGE && self.receiver.draining(report)
@@ -143,11 +158,71 @@ impl RateController {
         }
         self.track_congestion(loss, capacity, traffic.demand);
         self.track_pressure(feedback, delivery, traffic.active);
-        if draining || (feedback.progress.is_some() && self.receiver.hold_recovery()) {
-            self.healthy = 0;
-            loss = None;
+        feedback.loss = feedback.loss.filter(|_| loss.is_some());
+        self.evaluate(feedback, delivery, traffic, draining)
+    }
+
+    fn evaluate(
+        &mut self,
+        mut feedback: Feedback,
+        delivery: Delivery,
+        traffic: Traffic,
+        draining: bool,
+    ) -> Option<Profile> {
+        let held = !draining && feedback.progress.is_some() && self.receiver.hold_recovery();
+        let burst = delivery.new_requests >= NACK_BURST;
+        let loss_pressure = burst || feedback.loss.is_some_and(|v| v.value >= LIGHT_LOSS);
+        if held || loss_pressure {
+            self.refresh.cancel();
         }
-        self.adjust(feedback, loss, traffic)
+        // A late acknowledgement for the last scroll can see a whole static
+        // IDR pending. Reuse the step only if it drains before motion resumes.
+        let moving_queue = held && (traffic.active || self.probe.running());
+        if moving_queue || loss_pressure {
+            self.probe.forget();
+        }
+        if held || draining || burst {
+            self.healthy = 0;
+            feedback.loss = None;
+        }
+        let growth = self.growth(feedback, delivery);
+        self.adjust(feedback, growth, traffic)
+    }
+
+    fn growth(&self, feedback: Feedback, delivery: Delivery) -> Growth {
+        let Some(report) = feedback.loss else {
+            return Growth::Hold;
+        };
+        let stable = feedback.progress.is_some() && self.receiver.stable();
+        if stable
+            && delivery.frames >= ACTIVE_FRAMES
+            && !feedback.timely()
+            && self
+                .receiver
+                .pause_probe(report.received_at, self.current.bitrate)
+        {
+            return Growth::Hold;
+        }
+        if report.value < 0.01 {
+            if !feedback.timely() && self.receiver.recent_queue(report.received_at) {
+                return Growth::Cautious;
+            }
+            return if feedback.timely() || stable || self.probe.confirmed(feedback) {
+                Growth::Fast
+            } else {
+                Growth::Normal
+            };
+        }
+        // Small random losses can persist even on an uncongested relay. Only
+        // test a small increase with independent, current evidence of delivery.
+        if report.value < LIGHT_LOSS
+            && stable
+            && delivery.new_requests < NACK_BURST
+            && delivery.repairs * 40 <= delivery.packets
+        {
+            return Growth::Cautious;
+        }
+        Growth::Hold
     }
 
     fn receiver_limit(
@@ -157,6 +232,9 @@ impl RateController {
         delivery: Delivery,
     ) -> Option<u32> {
         let refresh = feedback.keyframes != self.keyframes;
+        if refresh {
+            self.refresh.cancel();
+        }
         self.keyframes = feedback.keyframes;
         let limit = match (feedback.progress, loss) {
             (Some(report), Some(loss)) => self.receiver.limit(report, loss),
@@ -174,16 +252,13 @@ impl RateController {
         limit.or(fallback).map(|rate| rate.max(MIN_BITRATE))
     }
 
-    fn adjust(
-        &mut self,
-        feedback: Feedback,
-        loss: Option<f64>,
-        traffic: Traffic,
-    ) -> Option<Profile> {
+    fn adjust(&mut self, feedback: Feedback, growth: Growth, traffic: Traffic) -> Option<Profile> {
         let network = self.congested_loss.max(self.congested_capacity);
         let congested = network.max(self.congested_queue).max(self.congested_rtt);
         if congested > 0 {
             self.healthy = 0;
+            self.probe.forget();
+            self.refresh.cancel();
             let emergency = traffic.active && congested >= PRESSURE_SAMPLES;
             if self.cooldown > 0 || (!emergency && network < CONGESTED_SAMPLES) {
                 return None;
@@ -193,17 +268,18 @@ impl RateController {
             return self.lower(ceiling, feedback.progress.is_some());
         }
         if self.probe.running() {
-            let feedback = Feedback {
-                loss: feedback.loss.filter(|_| loss.is_some()),
-                ..feedback
-            };
-            let next = self.probe.next(self.current, self.requested, feedback)?;
+            if self.receiver.hold_recovery() && recent(feedback.progress).is_some() {
+                return None;
+            }
+            let next = self
+                .probe
+                .next((self.current, self.requested), feedback, growth)?;
             return self.change(next);
         }
         // REMB and Receiver Reports have independent intervals. A capacity-only update must
         // neither erase a healthy loss sample nor count as another one.
-        let loss = loss?;
-        self.healthy = if loss < 0.01 {
+        feedback.loss?;
+        self.healthy = if growth != Growth::Hold {
             self.healthy.saturating_add(1)
         } else {
             0
@@ -212,20 +288,18 @@ impl RateController {
             return None;
         }
         self.healthy = 0;
-        self.raise(feedback, traffic)
+        self.raise(feedback, traffic, growth)
     }
 
-    pub fn reset_network(&mut self) {
-        self.healthy = 0;
-        self.receiver = progress::Progress::default();
-        self.probe = probe::Probe::default();
-        self.keyframes = 0;
-        self.clear_pressure();
-        self.cooldown = 0;
-        self.last_loss = None;
-        self.last_capacity = None;
-        self.last_rtt = None;
-        self.baseline_rtt = None;
+    pub fn take_refresh(&mut self, feedback: Feedback) -> bool {
+        !self.probe.running() && self.refresh.take(feedback)
+    }
+
+    pub fn reset_network(&mut self) -> Option<Profile> {
+        // A fresh peer needs a still frame and its own bounded motion probe.
+        let changed = self.current != self.requested;
+        *self = Self::new(self.requested);
+        changed.then_some(self.requested)
     }
 
     fn clear_pressure(&mut self) {
@@ -319,86 +393,12 @@ impl RateController {
         sent_bitrate >= (self.current.bitrate * BUSY_BITRATE_PERCENT / 100).min(ACTIVE_BITRATE)
     }
 
-    fn lower(&mut self, ceiling: u32, measured: bool) -> Option<Profile> {
-        let mut next = self.current;
-        let preserve_fps = self.probe.running()
-            || (measured && !next.adaptive_fps && next.bitrate >= ACTIVE_BITRATE);
-        self.probe.finish();
-        if preserve_fps && ceiling < next.bitrate {
-            next.bitrate = ceiling;
-            return self.change(next);
-        }
-        if next.fps > QUALITY_FPS_FLOOR {
-            next.fps = next.fps.saturating_sub(FPS_STEP).max(QUALITY_FPS_FLOOR);
-        } else if self.requested.adaptive_resolution && next.width > RESOLUTIONS[0] {
-            next.width = RESOLUTIONS
-                .into_iter()
-                .rev()
-                .find(|width| *width < next.width)
-                .unwrap_or(next.width);
-        } else if self.requested.adaptive_fps && next.fps > MIN_AUTO_FPS {
-            next.fps = next.fps.saturating_sub(FPS_STEP).max(MIN_AUTO_FPS);
-        } else {
-            next.bitrate = (next.bitrate * 7 / 10).max(MIN_BITRATE).min(ceiling);
-            return self.change(next);
-        }
-        next.bitrate = self.bitrate_for(next).min(ceiling);
-        self.change(next)
-    }
-
-    fn raise(&mut self, feedback: Feedback, traffic: Traffic) -> Option<Profile> {
-        let mut next = self.recovery_profile();
-        if traffic.active {
-            next.bitrate = next.bitrate.min(self.current.bitrate * 5 / 4);
-        }
-        // Preserve headroom for a busy stream; quiet streams can still recover from estimates
-        // that are low precisely because little video data has been sent.
-        let limited = recent(feedback.capacity).is_some_and(|capacity| capacity < next.bitrate);
-        if self.busy(traffic.demand) && limited {
-            if !feedback.timely() {
-                return None;
-            }
-            next.bitrate = next.bitrate.min(self.current.bitrate * 11 / 10);
-        }
-        self.change(next)
-    }
-
-    fn recovery_profile(&self) -> Profile {
-        let mut next = self.current;
-        let target = self.bitrate_for(next);
-        if next.bitrate < target {
-            next.bitrate = (next.bitrate * 5 / 4).min(target);
-            return next;
-        }
-        let floor = QUALITY_FPS_FLOOR.min(self.requested.fps);
-        if next.fps < floor {
-            next.fps = (next.fps + FPS_STEP).min(floor);
-        } else if next.width < self.requested.width {
-            next.width = RESOLUTIONS
-                .into_iter()
-                .find(|width| *width > next.width)
-                .unwrap_or(self.requested.width)
-                .min(self.requested.width);
-        } else {
-            next.fps = (next.fps + FPS_STEP).min(self.requested.fps);
-        }
-        next.bitrate = self.bitrate_for(next);
-        next
-    }
-
-    fn bitrate_for(&self, profile: Profile) -> u32 {
-        let pixels_per_second = u64::from(profile.width).pow(2) * u64::from(profile.fps);
-        let requested_pixels =
-            u64::from(self.requested.width).pow(2) * u64::from(self.requested.fps);
-        (u64::from(self.requested.bitrate) * pixels_per_second / requested_pixels)
-            .max(u64::from(MIN_BITRATE)) as u32
-    }
-
     fn change(&mut self, profile: Profile) -> Option<Profile> {
         if profile == self.current {
             return None;
         }
         self.current = profile;
+        self.refresh.cancel();
         self.cooldown = CHANGE_COOLDOWN;
         Some(profile)
     }

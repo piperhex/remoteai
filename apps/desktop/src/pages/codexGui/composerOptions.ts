@@ -11,17 +11,19 @@ export interface CompactCommand {
 }
 export type ComposerOption =
   | { kind: "file"; key: string; label: string; description: string; enabled: boolean;
-      directory: boolean; command: GoalCommand }
-  | { kind: "coze"; key: string; label: string; description: string; enabled: boolean; command: GoalCommand }
+      directory: boolean; command: ComposerCommand }
+  | { kind: "coze"; key: string; label: string; description: string; enabled: boolean; command: ComposerCommand }
   | { kind: "computer"; key: string; label: string; description: string; enabled: boolean; android: boolean;
-      command: GoalCommand }
-  | { kind: "ssh"; key: string; label: string; description: string; enabled: boolean; command: GoalCommand }
-  | { kind: "conversation"; key: string; label: string; description: string; enabled: boolean; command: GoalCommand }
-  | { kind: "goal"; key: string; label: string; description: string; enabled: boolean; command: GoalCommand }
+      command: ComposerCommand }
+  | { kind: "ssh"; key: string; label: string; description: string; enabled: boolean; command: ComposerCommand }
+  | { kind: "conversation"; key: string; label: string; description: string; enabled: boolean;
+      command: ComposerCommand }
+  | { kind: "plan"; key: string; label: string; description: string; enabled: boolean; command: ComposerCommand }
+  | { kind: "goal"; key: string; label: string; description: string; enabled: boolean; command: ComposerCommand }
   | { kind: "compact"; key: string; label: string; description: string; enabled: boolean; command: CompactCommand }
   | { kind: "skill"; key: string; label: string; description: string; enabled: boolean; skill: Skill };
 
-export interface GoalCommand { enabled: boolean; run: () => void }
+export interface ComposerCommand { enabled: boolean; run: () => void }
 
 export function compactUnavailableReason(state: GuiState): string | null {
   const id = state.selected;
@@ -44,16 +46,18 @@ export function compactCommand(state: GuiState, run: () => void): CompactCommand
 }
 
 export function composerOptions(skills: Skill[], query: string, command?: CompactCommand,
-  goal?: GoalCommand): ComposerOption[] {
+  { goal, plan }: { goal?: ComposerCommand; plan?: ComposerCommand } = {}): ComposerOption[] {
   const options: ComposerOption[] = [...(command ? [{ kind: "compact" as const, key: "compact", label: uiText("client.chat.compact"),
     description: command.description, enabled: command.enabled, command }] : []),
   ...(goal ? [{ kind: "goal" as const, key: "goal", label: uiText("client.composer.goalGoal"),
     description: uiText("client.chat.keepWorkingUntilTheGoalIsComplete"), enabled: goal.enabled, command: goal }] : []),
+  ...(plan ? [{ kind: "plan" as const, key: "plan", label: `${uiText("client.composer.plan")} /plan`,
+    description: uiText("client.composer.planHint"), enabled: plan.enabled, command: plan }] : []),
   ...skills.map((skill): ComposerOption => ({ kind: "skill", key: skill.path, label: skillLabel(skill),
     description: skillDescription(skill), enabled: skill.enabled, skill }))];
   return options.filter((option) => {
     const name = option.kind === "skill" ? option.skill.name
-      : { compact: "compact 压缩 上下文", goal: "goal 目标", conversation: "对话", coze: "Coze",
+      : { compact: "compact 压缩 上下文", goal: "goal 目标", plan: "plan", conversation: "对话", coze: "Coze",
         file: "文件", ssh: "SSH", computer: "#@" }[option.kind];
     return `${name} ${option.label} ${option.description}`.toLocaleLowerCase().includes(query.toLocaleLowerCase());
   });

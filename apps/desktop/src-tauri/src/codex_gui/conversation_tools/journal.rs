@@ -46,10 +46,18 @@ fn claim(path: PathBuf, fingerprint: String, request_id: String) -> Result<Claim
     match std::fs::read(&path) {
         Ok(bytes) => {
             let record: Record = serde_json::from_slice(&bytes).map_err(|_| Error::Storage)?;
-            if record.fingerprint != fingerprint {
+            // Inbox handoffs use one ID per message. A changed project can reject a stale
+            // choice before any turn is sent. Only this definitive rejection permits a new
+            // choice. Public request IDs and every uncertain outcome remain single-use.
+            let rejected = request_id.starts_with("inbox-")
+                && record.receipt["status"] == "failed"
+                && record.receipt["error"] == "project_mismatch";
+            if !rejected && record.fingerprint != fingerprint {
                 return Err(Error::RequestConflict);
             }
-            return Ok(Claim::Existing(record.receipt));
+            if !rejected {
+                return Ok(Claim::Existing(record.receipt));
+            }
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(_) => return Err(Error::Storage),

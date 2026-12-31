@@ -9,6 +9,11 @@
     }
   },
   "bundle": {
+    "macOS": {
+      "files": {
+        "Helpers/Remote AI Capture.app": "target/desktop-video/Remote AI Capture.app"
+      }
+    },
     "fileAssociations": [
       { "ext": ["md"], "name": "Markdown", "rank": "Alternate" },
       {
@@ -21,13 +26,21 @@
       },
       { "ext": ["xmind"], "name": "Xmind", "mimeType": "application/vnd.xmind.workbook", "rank": "Alternate" },
       { "ext": ["xlsx"], "name": "Excel (.xlsx)", "rank": "Alternate" },
-      { "ext": ["htm", "html"], "name": "HTML", "role": "Viewer", "rank": "Alternate" }
+      { "ext": ["htm", "html"], "name": "HTML", "role": "Viewer", "rank": "Alternate" },
+      {
+        "ext": ["pdf"],
+        "name": "PDF",
+        "contentTypes": ["com.adobe.pdf"],
+        "mimeType": "application/pdf",
+        "role": "Viewer",
+        "rank": "Alternate"
+      }
     ]
   },
   "app": {
     "security": {
       "csp": {
-        "script-src": "'self' 'wasm-unsafe-eval' tauri://localhost/assets/mind-map/ tauri://localhost/assets/notes/ tauri://localhost/assets/office/ tauri://localhost/assets/workbooks/"
+        "script-src": "'self' 'wasm-unsafe-eval' tauri://localhost/assets/mind-map/ tauri://localhost/assets/notes/ tauri://localhost/assets/office/ tauri://localhost/assets/workbooks/ tauri://localhost/assets/boards/"
       }
     }
   }

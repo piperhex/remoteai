@@ -2,6 +2,7 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { ToolFeed } from './toolFeed.fixture';
 import { useRemoteGit } from '../../../../shared/remote-chat/useRemoteGit';
 import { createAsyncGitFixture } from '../../../../shared/remote-chat/testing/gitFixture';
 import type { GitChanges } from '../../../../shared/remote-chat/gitTypes';
@@ -11,12 +12,13 @@ const client = createAsyncGitFixture();
 let root: ReturnType<typeof createRoot>;
 let panel: ReturnType<typeof useRemoteGit>;
 function Fixture({ active = true, connected = true }: { active?: boolean; connected?: boolean }) {
-  panel = useRemoteGit({ client, cwd: '/project', active, connected, refreshInterval: 1000 });
+  panel = useRemoteGit({ client, cwd: '/project', active, connected });
   return null;
 }
 const tick = (ms = 1000) => act(async () => vi.advanceTimersByTimeAsync(ms));
 beforeEach(() => {
   vi.useFakeTimers();
+  delete client.watch;
   Object.assign(client, createAsyncGitFixture());
   vi.spyOn(client, 'changes'); vi.spyOn(client, 'action');
   root = createRoot(document.createElement('div'));
@@ -57,9 +59,20 @@ it('shows initial loading until all reads finish and clears it on failure, retry
   expect(panel.commits).toEqual([]);
 });
 
-it('loads immediately and polls silently while preserving drafts, selection, notices and older history', async () => {
+it('applies pushes while preserving drafts, selection, notices and older history without a timer', async () => {
+  const feed = new ToolFeed();
+  client.watch = feed.watch;
+  const data = createAsyncGitFixture();
+  const changes = await data.changes('/project');
   await act(async () => root.render(<Fixture />));
-  expect(client.changes).toHaveBeenCalledTimes(1);
+  await act(async () => {
+    feed.push('guiGitSettings', await data.settings());
+    feed.push('guiGitRepository', await data.repository('/project'));
+    feed.push('guiGitHistory', await data.history('/project', 0));
+    feed.push('guiGitChanges', changes);
+  });
+  expect(client.changes).not.toHaveBeenCalled();
+  expect(panel.changes).toEqual(changes);
   await act(async () => panel.action('fetch'));
   await act(async () => {
     panel.toggle(panel.changes!.files[0]); panel.setMessage('unfinished draft');
@@ -68,10 +81,14 @@ it('loads immediately and polls silently while preserving drafts, selection, not
   await act(async () => panel.more());
   const commits = panel.commits.map(row => row.hash);
   await act(async () => panel.action('fetch'));
-  await tick(999);
   const calls = vi.mocked(client.changes).mock.calls.length;
-  await tick(1);
-  expect(client.changes).toHaveBeenCalledTimes(calls + 1);
+  await tick(120_000);
+  await act(async () => {
+    feed.push('guiGitChanges', { ...changes, branch: 'external' });
+    feed.push('guiGitHistory', await data.history('/project', 0));
+  });
+  expect(panel.changes?.branch).toBe('external');
+  expect(client.changes).toHaveBeenCalledTimes(calls);
   expect(panel.busy).toBe(false);
   expect(panel.message).toBe('unfinished draft');
   expect(panel.selected).toEqual({ 'src/app.ts': 'app-v1' });
@@ -80,6 +97,45 @@ it('loads immediately and polls silently while preserving drafts, selection, not
   await act(async () => panel.setDetail({ kind: 'diff', path: 'src/app.ts', title: 'app' }));
   await tick();
   expect(panel.detail?.kind).toBe('diff');
+  await act(async () => root.render(<Fixture connected={false} />));
+  expect(feed.watches.size).toBe(0);
+});
+
+it('reuses identical Git snapshots and paginated history but applies changed labels and file versions', async () => {
+  const feed = new ToolFeed();
+  client.watch = feed.watch;
+  const changes = await client.changes('/project');
+  const repository = await client.repository('/project');
+  const history = await client.history('/project', 0);
+  const push = () => act(async () => {
+    feed.push('guiGitSettings', await client.settings());
+    feed.push('guiGitRepository', structuredClone(repository));
+    feed.push('guiGitHistory', structuredClone(history));
+    feed.push('guiGitChanges', structuredClone(changes));
+  });
+  await act(async () => root.render(<Fixture />));
+  await push();
+  await act(async () => panel.toggle(panel.changes!.files[0]));
+  const first = panel;
+  await push();
+  expect(panel).toBe(first);
+  expect(panel.commits).toBe(first.commits);
+  expect(panel.selected).toBe(first.selected);
+  expect(panel.changes).toBe(first.changes);
+  expect(panel.repository).toBe(first.repository);
+  await act(async () => panel.more());
+  const full = panel.commits;
+  await push();
+  expect(panel.commits).toBe(full);
+  expect(panel.hasMore).toBe(false);
+  history.commits[0].refs = ['tag: v3'];
+  repository.branches[0].occupied = true;
+  changes.files[0].version = 'new';
+  await push();
+  expect(panel.commits[0].refs).toEqual(['tag: v3']);
+  expect(panel.commits.at(-1)).toBe(full.at(-1));
+  expect(panel.repository?.branches[0].occupied).toBe(true);
+  expect(panel.selected).toEqual({});
 });
 
 it('keeps slow reads single-flight and runs a clicked action after the background read finishes', async () => {
@@ -87,6 +143,8 @@ it('keeps slow reads single-flight and runs a clicked action after the backgroun
   const changes = panel.changes!;
   let finish!: (value: GitChanges) => void;
   vi.mocked(client.changes).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  await act(async () => root.render(<Fixture connected={false} />));
+  await act(async () => root.render(<Fixture />));
   await tick(5000);
   expect(client.changes).toHaveBeenCalledTimes(2);
   expect(panel.busy).toBe(false);
@@ -112,11 +170,13 @@ it('waits for all reads after an error, drops stale selection, and pauses when h
   vi.spyOn(client, 'history').mockImplementationOnce(() => new Promise(resolve => {
     finish = () => resolve(history);
   }));
+  await act(async () => root.render(<Fixture connected={false} />));
+  await act(async () => root.render(<Fixture />));
   await tick(5000);
   expect(client.changes).toHaveBeenCalledTimes(2);
   await act(async () => finish());
   expect(panel.error).toBe('unavailable');
-  await tick();
+  await act(async () => panel.refresh());
   expect(panel.error).toBe('');
   expect(panel.selected).toEqual({});
   const count = vi.mocked(client.changes).mock.calls.length;
