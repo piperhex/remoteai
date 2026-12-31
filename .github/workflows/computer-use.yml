@@ -60,6 +60,7 @@ jobs:
           cache: npm
       - name: Initialize shared sources
         run: git submodule update --init shared
+      - run: node scripts/i18n-workspace.mjs
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy

@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import { withHostManifest } from './i18n-host-manifest.mjs';
+import { checkI18nWorkspace } from './i18n-workspace.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
@@ -13,6 +14,7 @@ if (!['generate', 'check', 'check-host'].includes(command)) {
 if (!fs.existsSync(path.join(child, 'scripts/cli.mjs'))) {
   throw new Error('Initialize the language package: git submodule update --init packages/i18n');
 }
+if (command !== 'generate') checkI18nWorkspace(root);
 const run = args => execFileSync(process.execPath, args, { cwd: root, stdio: 'inherit' });
 const cli = (action, ...args) => run([path.join(child, 'scripts/cli.mjs'), action, ...args]);
 

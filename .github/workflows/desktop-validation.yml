@@ -113,6 +113,7 @@ jobs:
         with:
           node-version: '22'
           cache: npm
+      - run: node scripts/i18n-workspace.mjs
       - run: npm ci
       - run: npm run check:boundaries
       - run: node scripts/i18n.mjs check-host

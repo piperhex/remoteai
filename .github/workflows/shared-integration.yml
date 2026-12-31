@@ -57,13 +57,14 @@ jobs:
         with:
           node-version: '22'
           cache: npm
+      - run: node scripts/i18n-workspace.mjs
       - run: npm ci
       - name: Verify hooks and independent releases
         run: >-
           node --test scripts/git-hook-environment.test.mjs scripts/native-release-isolation.test.mjs
           scripts/release-workflow.test.mjs scripts/organize-release-downloads.test.mjs
           scripts/sync-native-release.test.mjs
-          scripts/i18n-host-manifest.test.mjs
+          scripts/i18n-host-manifest.test.mjs scripts/i18n-workspace.test.mjs
       - run: npm run check:boundaries
       - name: Verify and build the local drawing editor
         run: npm run check -w @remoteai/excalidraw && npm run build -w @remoteai/excalidraw

@@ -49,6 +49,7 @@ jobs:
         with:
           node-version: '22'
           cache: npm
+      - run: node scripts/i18n-workspace.mjs
       - name: Install website dependencies
         run: npm ci --workspace @codex-switch/website --include-workspace-root=false --ignore-scripts
       - name: Build static pages and verify links and metadata
