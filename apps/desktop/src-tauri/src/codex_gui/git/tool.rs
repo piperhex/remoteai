@@ -4,7 +4,7 @@ use super::{
     directory, repository, GitError, GitState, Result,
 };
 use serde::{Deserialize, Serialize};
-use std::path::Path;
+use std::{path::Path, sync::RwLock};
 use tauri::{AppHandle, Manager, State};
 
 #[cfg(test)]
@@ -168,10 +168,49 @@ pub(crate) enum Request {
 }
 
 impl Request {
+    fn guarded(
+        self,
+        lock: &RwLock<access::Checkouts>,
+        operation: impl FnOnce(Self) -> Result<Response>,
+    ) -> Result<Response> {
+        let cwd = self.cwd().map(str::to_owned);
+        access::with_guard(lock, self.access(), cwd.as_deref(), |active| {
+            if let (Some(checkouts), Self::Workspace { cwd, request }) = (active, &self) {
+                request.check_destination(checkouts, cwd)?;
+            }
+            operation(self)
+        })
+    }
+
+    fn cwd(&self) -> Option<&str> {
+        match self {
+            Self::Settings { .. } => None,
+            Self::GenerateMessage { request } => Some(&request.cwd),
+            Self::Sync { cwd, .. }
+            | Self::Workspace { cwd, .. }
+            | Self::Staging { cwd, .. }
+            | Self::Timeline { cwd, .. }
+            | Self::Review { cwd, .. }
+            | Self::Changes { cwd }
+            | Self::Repository { cwd, .. }
+            | Self::Action { cwd, .. }
+            | Self::Revision { cwd, .. }
+            | Self::Diff { cwd, .. }
+            | Self::History { cwd, .. }
+            | Self::CommitFiles { cwd, .. }
+            | Self::Commit { cwd, .. }
+            | Self::Conflict { cwd, .. }
+            | Self::ResolveConflict { cwd, .. }
+            | Self::ContinueIntegration { cwd, .. }
+            | Self::FileAction { cwd, .. } => Some(cwd),
+        }
+    }
+
     pub(super) fn access(&self) -> Access {
         let classify = |read| if read { Access::Read } else { Access::Write };
         match self {
             Self::Staging { request, .. } => classify(request.is_read()),
+            Self::Sync { request, .. } if request.is_clone() => Access::Checkout,
             Self::Sync { request, .. } => classify(request.is_read()),
             Self::Timeline { request, .. } => classify(request.is_read()),
             Self::Workspace { request, .. } => request.access(),
@@ -245,26 +284,7 @@ fn execute(request: Request) -> Result<Response> {
     if let Request::Sync { cwd, request } = request {
         return sync::execute(&directory(&cwd)?, request).map(Response::Sync);
     }
-    let cwd = match &request {
-        Request::Sync { .. } | Request::Settings { .. } => return Err(GitError::Operation),
-        Request::GenerateMessage { request } => &request.cwd,
-        Request::Workspace { cwd, .. }
-        | Request::Staging { cwd, .. }
-        | Request::Timeline { cwd, .. }
-        | Request::Review { cwd, .. }
-        | Request::Changes { cwd }
-        | Request::Repository { cwd, .. }
-        | Request::Action { cwd, .. }
-        | Request::Revision { cwd, .. }
-        | Request::Diff { cwd, .. }
-        | Request::History { cwd, .. }
-        | Request::CommitFiles { cwd, .. }
-        | Request::Commit { cwd, .. }
-        | Request::Conflict { cwd, .. }
-        | Request::ResolveConflict { cwd, .. }
-        | Request::ContinueIntegration { cwd, .. }
-        | Request::FileAction { cwd, .. } => cwd,
-    };
+    let cwd = request.cwd().ok_or(GitError::Operation)?;
     let root = repository(&directory(cwd)?)?;
     match request {
         Request::Workspace { request, .. } => {
@@ -371,7 +391,7 @@ pub(crate) async fn codex_gui_git_tool(
     let jobs = state.1.clone();
     let activity = app.state::<crate::codex_gui::GuiState>().workspaces.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        // Progress and cancellation must remain reachable while a checkout owns a write reservation.
+        // Progress and cancellation must remain reachable while a checkout owns a reservation.
         let request = match request {
             Request::Sync { cwd, request } if request.is_project() => {
                 return request
@@ -381,7 +401,7 @@ pub(crate) async fn codex_gui_git_tool(
             request => request,
         };
         let mut reservation = workspace;
-        access::with_guard(&guard, request.access(), || {
+        request.guarded(&guard, |request| {
             let _files = file_activity::reserve(&request, &activity)?;
             match request {
                 Request::Settings { auto_message } => {

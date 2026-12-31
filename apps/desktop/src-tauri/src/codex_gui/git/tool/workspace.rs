@@ -202,6 +202,24 @@ impl Request {
         }
         None
     }
+
+    pub(super) fn check_destination(
+        &self,
+        active: &super::access::Checkouts,
+        cwd: &str,
+    ) -> Result<()> {
+        let name = match self {
+            Self::NewTree { branch, .. } => branch.replace('/', "-"),
+            Self::ManageTree {
+                operation: trees::Operation::Move,
+                name: Some(name),
+                ..
+            } => name.clone(),
+            _ => return Ok(()),
+        };
+        let list = trees::entries(&super::directory(cwd)?)?;
+        active.check_destination(&trees::target(&list, &name)?)
+    }
 }
 
 #[derive(Serialize)]

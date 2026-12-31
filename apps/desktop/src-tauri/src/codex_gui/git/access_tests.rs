@@ -9,14 +9,14 @@ use std::time::Duration;
 
 #[test]
 fn independent_reads_overlap_but_exclude_mutations_until_both_complete() {
-    let lock = RwLock::new(());
+    let lock = RwLock::default();
     std::thread::scope(|scope| {
         let (entered, received) = mpsc::channel();
         let (release, released) = mpsc::channel();
         let first = lock.read().unwrap();
         let shared = &lock;
         let worker = scope.spawn(move || {
-            with_guard(shared, Access::Read, || {
+            with_guard(shared, Access::Read, None, |_| {
                 entered.send(()).unwrap();
                 released.recv_timeout(Duration::from_secs(5)).unwrap();
                 Ok(())
@@ -38,8 +38,8 @@ fn independent_reads_overlap_but_exclude_mutations_until_both_complete() {
 
 #[test]
 fn mutation_guard_excludes_readers_and_writers_and_releases_on_error() {
-    let lock = RwLock::new(());
-    let result: super::Result<()> = with_guard(&lock, Access::Write, || {
+    let lock = RwLock::default();
+    let result: super::Result<()> = with_guard(&lock, Access::Write, None, |_| {
         assert!(lock.try_read().is_err());
         assert!(lock.try_write().is_err());
         Err(GitError::Changed)
@@ -91,6 +91,10 @@ fn assert_access(mut value: serde_json::Value, access: Access) {
 
 #[test]
 fn workflow_operations_require_the_declared_access_mode() {
+    assert_access(
+        json!({"operation":"sync","request":{"action":"clone","url":"https://example.org/repo.git"}}),
+        Access::Checkout,
+    );
     for (operation, payload) in [
         ("staging", json!({"action":"options"})),
         ("sync", json!({"action":"inspect"})),

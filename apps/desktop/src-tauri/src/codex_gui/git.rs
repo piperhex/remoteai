@@ -126,9 +126,12 @@ pub(super) enum GitError {
 }
 pub(super) type Result<T> = std::result::Result<T, GitError>;
 
-/// Reads may overlap; mutations (including undo) exclude every reader and writer.
+/// Existing repositories share the mutation guard. New checkouts reserve their target.
 #[derive(Default)]
-pub(crate) struct GitState(pub(super) Arc<RwLock<()>>, Arc<tool::ProjectJobs>);
+pub(crate) struct GitState(
+    pub(super) Arc<RwLock<access::Checkouts>>,
+    Arc<tool::ProjectJobs>,
+);
 
 impl GitState {
     pub(crate) async fn watch_project(
@@ -171,6 +174,36 @@ pub(crate) enum GitRequest {
         cwd: String,
         branch: String,
     },
+}
+
+impl GitRequest {
+    fn cwd(&self) -> &str {
+        match self {
+            Self::Status { cwd, .. }
+            | Self::Switch { cwd, .. }
+            | Self::SwitchRemote { cwd, .. }
+            | Self::Fetch { cwd }
+            | Self::CreateWorktree { cwd, .. } => cwd,
+        }
+    }
+
+    fn guarded(self, lock: &RwLock<access::Checkouts>, storage: &Path) -> Result<GitStatus> {
+        let access = if matches!(self, Self::Status { .. }) {
+            access::Access::Read
+        } else {
+            access::Access::Write
+        };
+        let cwd = self.cwd().to_owned();
+        access::with_guard(lock, access, Some(&cwd), |active| {
+            if let (Some(checkouts), Self::CreateWorktree { .. }) = (active, &self) {
+                let path = storage
+                    .canonicalize()
+                    .unwrap_or_else(|_| storage.to_owned());
+                checkouts.check_destination(&path)?;
+            }
+            execute(self, storage)
+        })
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -437,12 +470,7 @@ pub(crate) async fn codex_gui_git(
             .app_data_dir()
             .map_err(|_| GitError::Directory)?
             .join("git-worktrees");
-        let access = if matches!(request, GitRequest::Status { .. }) {
-            access::Access::Read
-        } else {
-            access::Access::Write
-        };
-        access::with_guard(&guard, access, || execute(request, &storage))
+        request.guarded(&guard, &storage)
     })
     .await
     .map_err(|_| GitError::Operation.to_string())?

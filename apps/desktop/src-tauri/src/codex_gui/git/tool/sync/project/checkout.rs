@@ -1,12 +1,13 @@
 use super::{
     super::{network, remotes, validate_branch},
-    auth, command, GitError, Host, Job, ProjectJobs, Reply, Result, Task,
+    access, auth, command, GitError, Host, Job, ProjectJobs, Reply, Result, Task,
 };
 use crate::codex_gui::{platform::execution_path, project_entries::paths};
 use std::{
     fs,
     io::ErrorKind,
     path::{Component, Path, PathBuf},
+    sync::{Arc, RwLock},
 };
 
 const BAD_DIRECTORY: GitError = GitError::Sync("client.gitProject.directoryError");
@@ -15,6 +16,8 @@ const NOT_EMPTY: GitError = GitError::Sync("client.gitProject.notEmpty");
 pub(super) struct Target {
     pub(super) path: PathBuf,
     created: bool,
+    // Keep the reservation through Drop, including cleanup of an empty directory.
+    _checkout: Arc<PathBuf>,
 }
 
 fn target_path(cwd: &str) -> Result<PathBuf> {
@@ -66,7 +69,11 @@ fn verify_empty(path: &Path) -> Result<()> {
 }
 
 impl Target {
-    pub(super) fn prepare(cwd: &str, task: &Task) -> Result<Self> {
+    pub(super) fn prepare(
+        cwd: &str,
+        task: &Task,
+        guard: &RwLock<access::Checkouts>,
+    ) -> Result<Self> {
         let path = target_path(cwd)?;
         let parent = path.parent().ok_or(BAD_DIRECTORY)?;
         match task {
@@ -81,14 +88,21 @@ impl Target {
             }
             _ => return Err(GitError::Operation),
         }
-        let created = match fs::create_dir(&path) {
+        let checkout = access::reserve_checkout(guard, &path)?;
+        Ok(Self {
+            path,
+            created: false,
+            _checkout: checkout,
+        })
+    }
+
+    pub(super) fn create_dir(&mut self) -> Result<()> {
+        self.created = match fs::create_dir(&self.path) {
             Ok(()) => true,
             Err(error) if error.kind() == ErrorKind::AlreadyExists => false,
             Err(_) => return Err(BAD_DIRECTORY),
         };
-        let target = Self { path, created };
-        verify_empty(&target.path)?;
-        Ok(target)
+        verify_empty(&self.path)
     }
 
     pub(super) fn checkout(mut self, task: Task, jobs: &ProjectJobs, job: &Job) -> Result<Reply> {
@@ -185,7 +199,7 @@ impl Host {
             return Ok(trust);
         }
         if let Some(name) = remote {
-            super::access::with_guard(&self.guard, super::Access::Write, || {
+            super::access::with_guard(&self.guard, super::Access::Write, Some(cwd), |_| {
                 job.check()?;
                 let root = auth::matching_remote(cwd, &name, login.url())?;
                 login.save(&root)
