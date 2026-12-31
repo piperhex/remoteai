@@ -61,7 +61,15 @@ pub(super) fn forward_chat<R: Runtime>(
                     .as_ref()
                     .is_some_and(|r| stale_provider_model(&attempt.target, r.model.trim()))
             {
-                return Err("账户已切换，请重新刷新模型列表。".into());
+                // A stale selection is local and non-retryable. A transport error
+                // would turn it into a 502 and replay the same conversation.
+                return Ok(json_payload(
+                    400,
+                    json!({"error": {
+                        "code": "model_unavailable_for_account",
+                        "message": "账户已切换，请重新刷新模型列表。"
+                    }}),
+                ));
             }
             send(&request, &attempt)
         },
@@ -281,6 +289,13 @@ fn send<R: Runtime>(
 }
 
 fn stale_provider_model(target: &ActiveTarget, model: &str) -> bool {
+    if let ActiveTarget::Provider(p) = target {
+        if crate::antigravity_accounts::is_id(&p.id) {
+            // Background turns can retain their GPT model after an account
+            // switch. Never substitute the managed login's default for them.
+            return model.starts_with("gpt-") && !p.models.iter().any(|id| id == model);
+        }
+    }
     if !model.starts_with("gemini-") && !model.starts_with("claude-") {
         return false;
     }
@@ -289,10 +304,9 @@ fn stale_provider_model(target: &ActiveTarget, model: &str) -> bool {
         // Check the requested ID before selected_provider_model silently
         // substitutes the new provider's default. Keep legacy effort IDs on managed logins.
         ActiveTarget::Provider(p) => {
-            !crate::antigravity_accounts::is_id(&p.id)
-                && (providers::uses_upstream_official_models(p)
-                    || (p.model_selection_controlled_by_codex
-                        && !providers::supports_explicit_model(p, model)))
+            providers::uses_upstream_official_models(p)
+                || (p.model_selection_controlled_by_codex
+                    && !providers::supports_explicit_model(p, model))
         }
         _ => false,
     }
