@@ -14,11 +14,28 @@ use std::time::Duration;
 // Allow a delayed acknowledgement without resending text. Stay below the eight-second viewer lease.
 const EDIT_TIMEOUT: Duration = Duration::from_secs(5);
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum EditOutcome {
+    Rejected,
+    Confirmed,
+    Unknown,
+}
+
+// Once a message has been submitted, a lost or malformed reply can also mean the edit ran.
+fn outcome(reply: Option<u8>) -> EditOutcome {
+    match reply {
+        Some(b'0') => EditOutcome::Rejected,
+        Some(b'1') => EditOutcome::Confirmed,
+        // The helper explicitly sends '?' for an accepted but unobserved change.
+        _ => EditOutcome::Unknown,
+    }
+}
+
 /// One worker per active viewer. Dropping it closes the ADB transport even if its pipe is stuck.
 pub(crate) struct Editor {
     edits: SyncSender<Vec<u8>>,
-    replies: Receiver<bool>,
-    last_accepted: Option<u64>,
+    replies: Receiver<u8>,
+    last_confirmed: Option<u64>,
     _process: Process,
 }
 
@@ -46,7 +63,7 @@ impl Editor {
                 if input.write_all(&message).is_err() || output.read_exact(&mut status).is_err() {
                     break;
                 }
-                if !matches!(status[0], b'0' | b'1') || results.send(status[0] == b'1').is_err() {
+                if results.send(status[0]).is_err() {
                     break;
                 }
             }
@@ -54,26 +71,25 @@ impl Editor {
         Ok(Self {
             edits,
             replies,
-            last_accepted: None,
+            last_confirmed: None,
             _process: process,
         })
     }
 
-    pub(crate) fn commit(&mut self, text: &str, sequence: u64) -> Result<bool> {
-        let message = edit_message(text, sequence, self.last_accepted);
+    pub(crate) fn commit(&mut self, text: &str, sequence: u64) -> Result<EditOutcome> {
+        let message = edit_message(text, sequence, self.last_confirmed.take());
         self.edits
             .try_send(message)
             .map_err(|_| Error::InputUnavailable)?;
-        let accepted = self
-            .replies
-            .recv_timeout(EDIT_TIMEOUT)
-            .map_err(|_| Error::InputUnavailable)?;
-        self.last_accepted = accepted.then_some(sequence);
-        Ok(accepted)
+        let result = outcome(self.replies.recv_timeout(EDIT_TIMEOUT).ok());
+        if result == EditOutcome::Confirmed {
+            self.last_confirmed = Some(sequence);
+        }
+        Ok(result)
     }
 }
 
-// The colon is outside the Base64 alphabet. Only adjacent accepted edits may continue
+// The colon is outside the Base64 alphabet. Only adjacent confirmed edits may continue
 // a caret correction. A tap, navigation key, rejected edit or new binding breaks the chain.
 fn edit_message(text: &str, sequence: u64, previous: Option<u64>) -> Vec<u8> {
     use base64::{engine::general_purpose::STANDARD, Engine};
@@ -88,7 +104,16 @@ fn edit_message(text: &str, sequence: u64, previous: Option<u64>) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
-    use super::edit_message;
+    use super::*;
+
+    #[test]
+    fn only_an_explicit_acknowledgement_confirms_the_edit() {
+        assert_eq!(outcome(Some(b'1')), EditOutcome::Confirmed);
+        assert_eq!(outcome(Some(b'0')), EditOutcome::Rejected);
+        for reply in [Some(b'?'), Some(0xff), None] {
+            assert_eq!(outcome(reply), EditOutcome::Unknown);
+        }
+    }
 
     #[test]
     fn only_adjacent_commits_continue_caret_correction() {

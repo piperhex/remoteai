@@ -13,11 +13,20 @@ const executable = process.argv[2];
 if (!executable) throw new Error('Pass the path to codex_switch_lib_tests.exe.');
 const file = process.argv[3] && resolve(process.argv[3]);
 const video = file && await readFile(file);
-const expect = baseExpect.configure({ timeout: 15_000 });
+const timeout = 15_000;
+const clockSampleMs = 450;
+const expect = baseExpect.configure({ timeout });
 const debugPort = 9537;
 const debug = `http://127.0.0.1:${debugPort}`;
 const childDebug = `http://127.0.0.1:${debugPort + 1}`;
 const harness = 'http://127.0.0.1:1552/e2e/';
+let releasePage;
+const pendingPage = `<img src="/hold-load"><script>
+  const video = document.querySelector('video');
+  video.muted = true;
+  video.addEventListener('play', () => { video.dataset.attempt = 'play'; }, { once: true });
+  video.play().catch(error => { if (error.name !== 'AbortError') video.dataset.attempt = error.name; });
+</script>`;
 
 // Silent PCM exercises unmuted playback without making noise on the developer's speakers.
 const wav = Buffer.alloc(44 + 32_000 * 30);
@@ -28,6 +37,13 @@ for (const [offset, value] of [[4, wav.length - 8], [16, 16], [24, 16_000], [28,
 for (const [offset, value] of [[20, 1], [22, 1], [32, 2], [34, 16]]) wav.writeUInt16LE(value, offset);
 
 function serve(request, response) {
+  // Keep the first navigation pending so a late load-only replay cannot pass this test.
+  if (request.url === '/hold-load') {
+    const finish = () => { response.writeHead(204); response.end(); };
+    if (releasePage) finish();
+    else releasePage = finish;
+    return;
+  }
   if (video && request.url === '/video.mp4') {
     response.writeHead(200, { 'Content-Type': 'video/mp4', 'Content-Length': video.length });
     response.end(video);
@@ -39,11 +55,16 @@ function serve(request, response) {
     return;
   }
   response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-  const frame = request.url === '/embedded';
+  const frame = request.url.startsWith('/embedded');
   response.end('<!doctype html><meta charset="utf-8"><title>Media test</title>'
     + (frame ? '<audio controls loop src="/media.wav"></audio>'
       : `<video controls loop playsinline src="${video ? '/video.mp4' : '/media.wav'}"></video>`
-        + `<iframe allow="autoplay" src="${embedded.origin}/embedded"></iframe>`));
+        + `<iframe allow="autoplay" src="${embedded.origin}/embedded"></iframe>`)
+    + `<script>
+      addEventListener('pagehide', () => delete document.body.dataset.cached);
+      addEventListener('pageshow', e => document.body.dataset.cached = String(e.persisted));
+    </script>`
+    + (request.url === '/managed-next' ? pendingPage : ''));
 }
 
 async function fixture() {
@@ -57,18 +78,21 @@ async function fixture() {
   } };
 }
 
-async function playback(page, paused) {
+async function playback(page, paused, count = 2) {
   await expect.poll(async () => Promise.all(page.frames().map(frame =>
-    frame.evaluate(() => document.querySelector('video, audio')?.paused)))).toEqual([paused, paused]);
+    frame.evaluate(() => document.querySelector('video, audio')?.paused)))).toEqual(Array(count).fill(paused));
 }
 
-async function play(page) {
-  await expect.poll(() => page.frames().length).toBe(2);
+async function play(page, count = 2) {
+  await expect.poll(() => page.frames().length).toBe(count);
   for (const frame of page.frames()) {
-    await frame.locator('video, audio').evaluate(media => media.play());
-    await expect.poll(() => frame.locator('video, audio').evaluate(media => media.currentTime)).toBeGreaterThan(0.1);
+    const player = frame.locator('video, audio');
+    const before = await player.evaluate(media => media.currentTime);
+    await player.evaluate(media => media.play());
+    await expect.poll(() => player.evaluate((media, time) => Math.abs(media.currentTime - time), before))
+      .toBeGreaterThan(0.1);
   }
-  await playback(page, false);
+  await playback(page, false, count);
   if (video) await expect.poll(() => page.locator('video').evaluate(node => node.videoWidth)).toBeGreaterThan(0);
 }
 
@@ -85,14 +109,86 @@ async function selectedTab(browser) {
   return (await tab.getAttribute('id')).slice('tab-'.length);
 }
 
-async function checkRestart(view) {
-  for (const frame of view.frames()) {
-    await frame.locator('video, audio').evaluate(async media => {
-      // Wait for a real play attempt before checking that the hidden page stopped it.
-      await media.play().catch(() => {});
+async function checkRestart(view, count = 2) {
+  await expect.poll(() => view.frames().length).toBe(count);
+  const players = view.frames().map(frame => frame.locator('video, audio'));
+  const attempts = await Promise.all(players.map(player => player.evaluate(async media => {
+    let attempted = !media.paused;
+    media.addEventListener('play', () => { attempted = true; }, { once: true });
+    await media.play().catch(error => {
+      if (error.name !== 'AbortError') throw error;
     });
+    return attempted;
+  })));
+  assert.deepEqual(attempts, Array(count).fill(true), 'All frames attempted real playback');
+  await playback(view, true, count);
+  // Native mute and a hidden window alone do not guarantee that decoding has stopped.
+  const clocks = () => Promise.all(players.map(player => player.evaluate(media => media.currentTime)));
+  const stopped = await clocks();
+  await new Promise(resolve => setTimeout(resolve, clockSampleMs));
+  assert.deepEqual(await clocks(), stopped, 'Hidden media clocks must stay stopped');
+  await playback(view, true, count);
+}
+
+async function reloadFrame(view, frame, reload) {
+  await Promise.all([
+    view.waitForEvent('framenavigated', { predicate: entry => entry === frame, timeout }),
+    reload(),
+  ]);
+  await frame.waitForLoadState('load', { timeout });
+}
+
+async function checkNewFrames(view) {
+  const add = (frame, url) => frame.evaluate(src => {
+    const child = document.createElement('iframe');
+    child.allow = 'autoplay';
+    child.src = src;
+    document.body.append(child);
+  }, url);
+  const url = embedded.origin + '/embedded?new';
+  await add(view.mainFrame(), url);
+  await checkRestart(view, 3);
+  const child = view.frame({ url });
+  assert.ok(child);
+  await reloadFrame(view, child, () => child.evaluate(() => location.reload()));
+  await checkRestart(view, 3);
+  await add(child, site.origin + '/embedded?nested');
+  await child.evaluate(() => parent.postMessage('remoteai:allow-browser-media', '*'));
+  await checkRestart(view, 4);
+  console.log('Hidden new, reloaded and nested cross-origin frames kept their media clocks stopped.');
+}
+
+async function checkPendingPage(view, next) {
+  await view.waitForURL(next, { waitUntil: 'domcontentloaded', timeout });
+  await expect.poll(() => Boolean(releasePage)).toBe(true);
+  try {
+    await expect.poll(() => view.locator('video').getAttribute('data-attempt')).toBe('play');
+    await playback(view, true);
+    await checkRestart(view);
+    assert.equal(await view.evaluate(() => document.readyState), 'interactive');
+    console.log('A hidden page stopped autoplay and replay while its image was still loading.');
+  } finally {
+    releasePage();
   }
-  await playback(view, true);
+  await view.waitForLoadState('load', { timeout });
+}
+
+async function checkHistory(view, url, navigate) {
+  await navigate();
+  // A back/forward cache restore fires pageshow without another load event.
+  await expect.poll(() => view.url()).toBe(url);
+  await expect.poll(() => view.evaluate(() => document.body?.dataset.cached)).toBeDefined();
+  if (view.frames().length === 1 && await view.evaluate(() => document.body.dataset.cached === 'true')) {
+    // Chromium can restore the page without reporting its child targets again over CDP.
+    await children.close();
+    children = undefined;
+    view = await target(url);
+  }
+  await expect.poll(async () => Promise.all(view.frames().map(frame =>
+    frame.evaluate(() => Boolean(document.body?.dataset.cached))))).toEqual([true, true]);
+  const restored = await Promise.all(view.frames().map(frame => frame.locator('body').getAttribute('data-cached')));
+  console.log(`History navigation to ${url}, pageshow.persisted (main, child)`, restored);
+  return view;
 }
 
 async function target(url, context) {
@@ -112,6 +208,8 @@ async function verifyTray(page, tab, view) {
   await invoke(page, 'fixture_tray', { hidden: true });
   await checkMute(page, tab, true);
   await playback(view, true);
+  await checkRestart(view);
+  await reloadFrame(view, view.mainFrame(), () => view.evaluate(() => location.reload()));
   await checkRestart(view);
   await invoke(page, 'fixture_tray', { hidden: false });
   await checkMute(page, tab, false);
@@ -164,6 +262,8 @@ async function verifyMain(page, mode) {
   await play(second);
   await playback(first, false);
   await checkMute(page, firstId, false);
+  await reloadFrame(first, first.mainFrame(), () => first.evaluate(() => location.reload()));
+  await play(first);
   await browser.locator('.pm-browser-tab.active > button:last-child').click();
   await expect.poll(() => second.isClosed()).toBe(true);
   await playback(first, false);
@@ -242,7 +342,7 @@ async function verifyManaged(page) {
   const request = (command, tabId) => invoke(page, 'codex_gui_browser', { request: { threadId, command, tabId } });
   const url = site.origin + '/managed';
   const { tab } = await request({ action: 'open', url, requestId: randomUUID() });
-  const view = await target(url);
+  let view = await target(url);
   await play(view);
   const place = (visible, suspendMedia) => invoke(page, 'codex_gui_browser_place', { request: {
     threadId, tabId: tab.id, visible, suspendMedia, bounds: { x: 30, y: 30, width: 380, height: 260 },
@@ -252,9 +352,24 @@ async function verifyManaged(page) {
   await place(false, true);
   await checkMute(page, tab.id, true, 'conversation');
   await playback(view, true);
+  const next = site.origin + '/managed-next';
+  await request({ action: 'navigate', url: next }, tab.id);
+  await checkPendingPage(view, next);
+  await reloadFrame(view, view.mainFrame(), () => request({ action: 'reload' }, tab.id));
+  await checkRestart(view);
+  await place(true, false);
+  await play(view);
+  view = await checkHistory(view, url, () => request({ action: 'back' }, tab.id));
+  await play(view);
+  await place(false, true);
+  await playback(view, true);
+  view = await checkHistory(view, next, () => request({ action: 'forward' }, tab.id));
+  await checkRestart(view);
+  await checkNewFrames(view);
   await place(true, false);
   await checkMute(page, tab.id, false, 'conversation');
-  await play(view);
+  await playback(view, true, 4);
+  await play(view, 4);
   await request({ action: 'close' }, tab.id);
   await expect.poll(() => view.isClosed()).toBe(true);
   assert.deepEqual((await request({ action: 'list' })).tabs, []);

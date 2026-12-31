@@ -1,5 +1,5 @@
 //! Allowlisted scrcpy 5.2 input. No global clipboard, power, volume, launcher or task-switcher commands.
-use crate::model::{Error, Input, Result};
+use crate::model::{Error, Input, Reply, Result};
 use std::collections::BTreeSet;
 use std::io::Write;
 use std::net::TcpStream;
@@ -200,9 +200,25 @@ pub(crate) struct Controls {
     pub(crate) binding: Option<Uuid>,
     sequence: u64,
     held: Held,
+    needs_refocus: bool,
 }
 
 impl Controls {
+    /// A lost acknowledgement may arrive after the next edit is already queued. A fresh tap
+    /// or viewer binding establishes a new target. Keyboard events alone cannot do so.
+    pub(crate) fn require_refocus(&mut self) {
+        self.needs_refocus = true;
+    }
+
+    pub(crate) fn reply(&self, events: &[Input]) -> Reply {
+        if self.needs_refocus && matches!(events, [Input::Commit { .. }]) {
+            return Reply::Input {
+                edit_unconfirmed: true,
+            };
+        }
+        Reply::Done
+    }
+
     pub(crate) fn bind(&mut self, writer: &mut impl Write, binding: Option<Uuid>) -> Result<()> {
         let mut bytes = Vec::new();
         for code in &self.held.keys {
@@ -243,7 +259,7 @@ impl Controls {
                 return Err(Error::Invalid);
             }
             self.sequence = sequence;
-            return Ok(Some(text));
+            return Ok((!self.needs_refocus).then_some(text.as_str()));
         }
         let mut bytes = Vec::new();
         let mut next = self.held.clone();
@@ -251,6 +267,12 @@ impl Controls {
             next.encode(event, &mut bytes)?;
         }
         send(writer, &bytes)?;
+        if events
+            .iter()
+            .any(|event| matches!(event, Input::Touch { action: 1, .. }))
+        {
+            self.needs_refocus = false;
+        }
         self.sequence = sequence;
         self.held = next;
         Ok(None)

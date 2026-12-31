@@ -44,6 +44,7 @@ public final class Editors extends Activity {
         private static final int MATCH = 0xffb0f0cb;
         private static final int FIRST_COMMIT = 0xff87bafa;
         private static final int AFTER_HOME = 0xfffbc171;
+        private static final int REFOCUSED = 0xff5bdfee;
         private final String expected;
         private final int initial;
 
@@ -60,6 +61,7 @@ public final class Editors extends Activity {
             super.onTextChanged(text, start, before, count);
             if (expected == null) return;
             if ("?北京!".contentEquals(text)) setBackgroundColor(AFTER_HOME);
+            else if ("XABC".contentEquals(text)) setBackgroundColor(REFOCUSED);
             else if ("北京".contentEquals(text)) setBackgroundColor(FIRST_COMMIT);
             else setBackgroundColor(expected.contentEquals(text) ? MATCH : initial);
         }
@@ -70,9 +72,14 @@ public final class Editors extends Activity {
     private static final class Reply extends Field {
         private static final int EDITOR = 1;
         private static final int SECOND = 2;
+        private static final int APPLY_DELAY_MS = 700;
         private static final int SLOW_REPLY_MS = 2200;
+        private static final int UNCONFIRMED = 0xffbb88e8;
+        private static final int UNEXPECTED_WRITE = 0xffe04545;
         private final boolean ambiguous;
         private final View retained;
+        private boolean applying;
+        private boolean stalled;
 
         Reply(Context context, String hint, boolean ambiguous, View retained) {
             super(context, hint, "北京!", ambiguous ? 0xfffff1ed : 0xffbfd8f8);
@@ -100,13 +107,45 @@ public final class Editors extends Activity {
             }
 
             @Override public boolean performAction(int id, int action, Bundle arguments) {
-                if (id != EDITOR || !Reply.this.performAccessibilityAction(action, arguments)) return false;
-                if (action == AccessibilityNodeInfo.ACTION_SET_TEXT) {
-                    // A busy Android service can acknowledge a successful follow-up edit late.
-                    if ("北京!".contentEquals(getText())) SystemClock.sleep(SLOW_REPLY_MS);
-                    // WebView contenteditable can put the caret at the start even for an append.
-                    setSelection(0);
+                if (id != EDITOR) return false;
+                if (action != AccessibilityNodeInfo.ACTION_SET_TEXT) {
+                    return Reply.this.performAccessibilityAction(action, arguments);
                 }
+                CharSequence value = arguments.getCharSequence(
+                        AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE);
+                if (applying || stalled) {
+                    stalled = true;
+                    setBackgroundColor(UNEXPECTED_WRITE);
+                    return false;
+                }
+                if ("北京".contentEquals(value)) {
+                    // A virtual provider may accept a replacement before it changes the backing editor.
+                    applying = true;
+                    Bundle copy = new Bundle(arguments);
+                    postDelayed(new Runnable() {
+                        @Override public void run() {
+                            applying = false;
+                            if (!stalled) replace(copy);
+                        }
+                    }, APPLY_DELAY_MS);
+                    return true;
+                }
+                if (value.toString().contains("迟")) {
+                    stalled = true;
+                    setBackgroundColor(UNCONFIRMED);
+                    return true;
+                }
+                return replace(arguments);
+            }
+
+            private boolean replace(Bundle arguments) {
+                if (!Reply.this.performAccessibilityAction(AccessibilityNodeInfo.ACTION_SET_TEXT, arguments)) {
+                    return false;
+                }
+                // A busy Android service can acknowledge a successful follow-up edit late.
+                if ("北京!".contentEquals(getText())) SystemClock.sleep(SLOW_REPLY_MS);
+                // WebView contenteditable can put the caret at the start even for an append.
+                setSelection(0);
                 return true;
             }
         };

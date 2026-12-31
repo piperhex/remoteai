@@ -1,8 +1,12 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ChatConnection, ConnectionEvents } from '../../../../shared/remote-chat/client/connection';
+import { DesktopDirectUpgrade } from '../../../../shared/remote-desktop/directUpgrade';
 import { DesktopIceExchange } from '../../../../shared/remote-desktop/iceExchange';
+import { DEFAULT_SETTINGS, type DesktopSignal, type DesktopSignalReply,
+  type WatchDesktopIce } from '../../../../shared/remote-desktop/protocol';
+import { DesktopReceiver } from '../../../../shared/remote-desktop/receiver';
+import { DesktopRelayStandby } from '../../../../shared/remote-desktop/relayStandby';
 import { createDesktopViewer } from '../../../../shared/remote-desktop/viewerConnection';
-import type { DesktopSignal, DesktopSignalReply, WatchDesktopIce } from '../../../../shared/remote-desktop/protocol';
 
 const candidate = (name: string) => ({ candidate: name, sdpMid: '0' });
 function fixture() {
@@ -58,20 +62,165 @@ it.each([{}, { directUpgrade: { generation: 3 } }, { relayStandby: { generation:
     expect(f.failed).not.toHaveBeenCalled();
   });
 
-it('uses at most one end-of-gathering reconciliation for a legacy host', async () => {
+const paths = ['main', 'directUpgrade', 'relayStandby'] as const;
+async function startLegacyPath(path: typeof paths[number], f: ReturnType<typeof fixture>) {
+  const options = { createPeer: () => f.options.pc, signal: f.signal, failed: f.failed,
+    iceServers: [{ urls: ['turn:relay', 'stun:direct'] }], activate: vi.fn() };
+  if (path === 'main') {
+    const receiver = new DesktopReceiver({ ...options, stats: vi.fn(), status: vi.fn(), stream: vi.fn(),
+      client: { open: async () => ({ sdp: 'offer', iceServers: [] }), signal: (_, body) => f.signal(body),
+        settings: vi.fn(), close: vi.fn(), diagnostic: vi.fn() } });
+    await receiver.start(DEFAULT_SETTINGS);
+    return () => receiver.stop();
+  }
+  if (path === 'directUpgrade') {
+    const direct = new DesktopDirectUpgrade(options);
+    direct.update({ connection: 'relay' });
+    await vi.advanceTimersByTimeAsync(5000);
+    return () => direct.close();
+  }
+  const relay = new DesktopRelayStandby(options);
+  relay.update(true);
+  return () => relay.close();
+}
+
+it.each(paths)(
+  'receives a legacy %s candidate that arrives after the first end-of-gathering read', async path => {
+    const f = fixture();
+    const peer = Object.assign(f.peer, {
+      iceGatheringState: 'complete', setRemoteDescription: vi.fn(), setLocalDescription: vi.fn(),
+      createAnswer: vi.fn(async () => ({ sdp: 'answer' })), close: vi.fn(),
+    });
+    const signals: DesktopSignal[] = [];
+    f.signal.mockImplementation(async body => {
+      const probe = path === 'main' ? undefined : body[path];
+      if (probe?.action === 'start') return { sdp: 'offer', generation: probe.generation, candidates: [] };
+      signals.push(body);
+      return { candidates: signals.length === 3 ? [candidate('late')] : [] };
+    });
+    const close = await startLegacyPath(path, f);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(peer.addIceCandidate).toHaveBeenCalledExactlyOnceWith(candidate('late'));
+    const target = path === 'main' ? {} : { [path]: { action: 'signal', generation: 1 } };
+    expect(signals).toEqual([
+      { ...target, answer: 'answer', candidates: [] }, { ...target, candidates: [] }, { ...target, candidates: [] },
+    ]);
+    expect(f.failed).not.toHaveBeenCalled();
+    await close();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+it('bounds legacy negotiation from the answer even when the viewer never finishes gathering', async () => {
+  const f = fixture(), started = Date.now();
+  const times: number[] = [];
+  f.signal.mockImplementation(async () => {
+    times.push(Date.now() - started);
+    return { candidates: times.length === 3 ? [candidate('delayed')] : [] };
+  });
+  const exchange = new DesktopIceExchange({ ...f.options, watch: undefined });
+  await exchange.answer('answer');
+  await vi.advanceTimersByTimeAsync(25_000);
+  expect(times.slice(0, 4)).toEqual([0, 400, 1200, 2800]);
+  expect(times.length).toBeLessThanOrEqual(15);
+  expect(times.at(-1)).toBeGreaterThan(23_000);
+  expect(times.at(-1)).toBeLessThan(25_000);
+  expect(f.peer.addIceCandidate).toHaveBeenCalledExactlyOnceWith(candidate('delayed'));
+  expect(vi.getTimerCount()).toBe(0);
+  const count = times.length;
+  f.gather(); await vi.advanceTimersByTimeAsync(60_000);
+  expect(times).toHaveLength(count);
+  exchange.close();
+});
+
+it('coalesces local sends and reads promptly after gathering without overlapping a slow signal', async () => {
   const f = fixture();
+  const deadline = Date.now() + 25_000;
   const exchange = new DesktopIceExchange(f.options);
   await exchange.answer('answer');
   const unavailable = f.watch.mock.calls[0][2];
   unavailable();
-  await vi.advanceTimersByTimeAsync(10_000);
-  expect(f.signal).toHaveBeenCalledOnce();
+  await vi.advanceTimersByTimeAsync(300);
+  f.gather('early');
+  await vi.advanceTimersByTimeAsync(200);
+  expect(f.signal).toHaveBeenCalledTimes(2);
+  expect(f.signal).toHaveBeenLastCalledWith({ candidates: [candidate('early')] });
+  let resume!: (reply: DesktopSignalReply) => void;
+  f.signal.mockReturnValueOnce(new Promise(resolve => { resume = resolve; }));
   f.peer.iceGatheringState = 'complete'; f.peer.dispatchEvent(new Event('icegatheringstatechange'));
   f.gather(); f.gather(); unavailable();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(f.signal).toHaveBeenCalledTimes(3);
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(f.signal).toHaveBeenCalledTimes(3);
+  f.gather('new'); resume({ candidates: [] });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(f.signal).toHaveBeenLastCalledWith({ candidates: [candidate('new')] });
+  await vi.advanceTimersByTimeAsync(400);
+  expect(f.signal).toHaveBeenCalledTimes(5);
+  await vi.advanceTimersByTimeAsync(799);
+  expect(f.signal).toHaveBeenCalledTimes(5);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(f.signal).toHaveBeenCalledTimes(6);
+  await vi.advanceTimersByTimeAsync(deadline - Date.now());
+  const count = f.signal.mock.calls.length;
+  expect(count).toBeGreaterThan(5);
+  expect(count).toBeLessThan(20);
+  expect(vi.getTimerCount()).toBe(0);
+  f.gather(); unavailable();
   await vi.advanceTimersByTimeAsync(60_000);
+  expect(f.signal).toHaveBeenCalledTimes(count);
+  exchange.close();
+  expect(f.stop).toHaveBeenCalledOnce();
+});
+
+it('ignores a pending legacy read failure after connecting and never restarts on a later disconnect', async () => {
+  const f = fixture();
+  f.watch.mockImplementation((_target, _receive, unavailable) => { unavailable(); return f.stop; });
+  let reject!: (error: Error) => void;
+  f.signal.mockResolvedValueOnce({ candidates: [] })
+    .mockReturnValueOnce(new Promise((_, fail) => { reject = fail; }));
+  const exchange = new DesktopIceExchange(f.options);
+  await exchange.answer('answer');
+  expect(f.stop).toHaveBeenCalledOnce();
+  await vi.advanceTimersByTimeAsync(400);
+  expect(f.signal).toHaveBeenCalledTimes(2);
+  for (const state of ['connected', 'disconnected']) {
+    f.peer.connectionState = state;
+    f.peer.dispatchEvent(new Event('connectionstatechange'));
+  }
+  reject(new Error('late failure'));
+  f.gather();
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(f.failed).not.toHaveBeenCalled();
   expect(f.signal).toHaveBeenCalledTimes(2);
   exchange.close();
 });
+
+it.each(['directUpgrade', 'relayStandby'] as const)(
+  'isolates replaced legacy %s generations and stops reads at connection', async path => {
+    const f = fixture();
+    f.peer.iceGatheringState = 'complete';
+    const create = (generation: number) => new DesktopIceExchange({
+      ...f.options, watch: undefined, target: { [path]: { generation } },
+    });
+    let resume!: (reply: DesktopSignalReply) => void;
+    f.signal.mockResolvedValueOnce({ candidates: [] })
+      .mockReturnValueOnce(new Promise(resolve => { resume = resolve; }));
+    const old = create(1);
+    await old.answer('first'); await vi.advanceTimersByTimeAsync(0);
+    old.close();
+    const next = create(2);
+    f.signal.mockResolvedValueOnce({ candidates: [candidate('wrong')], generation: 1 })
+      .mockResolvedValueOnce({ candidates: [candidate('current')], generation: 2 });
+    await next.answer('second'); resume({ candidates: [candidate('stale')], generation: 1 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.peer.addIceCandidate).toHaveBeenCalledExactlyOnceWith(candidate('current'));
+    f.peer.connectionState = 'connected'; f.peer.dispatchEvent(new Event('connectionstatechange'));
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(f.signal).toHaveBeenCalledTimes(4);
+    expect(vi.getTimerCount()).toBe(0);
+    next.close();
+  });
 
 it('ignores late answers after teardown and closes the subscription on a failed local send', async () => {
   const f = fixture();

@@ -84,7 +84,7 @@ pub(super) async fn push(view: &Watch, registry: &Registry, mut updates: watch::
     loop {
         // Register before reading to keep notifications that arrive during a slow first snapshot.
         updates.borrow_and_update();
-        let Ok(snapshot) = registry.sample(&view.app, &view.source).await else {
+        let Ok(snapshot) = view.sample(registry).await else {
             view.send(None);
             return;
         };

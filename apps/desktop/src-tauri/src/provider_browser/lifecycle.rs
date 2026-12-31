@@ -9,8 +9,10 @@ const PAGE_TITLE_SCRIPT: &str =
 /// Reloads do not unmount React, so release the previous renderer's native tabs explicitly.
 pub(crate) fn handle_page_load(webview: &Webview, payload: &PageLoadPayload<'_>) {
     if webview.label().starts_with(super::LABEL_PREFIX)
-        || webview.label().starts_with("conversation-browser-")
+        || webview.label().starts_with(super::automation::LABEL_PREFIX)
     {
+        // Cover autoplay during loading and retry at completion if early evaluation was dropped.
+        super::media::sync_document(webview);
         if matches!(payload.url().scheme(), "http" | "https") {
             notify_loading(webview, matches!(payload.event(), PageLoadEvent::Started));
             if matches!(payload.event(), PageLoadEvent::Finished) {

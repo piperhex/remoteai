@@ -3,7 +3,7 @@ import { GuiToolUpdates, TOOL_EVENT } from '../../../shared/remote-chat/toolUpda
 import { DesktopIceExchange } from '../../../shared/remote-desktop/iceExchange';
 import { desktopClient, type DesktopSignal } from '../../../shared/remote-desktop/protocol';
 
-/** Hold back viewer ICE until the host pushes its candidates, so peer-reflexive discovery cannot mask a lost event. */
+/** Hold back viewer ICE until the host delivers candidates, so peer-reflexive discovery cannot mask a lost update. */
 function peers() {
   const host = new RTCPeerConnection(), viewer = new RTCPeerConnection();
   const toHost: RTCIceCandidateInit[] = [], toViewer: RTCIceCandidateInit[] = [];
@@ -36,6 +36,49 @@ function peers() {
   };
 }
 
+async function negotiate(pair: ReturnType<typeof peers>, ice: DesktopIceExchange, diagnostics: () => object) {
+  const offer = await pair.host.createOffer();
+  await pair.host.setLocalDescription(offer);
+  await pair.viewer.setRemoteDescription(offer);
+  const answer = await pair.viewer.createAnswer();
+  await pair.viewer.setLocalDescription(answer);
+  if (!await ice.answer(answer.sdp)) throw new Error('ICE answer failed');
+  let deadline: number | undefined;
+  try {
+    await Promise.race([pair.connected, new Promise<never>((_, reject) => {
+      deadline = window.setTimeout(() => reject(new Error(JSON.stringify({
+        ...diagnostics(), signals: pair.requests.length,
+        host: pair.host.connectionState, viewer: pair.viewer.connectionState,
+      }))), 20_000);
+    })]);
+  } finally {
+    window.clearTimeout(deadline);
+  }
+}
+
+export async function connectLegacyDesktopIce() {
+  const pair = peers();
+  let reads = 0, delivered = 0, failures = 0;
+  const ice = new DesktopIceExchange({
+    pc: pair.viewer,
+    async signal(body) {
+      const reply = await pair.signal(body);
+      if (body.answer || body.candidates.length || pair.viewer.iceGatheringState !== 'complete') return reply;
+      // The first read after local gathering completes still has no host candidates.
+      reads++;
+      return reads === 1 ? reply : pair.collect();
+    },
+    candidate: () => { delivered++; void pair.release().catch(() => failures++); },
+    failed: () => { failures++; },
+  });
+  try {
+    await negotiate(pair, ice, () => ({ reads, delivered, failures }));
+    return { reads, delivered, failures, answers: pair.requests.filter(value => value.answer).length };
+  } finally {
+    ice.close(); pair.host.close(); pair.viewer.close();
+  }
+}
+
 export async function connectDesktopIce(endpoint: string) {
   const socket = new WebSocket(endpoint);
   const pair = peers();
@@ -44,7 +87,7 @@ export async function connectDesktopIce(endpoint: string) {
     host.handle({ method: 'request', id: 'test', kind: 'request', body })?.data);
   updates.setConnected(true);
   const client = desktopClient(async () => { throw new Error('Unexpected request'); }, undefined, undefined, updates.watch);
-  let pushes = 0, failures = 0, deadline: number | undefined;
+  let pushes = 0, failures = 0;
   socket.onmessage = event => {
     const update = JSON.parse(event.data);
     if (update.method !== TOOL_EVENT) return;
@@ -59,24 +102,12 @@ export async function connectDesktopIce(endpoint: string) {
       socket.onopen = () => resolve();
       socket.onerror = () => reject(new Error('WebSocket failed'));
     });
-    const offer = await pair.host.createOffer();
-    await pair.host.setLocalDescription(offer);
-    await pair.viewer.setRemoteDescription(offer);
-    const answer = await pair.viewer.createAnswer();
-    await pair.viewer.setLocalDescription(answer);
-    if (!await ice.answer(answer.sdp)) throw new Error('ICE answer failed');
-    await Promise.race([pair.connected, new Promise<never>((_, reject) => {
-      deadline = window.setTimeout(() => reject(new Error(JSON.stringify({
-        pushes, failures, watching: host.size, signals: pair.requests.length,
-        host: pair.host.connectionState, viewer: pair.viewer.connectionState,
-      }))), 20_000);
-    })]);
+    await negotiate(pair, ice, () => ({ pushes, failures, watching: host.size }));
     ice.close();
     return { pushes, failures, remaining: host.size,
       answers: pair.requests.filter(value => value.answer).length,
       empty: pair.requests.filter(value => !value.answer && !value.candidates.length).length };
   } finally {
-    window.clearTimeout(deadline);
     ice.close(); host.close(); socket.close(); pair.host.close(); pair.viewer.close();
   }
 }

@@ -201,6 +201,66 @@ fn committed_text_is_bound_ordered_and_never_injected_as_key_events() {
 }
 
 #[test]
+fn unknown_input_consumes_sequences_without_writing_until_a_new_focus() {
+    let mut controls = Controls::default();
+    let mut bytes = Vec::new();
+    let id = Uuid::new_v4();
+    let edit = [Input::Commit {
+        text: "word".into(),
+    }];
+    let tap = |action| Input::Touch {
+        action,
+        x: 20,
+        y: 20,
+        width: 720,
+        height: 1280,
+    };
+    controls.bind(&mut bytes, Some(id)).unwrap();
+    assert_eq!(controls.input(&mut bytes, id, (1, &edit)), Ok(Some("word")));
+    controls.require_refocus();
+    for sequence in [1, 2, 2] {
+        assert_eq!(controls.input(&mut bytes, id, (sequence, &edit)), Ok(None));
+        assert_eq!(
+            serde_json::to_value(controls.reply(&edit)).unwrap(),
+            serde_json::json!({ "editUnconfirmed": true })
+        );
+    }
+    assert!(bytes.is_empty());
+    let home = [Input::Key {
+        code: 122,
+        down: true,
+        meta: 0,
+    }];
+    controls.input(&mut bytes, id, (3, &home)).unwrap();
+    assert!(matches!(controls.reply(&home), Reply::Done));
+    assert_eq!(controls.input(&mut bytes, id, (4, &edit)), Ok(None));
+    assert_eq!(
+        controls.input(&mut bytes, id, (5, &[tap(1)])),
+        Err(Error::Invalid)
+    );
+    assert_eq!(controls.input(&mut bytes, id, (5, &edit)), Ok(None));
+    controls
+        .input(&mut bytes, id, (6, &[tap(0), tap(1)]))
+        .unwrap();
+    assert_eq!(controls.input(&mut bytes, id, (5, &edit)), Ok(None));
+    assert_eq!(controls.input(&mut bytes, id, (7, &edit)), Ok(Some("word")));
+    assert!(serde_json::to_value(controls.reply(&edit))
+        .unwrap()
+        .is_null());
+    controls.require_refocus();
+    let next = Uuid::new_v4();
+    controls.bind(&mut bytes, Some(next)).unwrap();
+    assert_eq!(
+        controls.input(&mut bytes, id, (8, &edit)),
+        Err(Error::Replaced)
+    );
+    assert_eq!(
+        controls.input(&mut bytes, next, (1, &edit)),
+        Ok(Some("word"))
+    );
+}
+
+#[test]
 fn media_retries_are_idempotent_and_rebinding_drops_old_audio() {
     let stream = stream::Stream::default();
     let reader = Reader {

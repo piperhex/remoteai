@@ -154,28 +154,68 @@ async function tap(canvas: Locator, x: number, y: number) {
   await canvas.click({ position: { x: bounds.width * x, y: bounds.height * y } });
 }
 
-// The fixture marks the first word blue and the exact final text green, catching duplicate or reordered edits.
+// The fixture marks exact values and any overlapping or repeated SET_TEXT in the decoded image.
 async function editorState(canvas: Locator, y: number) {
   return canvas.evaluate((node: HTMLCanvasElement, row) => {
     const ctx = node.getContext('2d')!;
     const [red, green, blue] = ctx.getImageData(node.width * .75, node.height * row, 1, 1).data;
     if (green - red > 40 && green - blue > 20) return 'complete';
     if (red - green > 35 && green - blue > 50) return 'after-home';
+    if (red - green > 85 && red - blue > 85) return 'unexpected-write';
+    if (red - green > 30 && blue - red > 20) return 'unconfirmed';
+    if (green - red > 90 && blue - red > 90) return 'refocused';
     return blue - red > 75 && blue - green > 30 ? 'word' : 'other';
   }, y);
 }
 
-async function typeReply(page: Page, canvas: Locator) {
+function committedText(bridge: Bridge, from: number) {
+  return bridge.calls.slice(from).flatMap(call => call.action === 'input'
+    ? call.events.flatMap(event => event.kind === 'commit' ? [{ text: event.text, sequence: call.sequence }] : [])
+    : []);
+}
+
+async function typeReply(page: Page, canvas: Locator, bridge: Bridge) {
   await tap(canvas, .3, .375);
+  const from = bridge.calls.length;
   const client = await page.context().newCDPSession(page);
   try {
     await client.send('Input.imeSetComposition', { text: 'beijing', selectionStart: 7, selectionEnd: 7 });
     await client.send('Input.insertText', { text: '北京' });
   } finally { await client.detach(); }
-  // Wait for the actual first edit so the punctuation cannot be batched into the same commit.
-  await expect.poll(() => editorState(canvas, .375)).toBe('word');
+  // Wait only for dispatch. Queue punctuation in a distinct edit while the field still shows the old value.
+  await expect.poll(() => committedText(bridge, from), { intervals: [10, 20] }).toHaveLength(1);
+  expect(await editorState(canvas, .375)).toBe('other');
   await page.keyboard.insertText('!');
-  await expect.poll(() => editorState(canvas, .375)).toBe('complete');
+  await expect.poll(() => editorState(canvas, .375), { timeout: 10_000 }).toBe('complete');
+  const edits = committedText(bridge, from);
+  expect(edits).toEqual([
+    { text: '北京', sequence: edits[0].sequence },
+    { text: '!', sequence: edits[0].sequence + 1 },
+  ]);
+}
+
+async function unconfirmedReply(page: Page, bridge: Bridge, shot: Shot) {
+  const { canvas, panel } = selectors(page);
+  const unknown = panel.getByRole('status').filter({ hasText: '状态未知' });
+  const from = bridge.calls.length;
+  await page.keyboard.insertText('迟');
+  await expect.poll(() => committedText(bridge, from), { intervals: [10, 20] }).toHaveLength(1);
+  await page.keyboard.insertText('queued');
+  await expect.poll(() => editorState(canvas, .375)).toBe('unconfirmed');
+  await expect(unknown).toBeVisible({ timeout: 8000 });
+  expect(committedText(bridge, from).map(edit => edit.text)).toEqual(['迟']);
+  await shot('unconfirmed');
+  // A later key cannot overwrite the old value either. The provider turns red on any second write.
+  await page.keyboard.insertText('later');
+  await expect.poll(() => committedText(bridge, from).map(edit => edit.text)).toEqual(['迟', 'later']);
+  await tap(canvas, .3, .125);
+  await page.keyboard.press('Home');
+  await page.keyboard.insertText('X');
+  await expect.poll(() => editorState(canvas, .125)).toBe('refocused');
+  expect(committedText(bridge, from).map(edit => edit.text)).toEqual(['迟', 'later', 'X']);
+  await expect(unknown).toHaveCount(0);
+  expect(await editorState(canvas, .375)).toBe('unconfirmed');
+  await shot('refocused');
 }
 
 for (const mode of modes) test(mode + ' Android virtual reply editor', async ({ page, context }) => {
@@ -196,7 +236,7 @@ for (const mode of modes) test(mode + ' Android virtual reply editor', async ({ 
     await page.keyboard.type('ABC');
     await expect.poll(() => editorState(canvas, .125)).toBe('complete');
     await shot('standard');
-    await typeReply(page, canvas);
+    await typeReply(page, canvas, bridge);
     await expect(notice).toHaveCount(0);
     expect(await editorState(canvas, .125)).toBe('complete');
     await shot('reply');
@@ -204,6 +244,7 @@ for (const mode of modes) test(mode + ' Android virtual reply editor', async ({ 
     await page.keyboard.insertText('?');
     await expect.poll(() => editorState(canvas, .375)).toBe('after-home');
     await shot('home');
+    await unconfirmedReply(page, bridge, shot);
     for (const y of [.625, .875]) {
       await tap(canvas, .3, y);
       await expect(notice).toHaveCount(0);
