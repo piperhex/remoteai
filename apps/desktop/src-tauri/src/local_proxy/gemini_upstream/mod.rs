@@ -43,6 +43,8 @@ enum BridgeError {
     UnsupportedContent,
     #[error("A tool call or result contains invalid arguments")]
     InvalidToolCall,
+    #[error("The generated arguments violate the original tool schema")]
+    RejectedToolArguments,
     #[error("An attached image or file uses an unsupported format")]
     InvalidMedia,
     #[error("The model name or service address is invalid")]
@@ -64,6 +66,7 @@ impl BridgeError {
         match self {
             Self::Detailed(error) => error,
             Self::InvalidToolCall => RequestError::new(Stage::Gemini, Problem::InvalidTool),
+            Self::RejectedToolArguments => RequestError::invalid_generated_arguments(Stage::Gemini),
             Self::UnsupportedContent => {
                 RequestError::new(Stage::Gemini, Problem::UnsupportedResponseContent)
             }
@@ -312,15 +315,23 @@ fn buffered(
     let value: Value = serde_json::from_slice(bytes)
         .map_err(|error| RequestError::json(Stage::Gemini, &error).wire())?;
     let value = antigravity::unwrap(&value);
-    let chat = response::to_chat(value, context).map_err(|error| error.detail().wire())?;
+    let chat = match response::to_chat(value, context) {
+        Ok(chat) => chat,
+        Err(BridgeError::RejectedToolArguments) if context.streaming => {
+            framing::rejection_event(&value["usageMetadata"])
+        }
+        Err(error) => return Err(error.detail().wire()),
+    };
     if context.streaming {
         let mut chunk = chat.clone();
-        chunk["choices"][0]["delta"] = chunk["choices"][0]["message"].take();
+        if let Some(choice) = chunk.pointer_mut("/choices/0") {
+            choice["delta"] = choice["message"].take();
+        }
         let reader = Cursor::new(format!("data: {chunk}\n\ndata: [DONE]\n\n").into_bytes());
-        let reader =
-            super::ChatSseReader::new(reader, context.model.clone(), context.tools.clone(), None)
-                .with_response_metadata(context.response_metadata());
-        capture_buffered(pending, reader.response_id(), value, &chat);
+        let reader = framing::chat_stream(reader, context);
+        if chat.get("error").is_none() {
+            capture_buffered(pending, reader.response_id(), value, &chat);
+        }
         return Ok(UpstreamBody::Streaming(Box::new(reader)));
     }
     let mut response = super::chat_to_responses_json(&chat, &context.tools, None);

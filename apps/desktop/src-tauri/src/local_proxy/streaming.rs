@@ -33,6 +33,7 @@ struct ChatSseReader<R> {
     continuation_scope: Option<chat_bridge_continuation::ContinuationScope>,
     request_history: Vec<Value>,
     metadata: ChatCompletionMetadata,
+    managed_tool_checks: bool,
     termination: Option<ChatCompletionStatus>,
     completed: bool,
 }
@@ -75,6 +76,7 @@ impl<R: BufRead> ChatSseReader<R> {
             continuation_scope,
             request_history: Vec::new(),
             metadata: ChatCompletionMetadata::default(),
+            managed_tool_checks: false,
             termination: None,
             completed: false,
         }
@@ -82,6 +84,11 @@ impl<R: BufRead> ChatSseReader<R> {
 
     fn with_request_history(mut self, request_history: Vec<Value>) -> Self {
         self.request_history = request_history;
+        self
+    }
+
+    fn with_managed_tool_checks(mut self, enabled: bool) -> Self {
+        self.managed_tool_checks = enabled;
         self
     }
 
@@ -159,7 +166,12 @@ impl<R: BufRead> ChatSseReader<R> {
         };
         self.metadata.observe(&value);
         if event_type == "error" || chat_completion_failed(&value) {
-            self.fail(&request_error::upstream(request_error::Stage::Chat, &value).to_string());
+            let message = request_error::upstream(request_error::Stage::Chat, &value).to_string();
+            if self.managed_tool_checks && value["error"]["type"] == INVALID_TOOL_CALL {
+                self.finish_unsuccessfully(ChatCompletionStatus::RejectedToolArguments(message));
+            } else {
+                self.fail(&message);
+            }
             return;
         }
         self.observe_termination(&value);

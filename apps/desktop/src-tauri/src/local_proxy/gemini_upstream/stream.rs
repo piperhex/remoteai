@@ -46,10 +46,15 @@ impl<R: BufRead> GenerateContentReader<R> {
         }
         let value: Value = serde_json::from_str(&std::mem::take(&mut self.data))
             .map_err(|error| io::Error::other(RequestError::json(Stage::Gemini, &error)))?;
-        let delta = self
-            .state
-            .observe(super::antigravity::unwrap(&value))
-            .map_err(|error| io::Error::other(error.detail()))?;
+        let delta = match self.state.observe(super::antigravity::unwrap(&value)) {
+            Ok(delta) => delta,
+            Err(super::BridgeError::RejectedToolArguments) => {
+                self.emit(super::framing::rejection_event(&self.state.usage));
+                self.completed = true;
+                return Ok(());
+            }
+            Err(error) => return Err(io::Error::other(error.detail())),
+        };
         self.emit(json!({ "choices": [{ "index": 0, "delta": delta }], "usage": response::usage(&self.state.usage) }));
         Ok(())
     }

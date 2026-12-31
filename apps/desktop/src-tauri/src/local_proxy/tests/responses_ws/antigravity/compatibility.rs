@@ -75,7 +75,7 @@ fn invalid_constraints_do_not_reach_the_upstream_and_invalid_calls_do_not_reach_
     );
     assert!(server.try_recv().unwrap().is_none());
     let worker = thread::spawn(move || {
-        for _ in 0..2 {
+        for _ in 0..3 {
             reply(
                 &server,
                 json!([{"functionCall":{"name":"run","args":{"ids":[1,1]}}}]),
@@ -86,6 +86,9 @@ fn invalid_constraints_do_not_reach_the_upstream_and_invalid_calls_do_not_reach_
     let response = post(&fixture.base_url, &body);
     assert!(!response.status().is_success());
     assert!(!response.text().unwrap().contains("function_call"));
+    body["stream"] = json!(true);
+    let response = post(&fixture.base_url, &body).error_for_status().unwrap();
+    check_sse_rejection(&response.text().unwrap());
     let mut socket = connect(&fixture.base_url, GUI_TOKEN).unwrap();
     body["type"] = json!("response.create");
     send(&mut socket, body);
@@ -94,10 +97,34 @@ fn invalid_constraints_do_not_reach_the_upstream_and_invalid_calls_do_not_reach_
         assert_ne!(event["item"]["type"], "function_call");
         assert_ne!(event["type"], "response.completed");
         if matches!(event["type"].as_str(), Some("error" | "response.failed")) {
+            check_rejection(&event);
             break;
         }
     }
     worker.join().unwrap();
+}
+
+fn check_sse_rejection(events: &str) {
+    assert!(!events.contains("function_call"));
+    assert!(!events.contains("response.completed"));
+    let failures: Vec<Value> = events
+        .lines()
+        .filter_map(|line| line.strip_prefix("data: "))
+        .filter_map(|data| serde_json::from_str::<Value>(data).ok())
+        .filter(|event| event["type"] == "response.failed")
+        .collect();
+    assert_eq!(failures.len(), 1);
+    check_rejection(&failures[0]);
+}
+
+fn check_rejection(event: &Value) {
+    assert_eq!(event["type"], "response.failed");
+    let error = &event["response"]["error"];
+    assert_eq!(error["code"], "invalid_prompt");
+    assert_eq!(error["type"], "invalid_tool_call");
+    let message = error["message"].as_str().unwrap();
+    assert!(!message.is_empty());
+    assert!(!message.contains("proxy_request_error:"));
 }
 
 fn numeric_error(server: &Server, status: u16) {

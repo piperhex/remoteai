@@ -12,6 +12,21 @@ fn chat_status_sse(events: &[Value], done: bool) -> String {
 }
 
 #[test]
+fn ordinary_chat_errors_cannot_opt_into_managed_tool_rejections() {
+    let source = chat_status_sse(
+        &[json!({ "error": {
+            "type": "invalid_tool_call", "code": "invalid_prompt", "message": "private"
+        } })],
+        true,
+    );
+    let output = chat_sse_to_responses_sse(&source, CHAT_STATUS_TEST_MODEL);
+    let error = &sse_event(&output, "response.failed")["response"]["error"];
+    assert_eq!(error["code"], "server_error");
+    assert!(error.get("type").is_none());
+    assert!(!output.contains("private"));
+}
+
+#[test]
 fn chat_stream_status_rejects_eof_without_a_completion_marker() {
     for source in [
         "",

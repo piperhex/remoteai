@@ -145,10 +145,10 @@ fn function_call(
         .filter(|name| !name.is_empty())
         .ok_or(BridgeError::InvalidToolCall)?;
     let args = function.get("args").cloned().unwrap_or_else(|| json!({}));
+    checks.validate(name, &args)?;
     if !args.is_object() {
         return Err(BridgeError::InvalidToolCall);
     }
-    checks.validate(name, &args)?;
     let id = function["id"]
         .as_str()
         .map(str::to_string)

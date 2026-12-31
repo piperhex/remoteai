@@ -60,7 +60,7 @@ impl Checks {
             .get(name)
             .is_some_and(|validator| !validator.is_valid(args))
         {
-            return Err(BridgeError::InvalidToolCall);
+            return Err(BridgeError::RejectedToolArguments);
         }
         Ok(())
     }

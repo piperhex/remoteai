@@ -1,9 +1,12 @@
+const INVALID_TOOL_CALL: &str = "invalid_tool_call";
+
 /// An upstream termination reason is separate from closing the SSE transport.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum ChatCompletionStatus {
     Completed,
     Incomplete(&'static str),
     Failed(String),
+    RejectedToolArguments(String),
 }
 
 impl ChatCompletionStatus {
@@ -24,11 +27,15 @@ impl ChatCompletionStatus {
         }
     }
 
+    fn is_failure(&self) -> bool {
+        matches!(self, Self::Failed(_) | Self::RejectedToolArguments(_))
+    }
+
     fn event_type(&self) -> &'static str {
         match self {
             Self::Completed => "response.completed",
             Self::Incomplete(_) => "response.incomplete",
-            Self::Failed(_) => "response.failed",
+            Self::Failed(_) | Self::RejectedToolArguments(_) => "response.failed",
         }
     }
 
@@ -41,6 +48,14 @@ impl ChatCompletionStatus {
             }
             Self::Failed(message) => {
                 response["error"] = json!({ "code": "server_error", "message": message });
+                "failed"
+            }
+            Self::RejectedToolArguments(message) => {
+                // Codex retries generic failures on both SSE and WebSocket. Use its
+                // terminal code, keeping the actual cause in the type and message.
+                response["error"] = json!({
+                    "code": "invalid_prompt", "type": INVALID_TOOL_CALL, "message": message
+                });
                 "failed"
             }
         };
@@ -81,10 +96,8 @@ impl<R: BufRead> ChatSseReader<R> {
         // let a later success marker turn truncation or failure into success.
         let should_update = match &self.termination {
             None | Some(ChatCompletionStatus::Completed) => true,
-            Some(ChatCompletionStatus::Incomplete(_)) => {
-                matches!(status, ChatCompletionStatus::Failed(_))
-            }
-            Some(ChatCompletionStatus::Failed(_)) => false,
+            Some(ChatCompletionStatus::Incomplete(_)) => status.is_failure(),
+            Some(_) => false,
         };
         if should_update {
             self.termination = Some(status);
@@ -105,7 +118,7 @@ impl<R: BufRead> ChatSseReader<R> {
         });
         if let Some(usage) = &self.metadata.usage {
             response["usage"] = usage.clone();
-            if matches!(status, ChatCompletionStatus::Failed(_)) {
+            if status.is_failure() {
                 // A synthesized failure may only contain usage from an earlier partial event.
                 response["usage"][INCOMPLETE_USAGE_FLAG] = json!(true);
             }

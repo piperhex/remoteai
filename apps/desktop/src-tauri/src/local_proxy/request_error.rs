@@ -119,6 +119,13 @@ impl RequestError {
         }
     }
 
+    pub(super) fn invalid_generated_arguments(stage: Stage) -> Self {
+        Self {
+            stage,
+            cause: Cause::Upstream(upstream::Failure::ToolArguments),
+        }
+    }
+
     pub(super) fn transport(stage: Stage, detail: &str) -> Self {
         Self {
             stage,

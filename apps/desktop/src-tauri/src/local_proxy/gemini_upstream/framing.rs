@@ -3,9 +3,10 @@ use super::{history, Context};
 use crate::local_proxy::{
     chat_bridge_response::{completed_response, read_response, sniff},
     forwarded_response_headers, status_ok, ChatSseReader, ReqwestResponse, UpstreamBody,
-    UpstreamPayload,
+    UpstreamPayload, INVALID_TOOL_CALL,
 };
-use std::io::{BufReader, Read};
+use serde_json::{json, Value};
+use std::io::{BufRead, BufReader, Read};
 
 pub(super) fn receive(
     mut response: ReqwestResponse,
@@ -84,6 +85,22 @@ pub(super) fn normalize_error(value: &mut serde_json::Value) -> Option<()> {
     Some(())
 }
 
+pub(super) fn rejection_event(usage: &Value) -> Value {
+    json!({
+        "error": {
+            "type": INVALID_TOOL_CALL,
+            "message": super::BridgeError::RejectedToolArguments.detail().wire()
+        },
+        "usage": super::response::usage(usage)
+    })
+}
+
+pub(super) fn chat_stream<R: BufRead>(source: R, context: &Context) -> ChatSseReader<R> {
+    ChatSseReader::new(source, context.model.clone(), context.tools.clone(), None)
+        .with_managed_tool_checks(context.managed.is_some())
+        .with_response_metadata(context.response_metadata())
+}
+
 fn from_events(
     reader: impl Read + Send + 'static,
     context: &Context,
@@ -93,20 +110,18 @@ fn from_events(
         super::stream::GenerateContentReader::new(BufReader::new(reader), context.scope.clone())
             .with_checks(context.checks())
             .with_history(pending.clone());
-    let reader = ChatSseReader::new(
-        BufReader::new(native),
-        context.model.clone(),
-        context.tools.clone(),
-        None,
-    )
-    .with_response_metadata(context.response_metadata());
+    let reader = chat_stream(BufReader::new(native), context);
     if let Some(pending) = pending {
         pending.bind(reader.response_id());
     }
     if context.streaming {
         return Ok(UpstreamBody::Streaming(Box::new(reader)));
     }
-    serde_json::to_vec(&completed_response(reader)?)
+    let response = completed_response(reader)?;
+    if context.managed.is_some() && response["error"]["type"] == INVALID_TOOL_CALL {
+        return Err(super::BridgeError::RejectedToolArguments.detail().wire());
+    }
+    serde_json::to_vec(&response)
         .map(UpstreamBody::Buffered)
         .map_err(|_| super::RequestError::new(super::Stage::Gemini, super::Problem::Encode).wire())
 }

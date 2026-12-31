@@ -69,6 +69,52 @@ fn native_events_keep_requested_shape_and_usage_with_missing_or_wrong_headers() 
 }
 
 #[test]
+fn managed_invalid_tool_arguments_are_terminal_independent_of_upstream_framing() {
+    let mut value = native();
+    value["candidates"][0]["content"]["parts"][0] =
+        json!({"functionCall":{"name":"run","args":{"kind":8}}});
+    for body in [value.to_string(), format!("data: {value}\n\n")] {
+        for streaming in [false, true] {
+            let mut options = super::super::antigravity::Compatibility::default();
+            options
+                .checks
+                .prepare(&mut json!({
+                    "name":"run",
+                    "parametersJsonSchema":{"type":"object","properties":{"kind":{"const":7}}}
+                }))
+                .unwrap();
+            let managed = Context {
+                managed: Some(options),
+                ..context(streaming)
+            };
+            let result = receive(upstream(body.clone(), None), managed, None);
+            if !streaming {
+                let expected = super::super::BridgeError::RejectedToolArguments
+                    .detail()
+                    .wire();
+                assert!(matches!(result, Err(error) if error == expected));
+                continue;
+            }
+            let response = final_response(result.unwrap().body);
+            assert_eq!(response["status"], "failed");
+            assert_eq!(response["error"]["type"], "invalid_tool_call");
+            assert_eq!(response["error"]["code"], "invalid_prompt");
+            assert_eq!(response["usage"]["input_tokens"], 5);
+            assert_eq!(response["usage"]["usage_incomplete"], true);
+            assert_eq!(response["output"], json!([]));
+        }
+        let ordinary = receive(upstream(body, None), context(true), None).unwrap();
+        let response = final_response(ordinary.body);
+        assert_eq!(response["status"], "completed");
+        assert!(response["output"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["type"] == "function_call"));
+    }
+}
+
+#[test]
 fn native_json_mislabeled_as_events_still_emits_complete_requested_stream() {
     let payload = receive(
         upstream(native().to_string(), Some("text/event-stream")),
