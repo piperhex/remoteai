@@ -64,7 +64,10 @@ fn quota_reply(request: Request) {
 }
 
 fn stale(base: &str, model: &str) {
-    let body = json!({"input":"old selection","model":model});
+    stale_turn(base, json!({"model":model, "input":"old selection"}));
+}
+
+fn stale_turn(base: &str, mut body: Value) {
     let response = post(base, &body);
     assert_eq!(response.status(), 400);
     let value: Value = response.json().unwrap();
@@ -74,14 +77,68 @@ fn stale(base: &str, model: &str) {
         "client.chat.modelUnavailableForAccount"
     );
     let mut socket = connect(base, GUI_TOKEN).unwrap();
-    send(
-        &mut socket,
-        json!({"type":"response.create","model":model,"input":follow_up()}),
-    );
+    body["type"] = json!("response.create");
+    if body["input"].is_string() {
+        body["input"] = follow_up();
+    }
+    send(&mut socket, body);
     let event = read(&mut socket);
     assert_eq!(event["type"], "error");
     assert_eq!(event["status"], 400);
     assert_eq!(event["error"]["code"], "model_unavailable_for_account");
+}
+
+#[test]
+fn pinned_vision_does_not_rewrite_stale_models_after_a_manual_switch() {
+    use super::images::chat_image;
+    use crate::local_proxy::gui_images::codex_gui_set_image_input_account;
+    if run_gui_runtime_test_in_subprocess() {
+        return;
+    }
+    let official = Server::http("127.0.0.1:0").unwrap();
+    let managed = Server::http("127.0.0.1:0").unwrap();
+    let (fixture, id) = managed_fixture(&managed);
+    let listener = mock_official(&fixture, &official, RequestOrigin::Gui);
+    let app = fixture.app.handle();
+    let paths = resolve_paths(app).unwrap();
+    let studio = AggregateTestServer::status(200);
+    gui_image_provider(&paths, &studio.url);
+    tauri::async_runtime::block_on(codex_gui_set_image_input_account(
+        app.clone(),
+        gui_provider_selection("read-images"),
+    ))
+    .unwrap();
+    let vision = |model: &str| {
+        let before = studio.calls();
+        assert!(post(&listener.address, &chat_image(model))
+            .status()
+            .is_success());
+        assert_eq!(studio.calls(), before + 1);
+        assert_eq!(
+            studio.requests.lock().unwrap()[before].1["model"],
+            "read-images"
+        );
+    };
+    let selected = official_account(&fixture, 80.);
+    for model in ["gemini-3.1-flash-image", "claude-test"] {
+        stale_turn(&listener.address, chat_image(model));
+    }
+    assert_eq!(studio.calls(), 0);
+    assert_eq!(account_selection::read(app).unwrap(), selected);
+    vision(MODEL);
+    let (fixed, aggregate) = ordinary_routes(&paths, &studio);
+    for selection in [fixed, aggregate] {
+        account_selection::switch_account(app, GuiAccountSelection::Provider(id.clone())).unwrap();
+        let before = studio.calls();
+        stale_turn(&listener.address, chat_image(MODEL));
+        account_selection::switch_account(app, selection.clone()).unwrap();
+        stale_turn(&listener.address, chat_image("gemini-test"));
+        assert_eq!(account_selection::read(app).unwrap(), selection);
+        assert_eq!(studio.calls(), before);
+        vision("claude-test");
+    }
+    assert!(managed.try_recv().unwrap().is_none());
+    assert!(official.try_recv().unwrap().is_none());
 }
 
 #[test]

@@ -69,10 +69,7 @@ pub(crate) fn input_enabled<R: Runtime>(app: &tauri::AppHandle<R>) -> bool {
 }
 
 /// Do not mistake a file, an audio attachment or a literal mention of input_image for an image.
-fn has_image(body: &[u8]) -> bool {
-    let Ok(request) = serde_json::from_slice::<Value>(body) else {
-        return false;
-    };
+fn has_image(request: &Value) -> bool {
     let Some(input) = request.get("input") else {
         return false;
     };
@@ -87,17 +84,49 @@ fn has_image(body: &[u8]) -> bool {
         })
 }
 
-/// A reference image is part of the explicit generation prompt. Do not
-/// redirect it, or its conversation history, to a separate vision account.
-fn managed_generation<R: Runtime>(request: &GuiProxyRequest<'_, R>) -> bool {
+enum InputRoute {
+    Chat,
+    Vision,
+    Stale,
+}
+
+/// Check the draft before replacing the model with a pinned vision model.
+/// Never enter the chat scheduler just to validate an image request.
+fn input_route<R: Runtime>(request: &GuiProxyRequest<'_, R>) -> Result<InputRoute, String> {
     use crate::codex_gui::account_selection::{self, GuiAccountSelection};
-    if !gui_forwarding::requested_gui_model(&request.body)
-        .is_some_and(|name| gemini_upstream::is_image_model(name.trim()))
-    {
-        return false;
+    let Ok(body) = serde_json::from_slice::<Value>(&request.body) else {
+        return Ok(InputRoute::Chat);
+    };
+    if !has_image(&body) {
+        return Ok(InputRoute::Chat);
     }
-    matches!(account_selection::read(request.app), Ok(GuiAccountSelection::Provider(id))
-        if crate::antigravity_accounts::is_id(&id))
+    let Some(model) = body["model"].as_str().map(str::trim) else {
+        return Ok(InputRoute::Vision);
+    };
+    let app = request.app;
+    let chat = account_selection::snapshot(app).map_err(|error| error.to_string())?;
+    let previous = account_selection::previous_managed_model(app, chat.revision, || Some(model));
+    match &chat.selection {
+        GuiAccountSelection::Account(_) => {}
+        GuiAccountSelection::Provider(id) if crate::antigravity_accounts::is_id(id) => {
+            // A reference image belongs to the explicit generation prompt.
+            if gemini_upstream::is_image_model(model) {
+                return Ok(InputRoute::Chat);
+            }
+            if !model.starts_with("gpt-") {
+                return Ok(InputRoute::Vision);
+            }
+        }
+        // Independent vision routing does not require loading a third-party
+        // chat profile unless this draft came from the previous managed login.
+        _ if previous.is_none() => return Ok(InputRoute::Vision),
+        _ => {}
+    }
+    let target = gui_routing::selected_target(app, &chat.selection)?;
+    if gui_forwarding::stale_selection(&target, || Some(model), || previous) {
+        return Ok(InputRoute::Stale);
+    }
+    Ok(InputRoute::Vision)
 }
 
 fn select_image_model(
@@ -152,12 +181,12 @@ fn dispatch<R: Runtime>(
     route: ImageRouteKind,
 ) -> Result<UpstreamPayload, String> {
     let selection = load(request.app, route);
-    if route == ImageRouteKind::Input
-        && (matches!(selection, Ok(ImageSelection::Chat))
-            || !has_image(&request.body)
-            || managed_generation(&request))
-    {
-        return gui_forwarding::forward_chat(request);
+    if route == ImageRouteKind::Input && !matches!(selection, Ok(ImageSelection::Chat)) {
+        match input_route(&request)? {
+            InputRoute::Chat => return gui_forwarding::forward_chat(request),
+            InputRoute::Stale => return Ok(gui_forwarding::unavailable_model()),
+            InputRoute::Vision => {}
+        }
     }
     let result = selection.and_then(|selection| {
         resolve(request.app, &selection, route).map(|target| (selection, target))
@@ -200,13 +229,10 @@ mod tests {
             let body = json!({"input":[{"type":"function_call_output", "output":[
                 {"type":part, "text":"input_image"}
             ]}]});
-            assert_eq!(
-                has_image(&serde_json::to_vec(&body).unwrap()),
-                part == "input_image"
-            );
+            assert_eq!(has_image(&body), part == "input_image");
         }
         assert!(!has_image(
-            br#"{"input":"input_image","tools":[{"type":"input_image"}]}"#
+            &json!({"input":"input_image","tools":[{"type":"input_image"}]})
         ));
     }
 

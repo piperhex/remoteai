@@ -105,7 +105,7 @@ fn managed_image_settings_and_json_requests_obey_the_selected_output_model() {
     assert_eq!(studio.calls(), 0);
 }
 
-fn chat_image(model: &str) -> Value {
+pub(super) fn chat_image(model: &str) -> Value {
     json!({"model":model,"input":[{"role":"user","content":"private prior message"},
         {"role":"user","content":[{"type":"input_text","text":"draw"},
         {"type":"input_image","image_url":reference()}]}]})

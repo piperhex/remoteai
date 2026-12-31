@@ -33,29 +33,45 @@ impl Attempt {
             return !provider.models.iter().any(|id| id == model)
                 || !requested().is_some_and(|id| id.trim().starts_with("gpt-"));
         }
-        let previous = || {
+        stale_selection(&self.target, &requested, || {
             crate::codex_gui::account_selection::previous_managed_model(
                 app,
                 self.route.selection_revision(),
                 &requested,
             )
-        };
-        // Fixed and aggregate routes can legitimately rewrite aliases. Only
-        // reject IDs from the immediately preceding managed GUI selection
-        // which the new route does not advertise.
-        match &self.target {
-            ActiveTarget::Provider(p)
-                if !p.model_selection_controlled_by_codex
-                    && !providers::uses_upstream_official_models(p)
-                    && !crate::antigravity_accounts::is_id(&p.id) =>
-            {
-                previous()
-                    .is_some_and(|id| id != p.model && !p.models.iter().any(|name| name == id))
-            }
-            ActiveTarget::Aggregate(group) => previous().is_some_and(|id| id != group.config.model),
-            _ => stale_provider_model(&self.target, requested),
-        }
+        })
     }
+}
+
+/// Validate the original chat model before either chat or vision routing can
+/// rewrite it. Fixed and aggregate aliases require evidence of a stale draft.
+pub(super) fn stale_selection<'a>(
+    target: &ActiveTarget,
+    requested: impl FnOnce() -> Option<&'a str>,
+    previous: impl FnOnce() -> Option<&'a str>,
+) -> bool {
+    match target {
+        ActiveTarget::Provider(p)
+            if !p.model_selection_controlled_by_codex
+                && !providers::uses_upstream_official_models(p)
+                && !crate::antigravity_accounts::is_id(&p.id) =>
+        {
+            previous().is_some_and(|id| id != p.model && !p.models.iter().any(|name| name == id))
+        }
+        ActiveTarget::Aggregate(group) => previous().is_some_and(|id| id != group.config.model),
+        _ => stale_provider_model(target, requested),
+    }
+}
+
+/// A local selection error must not become a retryable transport failure.
+pub(super) fn unavailable_model() -> UpstreamPayload {
+    json_payload(
+        400,
+        json!({"error": {
+            "code": "model_unavailable_for_account",
+            "message": "client.chat.modelUnavailableForAccount"
+        }}),
+    )
 }
 
 pub(super) fn forward<R: Runtime>(
@@ -102,15 +118,7 @@ pub(super) fn forward_chat<R: Runtime>(
             // Check each attempt, including quota retries, without changing the user's route.
             context(&request, &attempt.target, started_at);
             if responses && attempt.stale(request.app, || requested.as_deref()) {
-                // A stale selection is local and non-retryable. A transport error
-                // would turn it into a 502 and replay the same conversation.
-                return Ok(json_payload(
-                    400,
-                    json!({"error": {
-                        "code": "model_unavailable_for_account",
-                        "message": "client.chat.modelUnavailableForAccount"
-                    }}),
-                ));
+                return Ok(unavailable_model());
             }
             send(&request, &attempt, &prompts)
         },
@@ -377,7 +385,7 @@ fn send<R: Runtime>(
     Ok(payload)
 }
 
-pub(super) fn requested_gui_model(body: &[u8]) -> Option<String> {
+fn requested_gui_model(body: &[u8]) -> Option<String> {
     #[derive(serde::Deserialize)]
     struct Requested {
         model: String,
