@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
-import { checkPickerCaret, openDeviceDisconnect, scrollPicker, waitForPicker }
+import { checkHostPickerAlignment, checkPickerCaret, openDeviceDisconnect, scrollPicker, waitForPicker }
   from '../../../shared/testing/phonePicker.mts';
 import type {} from './local-agent-host';
 import type {} from './remote-gui-native-fixture';
@@ -48,6 +48,7 @@ export async function checkLocalAgentMenu(page: Page, endpoint: string, view: { 
   await expect(page.locator('[data-agent-for="computer-one"]')).toHaveText('本地');
   await expect(page.getByRole('menuitemradio', { name: /Offline PC/ })).toContainText('离线');
   await expect(page.locator('[data-agent-for="offline"]')).toHaveCount(0);
+  await checkHostPickerAlignment(page.getByRole('menu', { name: '主机列表' }));
   await capture(page, prefix + '-default');
   await before.click();
   await expect(submenu(page)).toHaveCount(0);

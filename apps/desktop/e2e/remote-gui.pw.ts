@@ -1,7 +1,7 @@
 import { testBrowserLaunchOptions } from '../../../scripts/test-browser.mjs';
 import { testText } from '../../../scripts/i18n-fixture.mjs';
 import { checkProxySettings } from './proxy-websocket-checks';
-import { checkAccountPhoneMenu, checkPickerCaret, scrollPicker, waitForPicker }
+import { checkAccountPhoneMenu, checkHostPickerAlignment, checkPickerCaret, scrollPicker, waitForPicker }
   from '../../../shared/testing/phonePicker.mts';
 import { checkDeviceDisconnects, checkRetainedPhone, chooseHost } from './device-link-checks';
 import { once } from 'node:events';
@@ -183,6 +183,7 @@ caretTest.describe('device picker', () => {
       await trigger.click();
       const pixel = page.getByRole('menuitem', { name: '为 Pixel 9 选择操作电脑' });
       await waitForPicker(pixel);
+      await checkHostPickerAlignment(page.getByRole('menu', { name: '主机列表' }));
       await capture('devices');
       await scrollPicker(page, page.getByRole('menu', { name: '主机列表' }));
       await capture('last');
