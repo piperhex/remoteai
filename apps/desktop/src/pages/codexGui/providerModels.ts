@@ -1,3 +1,4 @@
+import { antigravityLabels } from "./antigravityLabels";
 import type { AggregateApi, Provider } from "../../types";
 import { defaultReasoningEfforts, normalizeModels } from "../providers/providerUtils";
 import type { Model } from "../../../../../shared/conversation/types";
@@ -40,10 +41,12 @@ export function providerModels(providers: Provider[], aggregates: AggregateApi[]
   }
   const provider = providers.find((entry) => entry.active && entry.kind === "custom");
   if (!provider) return null;
+  const labels = antigravityLabels(provider);
   // A fixed Provider rewrites every request to its selected model.
   const models = normalizeModels(provider.model, provider.modelSelectionControlledByCodex ? provider.models : []);
   return models.map(model => ({
     ...modelOption(model, provider.model, provider.modelReasoningEfforts[model]),
     inputModalities: inputModalities(provider, model),
+    ...labels?.(model),
   }));
 }
