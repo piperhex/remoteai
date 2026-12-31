@@ -2,6 +2,7 @@
 #[cfg(all(test, windows))]
 pub(crate) mod browser_capture_smoke;
 mod browser_tools;
+mod destination_access;
 mod http;
 mod inheritance;
 mod journal;

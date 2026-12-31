@@ -33,6 +33,85 @@ struct Subscription {
     last_activity: Mutex<Option<Instant>>,
 }
 
+/// Hold the existing per-thread request gate across a tool's read, resume, check and dispatch.
+/// Other threads, approval responses and the event reader remain independent.
+pub(in crate::codex_gui) struct ToolTarget<'a> {
+    client: &'a Client,
+    id: String,
+    _exclusive: OwnedRwLockWriteGuard<()>,
+    last_grant: Mutex<Option<Value>>,
+}
+
+impl Client {
+    pub(in crate::codex_gui) async fn tool_target(&self, id: &str) -> ToolTarget<'_> {
+        let thread = self.idle_threads.thread(id).await;
+        let exclusive = thread.requests.clone().write_owned().await;
+        *thread.last_activity.lock().await = Some(Instant::now());
+        ToolTarget {
+            client: self,
+            id: id.to_owned(),
+            _exclusive: exclusive,
+            last_grant: Mutex::new(None),
+        }
+    }
+
+    pub(in crate::codex_gui) async fn settings_guard(&self, id: &str) -> OwnedRwLockReadGuard<()> {
+        self.idle_threads
+            .thread(id)
+            .await
+            .requests
+            .clone()
+            .read_owned()
+            .await
+    }
+}
+
+impl ToolTarget<'_> {
+    pub(in crate::codex_gui) async fn request(&self, method: &str, params: Value) -> Result<Value> {
+        if params["threadId"] != self.id {
+            return Err(GuiError::InvalidRequest);
+        }
+        if method == "thread/settings/update"
+            && self.client.active_turn_id(&self.id).await.is_some()
+        {
+            return Err(GuiError::Busy);
+        }
+        let result = self
+            .client
+            .request_subscribed(method, params, Some(self))
+            .await?;
+        if method == "thread/resume" {
+            *self.last_grant.lock().await = Some(grant(&result));
+        }
+        Ok(result)
+    }
+
+    pub(super) async fn verify_idle(&self, params: &Value) -> Result<()> {
+        if self.client.active_turn_id(&self.id).await.is_some() {
+            return Err(GuiError::Busy);
+        }
+        if params.get("approvalPolicy").is_some() {
+            // Configuration reloads and autonomous turns can race the tool even with the GUI gated.
+            let current = self.client.context_snapshot(&self.id).await?;
+            if current["thread"]["id"] != self.id
+                || current["thread"]["status"]["type"] != "idle"
+                || self.last_grant.lock().await.as_ref() != Some(&grant(&current))
+            {
+                return Err(GuiError::ContextSettings);
+            }
+        }
+        Ok(())
+    }
+}
+
+fn grant(response: &Value) -> Value {
+    json!({
+        "sandbox": response["sandbox"], "approvalPolicy": response["approvalPolicy"],
+        "approvalsReviewer": response["approvalsReviewer"],
+        "profile": response["activePermissionProfile"], "cwd": response["thread"]["cwd"],
+    })
+}
+
 impl IdleThreads {
     pub(super) async fn deletion_guard(&self, id: &str) -> Result<OwnedRwLockWriteGuard<()>> {
         self.thread(id)

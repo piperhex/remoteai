@@ -11,6 +11,12 @@ pub(super) fn show(app: &tauri::AppHandle, thread_id: &str, title: &str) {
             "title": title,
         }),
     );
+    #[cfg(all(test, windows))]
+    if app.config().identifier.is_empty() {
+        // Mock apps have no Windows notification identity. Keep their events local and avoid
+        // reusing a WinRT activation factory after the previous test apartment shut down.
+        return;
+    }
     #[cfg(windows)]
     if let Err(error) = windows::show(app, thread_id, title) {
         eprintln!("Codex GUI could not show a completion notification: {error}");

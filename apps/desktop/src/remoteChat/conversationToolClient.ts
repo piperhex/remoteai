@@ -32,6 +32,7 @@ export class ToolPeer {
   projects = false;
   projectWatches = false;
   conversationAccess = false;
+  conversationAppendAccess = false;
   remoteCua = false;
   private readonly fail: (error: Error) => void;
 
@@ -55,8 +56,8 @@ export class ToolPeer {
     this.ready = ready.then(async () => {
       if (!this.active) throw new Error(UNAVAILABLE);
       const host = await this.connection.request<{
-        conversationToolsV1?: boolean; agentProjectsV1?: boolean; conversationAccessV1?: boolean; guiToolWatchV1?: boolean;
-        remoteCuaV1?: boolean;
+        conversationToolsV1?: boolean; agentProjectsV1?: boolean; guiToolWatchV1?: boolean; remoteCuaV1?: boolean;
+        conversationAccessV1?: boolean; conversationAppendAccessV1?: boolean;
       }>('connect', {
         protocolVersion: CHAT_PROTOCOL_VERSION, conversationToolsOnly: true,
       });
@@ -64,6 +65,7 @@ export class ToolPeer {
       this.projects = host.agentProjectsV1 === true;
       this.projectWatches = this.projects && host.guiToolWatchV1 === true;
       this.conversationAccess = host.conversationAccessV1 === true;
+      this.conversationAppendAccess = host.conversationAppendAccessV1 === true;
       this.remoteCua = host.remoteCuaV1 === true;
       if (this.active && this.projects) this.updates.setConnected(true);
     });
@@ -121,6 +123,8 @@ export class ConversationToolClient {
       // An older host would silently create a writable thread even for a read-only caller.
       if (call.params.inheritedAccess && call.params.inheritedAccess !== 'workspace-write'
         && !peer.conversationAccess) throw new Error(UNSUPPORTED);
+      // Only the target can tell whether a send starts a new turn under a saved, stricter policy.
+      if (call.params.name === 'gui_send_message' && !peer.conversationAppendAccess) throw new Error(UNSUPPORTED);
       if (this.closed || expired || Date.now() >= call.expiresAt) throw new Error(TIMEOUT);
       const claimed = await Promise.race([this.claimDispatch(call.id), deadline]);
       if (!claimed || this.closed) throw new Error(UNAVAILABLE);

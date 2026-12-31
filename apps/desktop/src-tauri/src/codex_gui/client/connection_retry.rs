@@ -224,6 +224,9 @@ impl Client {
             else {
                 return;
             };
+            // Manual retries already hold a subscription. Never re-enter the read lock while
+            // a tool is waiting for exclusive access to this conversation.
+            let _subscription = client.idle_threads.protect(&ticket.thread).await;
             if client.try_connection_retry(ticket).await.is_err() {
                 eprintln!("Agent Hub could not continue an interrupted conversation");
             }
@@ -311,7 +314,6 @@ impl Client {
             return Ok(false);
         }
         let id = &ticket.thread;
-        let _subscription = self.idle_threads.protect(id).await;
         let state = self.context_capacity.thread(id).await;
         let mut applied = state.applied.lock().await;
         if !self.connection_retries.waiting(&ticket).await {

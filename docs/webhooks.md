@@ -54,12 +54,18 @@ JSON
 
 `cwd` 使用目标电脑上的绝对路径，仅覆盖本次请求的默认项目。未指定项目时，查询覆盖全部项目，
 新建对话使用独立工作目录。对话与指定目录不符时返回 `409 project_mismatch`。
-密钥无法代替用户批准权限请求。
+追加消息不会改变正在运行的任务权限。新一轮遵守目标电脑上为该对话保存的权限和引擎的实际限制。
+如果目标电脑无法核实权限，请先更新该电脑上的 Remote AI。密钥无法代替用户批准权限请求。
 
 ## 重试与限制
 
 每次新操作使用独立的 `requestId`，长度 1–64，允许英文字母、数字、下划线和连字符。
-重试时保持 ID、电脑、操作、项目和内容一致。请求体上限为 128 KiB，正文最多 64,000 个 UTF-8 字节，
+新建或追加对话时，建议从第一次请求就指定并保存 `deviceId`。重试时保持 ID、电脑、操作、项目和内容一致。
+如果旧密钥缺少历史目标记录，未指定电脑的请求只能在可确认的原电脑上执行。原电脑不明或与当前绑定不符时，
+服务会返回 `409 request_conflict`。请先在原电脑核实结果，勿改用其他电脑或新 ID 重发。
+新任务可以指定电脑和新的 `requestId`。不支持指定电脑的客户端可以使用新建的 Webhook。
+
+请求体上限为 128 KiB，正文最多 64,000 个 UTF-8 字节，
 标题最多 120 个字符。每个 Webhook 每分钟最多调用 60 次。
 
 | 返回值 | 处理方式 |
@@ -72,7 +78,7 @@ JSON
 
 ## 自建服务
 
-1. 备份数据库，按[后端部署指南](https://github.com/piperhex/remoteai-admin/blob/main/DEPLOYMENT.md)
+1. 暂停 Webhook 写入，等待在途请求结束后备份数据库。按[后端部署指南](https://github.com/piperhex/remoteai-admin/blob/main/DEPLOYMENT.md)
    补齐 [Webhook 迁移脚本](https://github.com/piperhex/remoteai-admin/tree/main/sql)，更新 Go 服务和 Kong 路由。
    公网入口与登录地址不同时，设置 `WEBHOOK_PUBLIC_BASE_URL` 并保留原鉴权头和请求体。
 2. 管理接口 `GET/POST /api/v1/account/webhooks` 使用账号 JWT。
@@ -81,4 +87,4 @@ JSON
 3. 更新所有服务实例后再更新客户端。旧服务未提供 `unboundHooks` 时沿用固定电脑。
    `requestTargets` 和 `forwardTargets` 分别控制调用方和收件箱能否指定目标。
    旧服务通过 `conversations` 查询原电脑上的对话，批量引用限同一电脑和项目。
-   旧客户端的 `forward` 和 `forwardTo` 操作仍然可用。
+   旧客户端的 `forward` 和 `forwardTo` 操作仍然可用。升级前缺少转发目标和回执的消息只能在原收件电脑重试。

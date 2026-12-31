@@ -127,6 +127,35 @@ fn access_is_limited_to_one_active_turn_and_one_project() {
 }
 
 #[test]
+fn project_isolation_keeps_restricted_approval_bans_during_resume_and_append() {
+    for (mode, policy) in [
+        ("read-only", "readOnly"),
+        ("workspace-write", "workspaceWrite"),
+        ("danger-full-access", "dangerFullAccess"),
+    ] {
+        let mut resume = json!({"sandbox":mode, "approvalPolicy":"never"});
+        settings::configure(
+            &mut resume,
+            &json!({"config":{"mcp_servers":{}}}),
+            project::Launch {
+                command: "app".into(),
+                argument: "--opaque".into(),
+            },
+        )
+        .unwrap();
+        let mut turn = json!({"sandboxPolicy":{"type":policy}, "approvalPolicy":"never"});
+        settings::isolate_turn(&mut turn);
+        let expected = if policy == "dangerFullAccess" {
+            "on-request"
+        } else {
+            "never"
+        };
+        assert_eq!(resume["approvalPolicy"], expected);
+        assert_eq!(turn["approvalPolicy"], expected);
+    }
+}
+
+#[test]
 fn thread_config_preserves_context_and_removes_agent_local_capabilities() {
     let mut params = json!({"config":{"model_context_window":200000},"model":"test","approvalPolicy":"on-request"});
     let helper = project::Launch {

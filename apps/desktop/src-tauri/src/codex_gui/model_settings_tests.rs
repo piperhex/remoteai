@@ -1,5 +1,25 @@
 use super::*;
 
+pub(in crate::codex_gui) fn save_thread_settings(
+    root: &Path,
+    thread: &str,
+    model: ModelSelection,
+    access: Option<AccessMode>,
+) {
+    save_settings(root, Some(thread.to_owned()), model, access).unwrap();
+}
+
+pub(in crate::codex_gui) fn read_thread_access(
+    root: &Path,
+    thread: &str,
+) -> Result<Option<AccessMode>> {
+    Ok(read(root, Some(thread.to_owned()))?.access)
+}
+
+pub(in crate::codex_gui) fn corrupt_thread_settings(root: &Path, thread: &str) {
+    fs::write(settings_path(root, Some(thread)).unwrap(), "{").unwrap();
+}
+
 fn save(
     root: &Path,
     id: Option<String>,

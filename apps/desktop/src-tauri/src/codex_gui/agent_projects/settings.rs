@@ -72,11 +72,12 @@ pub(in crate::codex_gui) fn configure(
     Ok(())
 }
 
-// The project server explicitly requests approval. Codex rejects prompted tools outright under
-// "never", including directory listings. Let the user confirm them even in full access mode.
-// Leave the existing reviewer and the policy of ordinary threads untouched.
+// The project helper needs interactive approval even in full access mode. In a restricted
+// sandbox "never" is a ban on requesting additional access, including on a resumed tool turn.
 fn interactive_requests(params: &mut Value) {
-    if params["approvalPolicy"] == "never" {
+    let full = params["sandbox"] == "danger-full-access"
+        || params["sandboxPolicy"]["type"] == "dangerFullAccess";
+    if full && params["approvalPolicy"] == "never" {
         params["approvalPolicy"] = json!("on-request");
     }
 }

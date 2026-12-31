@@ -17,6 +17,7 @@ use model_settings::ModelSelection;
 /// The host service and pure state-machine tests use the same operation ordering.
 pub(super) trait Backend {
     async fn request(&self, method: &str, params: Value) -> Result<Value>;
+    async fn saved_access(&self, id: &str) -> Result<Option<AccessMode>>;
     async fn save_settings(
         &self,
         id: &str,
@@ -29,11 +30,21 @@ pub(super) trait Backend {
 struct GuiBackend<'a> {
     app: &'a AppHandle,
     client: &'a Connection,
+    target: Option<crate::codex_gui::client::ToolTarget<'a>>,
 }
 
 impl Backend for GuiBackend<'_> {
+    async fn saved_access(&self, id: &str) -> Result<Option<AccessMode>> {
+        model_settings::thread_access(self.app.clone(), id)
+            .await
+            .map_err(|_| Error::Storage)
+    }
+
     async fn request(&self, method: &str, params: Value) -> Result<Value> {
-        let response = self.client.request(method, params).await?;
+        let response = match &self.target {
+            Some(target) => target.request(method, params).await?,
+            None => self.client.request(method, params).await?,
+        };
         if matches!(method, "thread/start" | "thread/resume") {
             self.client.publish_tool_conversation(&response).await;
         }
@@ -74,7 +85,15 @@ pub(super) async fn execute(
         Claim::Existing(receipt) => return Ok(receipt),
         Claim::New(entry) => entry,
     };
-    let backend = GuiBackend { app, client };
+    let target = match &mutation {
+        Mutation::Send(args) => Some(client.tool_target(&args.thread_id).await),
+        Mutation::Create(_) => None,
+    };
+    let backend = GuiBackend {
+        app,
+        client,
+        target,
+    };
     let result = match mutation {
         Mutation::Create(args) => match prepare_create(client.projectless_root.clone(), args).await
         {
@@ -138,7 +157,7 @@ pub(super) async fn create(
     entry
         .update(json!({"threadId":id, "status":"unknown"}))
         .await?;
-    let effective = super::inheritance::destination_access(prepared.access, &response)?;
+    let effective = super::destination_access::created(prepared.access, &response)?;
     backend
         .save_settings(id, &prepared.selection, effective)
         .await?;
@@ -182,7 +201,7 @@ pub(super) async fn send(backend: &impl Backend, args: Send, entry: &mut Entry) 
     }
     require_project(&response["thread"], args.expected_cwd.as_deref())?;
     if response["thread"]["status"]["type"] != "active" {
-        // No permission or model override: preserve the target conversation's own settings.
+        // Resume can discover a running turn. Do not change its permissions.
         response = backend
             .request("thread/resume", json!({"threadId":id}))
             .await?;
@@ -194,6 +213,13 @@ pub(super) async fn send(backend: &impl Backend, args: Send, entry: &mut Entry) 
         params["expectedTurnId"] = json!(turn_id);
         ("turn/steer", "steered")
     } else {
+        super::destination_access::prepare_append(
+            backend,
+            &response,
+            args.expected_cwd.as_deref(),
+            &mut params,
+        )
+        .await?;
         ("turn/start", "sent")
     };
     // A turn can finish between inspection and steering. Never turn a failed steer into a second send.

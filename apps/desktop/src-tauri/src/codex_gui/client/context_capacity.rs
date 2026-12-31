@@ -145,6 +145,7 @@ impl Client {
         &self,
         method: &str,
         mut params: Value,
+        target: Option<&super::ToolTarget<'_>>,
     ) -> Result<Value> {
         let id = params["threadId"]
             .as_str()
@@ -184,6 +185,9 @@ impl Client {
             if !crate::codex_gui::recovery::same_interrupted_turn(&snapshot["thread"], &entry) {
                 return Err(GuiError::RecoveryChanged);
             }
+        }
+        if let Some(target) = target.filter(|_| method == "turn/start") {
+            target.verify_idle(&params).await?;
         }
         let continuation = super::turn_continuation::continuation_overrides(&params);
         let result = self.request_raw(method, params).await?;
