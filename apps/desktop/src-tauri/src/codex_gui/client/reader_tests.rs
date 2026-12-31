@@ -2,7 +2,7 @@ use super::*;
 use crate::codex_gui::{git, web, GuiState};
 use std::{path::Path, process::Stdio};
 
-mod connection_retry;
+pub(in crate::codex_gui) mod connection_retry;
 mod context_settings;
 
 // One real pair of pipes carries the start acknowledgement, lifecycle, output, approval and RPC reply.
@@ -98,7 +98,11 @@ async fn attach(app: &AppHandle, home: &Path) -> Arc<Client> {
     attach_server(app, home, SERVER).await
 }
 
-async fn attach_server(app: &AppHandle, home: &Path, fixture: &str) -> Arc<Client> {
+pub(in crate::codex_gui) async fn attach_server(
+    app: &AppHandle,
+    home: &Path,
+    fixture: &str,
+) -> Arc<Client> {
     let mut command = tokio::process::Command::new("node");
     command.args(["-e", fixture]);
     attach_process(app, home, command).await
@@ -126,7 +130,7 @@ async fn attach_process(
     client
 }
 
-fn events(app: &AppHandle, cursor: &Value) -> Vec<Value> {
+pub(in crate::codex_gui) fn events(app: &AppHandle, cursor: &Value) -> Vec<Value> {
     let cursor = serde_json::from_value(cursor.clone()).unwrap();
     let batch = json!(web::poll(app, Some(cursor), None).unwrap());
     batch["events"]
@@ -247,7 +251,7 @@ async fn locked_journals_leave_the_same_app_server_reader_responsive() {
     client.stop().await;
 }
 
-fn retry_app(home: &Path) -> tauri::App {
+pub(in crate::codex_gui) fn retry_app(home: &Path) -> tauri::App {
     let mut context = tauri::test::mock_context(tauri::test::noop_assets());
     context.config_mut().app.windows.clear();
     let app = tauri::Builder::default()

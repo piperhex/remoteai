@@ -64,7 +64,7 @@ stream_max_retries = 0
     node
 }
 
-async fn attach_cli(app: &AppHandle, home: &Path) -> Arc<Client> {
+pub(in crate::codex_gui) async fn attach_cli(app: &AppHandle, home: &Path) -> Arc<Client> {
     let cli = std::env::var_os("CODEX_GUI_TEST_CLI").unwrap();
     let mut command = tokio::process::Command::new(cli);
     command

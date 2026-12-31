@@ -605,7 +605,8 @@ export class ChatOperations {
     validateChatHandshake(body);
     if (isConversationToolsHandshake(body)) {
       return { protocolVersion: chatHandshake.protocolVersion, conversationToolsV1: true,
-        conversationAccessV1: true, agentProjectsV1: true, guiToolWatchV1: true, remoteCuaV1: true };
+        conversationAccessV1: true, conversationAppendAccessV1: true,
+        agentProjectsV1: true, guiToolWatchV1: true, remoteCuaV1: true };
     }
     try {
       const approvals = await guiApi.connect({ reuseExisting: true });

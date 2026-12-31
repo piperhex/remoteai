@@ -116,7 +116,7 @@ async fn run(app: &AppHandle, session: &HookSession, call: Call) -> Result<Value
             }
             return stop(&client, &state, thread_id, turn_id).await;
         }
-        write => prepare_mutation(app, &client, write).await?,
+        write => prepare_mutation(write, default_model(app, &client)).await?,
     };
     mutation.validate()?;
     if !session.current(app) {
@@ -127,7 +127,10 @@ async fn run(app: &AppHandle, session: &HookSession, call: Call) -> Result<Value
     Ok(public_receipt(receipt))
 }
 
-async fn prepare_mutation(app: &AppHandle, client: &Connection, call: Call) -> Result<Mutation> {
+async fn prepare_mutation(
+    call: Call,
+    default_model: impl std::future::Future<Output = Result<ModelSelection>>,
+) -> Result<Mutation> {
     match call {
         Call::Append {
             request_id,
@@ -157,7 +160,7 @@ async fn prepare_mutation(app: &AppHandle, client: &Connection, call: Call) -> R
                 cwd,
                 model: None,
                 effort: None,
-                caller: Some(default_model(app, client).await?),
+                caller: Some(default_model.await?),
                 inherited_access: None,
             }))
         }
@@ -330,5 +333,7 @@ async fn stop(client: &Connection, state: &Value, id: String, turn: String) -> R
     Ok(json!({"status":"stopping","threadId":id,"turnId":turn}))
 }
 
+#[cfg(all(test, windows))]
+mod host_access_tests;
 #[cfg(test)]
 mod tests;

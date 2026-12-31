@@ -1,6 +1,6 @@
 use super::*;
 
-mod official;
+pub(in crate::codex_gui) mod official;
 
 #[test]
 fn retry_stream_preserves_earlier_requests_and_routes_only_explicit_cancel() {

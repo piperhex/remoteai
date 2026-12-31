@@ -9,6 +9,8 @@ use serde_json::{json, Value};
 use std::collections::VecDeque;
 use tokio::sync::Mutex;
 
+#[path = "access_tests.rs"]
+pub(super) mod access_tests;
 #[path = "model_tests.rs"]
 mod model_tests;
 #[path = "project_tests.rs"]
@@ -19,6 +21,13 @@ mod title_tests;
 struct Fake(Mutex<VecDeque<(&'static str, Value, Result<Value>)>>);
 
 impl Backend for Fake {
+    async fn saved_access(
+        &self,
+        _id: &str,
+    ) -> Result<Option<crate::codex_gui::protocol::AccessMode>> {
+        Ok(None)
+    }
+
     async fn request(&self, method: &str, params: Value) -> Result<Value> {
         let (expected_method, expected_params, result) =
             self.0.lock().await.pop_front().expect("unexpected RPC");
@@ -64,7 +73,9 @@ fn send() -> Send {
 }
 
 fn thread(active: bool) -> Value {
-    json!({"sandbox":{"type":"workspaceWrite"},"thread":{"id":"target", "status":{"type":if active { "active" } else { "idle" }},
+    json!({"sandbox":{"type":"workspaceWrite","networkAccess":false,"writableRoots":[]},
+        "approvalPolicy":"on-request","approvalsReviewer":"auto_review",
+        "thread":{"id":"target", "status":{"type":if active { "active" } else { "idle" }},
         "turns":if active { json!([{"id":"turn-one", "status":"inProgress", "items":[]}]) } else { json!([]) }}})
 }
 

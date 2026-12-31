@@ -18,6 +18,14 @@ const TEST_NAME: &str = concat!(
 );
 const TIMEOUT: Duration = Duration::from_secs(30);
 
+#[cfg(windows)]
+pub(in crate::codex_gui) async fn local_model(home: &Path) -> impl Fn() -> Vec<Value> {
+    let cli = std::env::var_os("CODEX_GUI_TEST_CLI").unwrap();
+    let local = fixture::Server::local(model_catalog(Path::new(&cli)).await);
+    write_config(home, &local.url);
+    move || local.bodies.lock().unwrap().clone()
+}
+
 #[test]
 #[ignore = "Set CODEX_GUI_TEST_CLI to an installed Codex binary; local fixtures only"]
 fn real_cli_bypasses_proxy_for_models_and_repeated_turns() {

@@ -44,7 +44,7 @@ fn verified_access(meta: &Value, live: Option<&str>, snapshot: &Value) -> Result
     Ok(access)
 }
 
-fn effective_access(snapshot: &Value) -> Result<AccessMode> {
+pub(super) fn effective_access(snapshot: &Value) -> Result<AccessMode> {
     match snapshot["sandbox"]["type"].as_str() {
         Some("readOnly") => Ok(AccessMode::ReadOnly),
         Some("workspaceWrite") => Ok(AccessMode::WorkspaceWrite),
@@ -55,24 +55,19 @@ fn effective_access(snapshot: &Value) -> Result<AccessMode> {
     }
 }
 
-/// Let the destination enforce its policies. Never reapply a broader override on the first turn.
-pub(super) fn destination_access(requested: AccessMode, response: &Value) -> Result<AccessMode> {
-    let actual = effective_access(response)?;
-    match (requested, actual) {
-        (AccessMode::DangerFullAccess, _) | (_, AccessMode::ReadOnly) => Ok(actual),
-        _ if requested == actual => Ok(actual),
-        _ => Err(Error::Changed),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
 
     fn snapshot(mode: &str) -> Value {
+        let sandbox = match mode {
+            "workspaceWrite" => json!({"type":mode, "networkAccess":false, "writableRoots":[]}),
+            "readOnly" => json!({"type":mode, "networkAccess":false}),
+            _ => json!({"type":mode}),
+        };
         json!({"thread":{"id":"caller","status":{"type":"active"}},
-            "sandbox":{"type":mode}, "approvalPolicy":"never"})
+            "sandbox":sandbox, "approvalPolicy":"never", "approvalsReviewer":"user"})
     }
 
     #[test]
@@ -96,6 +91,7 @@ mod tests {
 
     #[test]
     fn destination_can_restrict_but_never_widen_a_request() {
+        use super::super::destination_access::created as destination_access;
         use AccessMode::*;
         assert_eq!(
             destination_access(DangerFullAccess, &snapshot("workspaceWrite")).unwrap(),

@@ -39,6 +39,58 @@ it.each(['read-only', 'danger-full-access'] as const)('requires support before s
   expect(current.request).toHaveBeenLastCalledWith('request', { operation: 'guiConversationTool', params: job.params });
 });
 
+it.each([
+  { conversationToolsV1: true },
+  { conversationToolsV1: true, conversationAccessV1: true },
+  { conversationToolsV1: true, conversationAccessV1: true, conversationAppendAccessV1: 'true' },
+])('does not submit an append to an older host with %j', async capabilities => {
+  const old = fixture(async () => capabilities);
+  const job = call('gui_send_message');
+  job.params.arguments = { requestId: 'follow-up', threadId: 'child', message: 'hello' };
+  const result = old.client.request(job);
+  old.links[0].events.ready();
+  await expect(result).rejects.toThrow('REMOTE_CONVERSATION_UNSUPPORTED');
+  expect(old.claim).not.toHaveBeenCalled();
+  expect(old.request).toHaveBeenCalledExactlyOnceWith('connect', { protocolVersion: 1, conversationToolsOnly: true });
+  expect(old.links[0].stop).toHaveBeenCalledOnce();
+});
+
+it('submits an append without caller permissions when the target enforces its saved access', async () => {
+  const job = call('gui_send_message');
+  const args = { requestId: 'follow-up', threadId: 'child', message: 'hello' };
+  job.params.arguments = args;
+  const receipt = { status: 'sent', threadId: 'child', turnId: 'next', requestId: args.requestId };
+  const host = fixture(async method => method === 'connect'
+    ? { conversationToolsV1: true, conversationAccessV1: true, conversationAppendAccessV1: true }
+    : { ok: true, value: receipt });
+  const result = host.client.request(job);
+  host.links[0].events.ready();
+  await expect(result).resolves.toEqual(receipt);
+  expect(host.claim).toHaveBeenCalledExactlyOnceWith(job.id);
+  expect(host.request).toHaveBeenLastCalledWith('request', {
+    operation: 'guiConversationTool', params: { name: 'gui_send_message', arguments: args },
+  });
+});
+
+it('can read a legacy host on the same connection as a rejected append', async () => {
+  const host = fixture(async method => method === 'connect'
+    ? { conversationToolsV1: true, conversationAccessV1: true }
+    : { ok: true, value: { threadId: 'child' } });
+  const read = call('gui_read_conversation');
+  read.params.arguments = { threadId: 'child' };
+  const append = call('gui_send_message');
+  append.id = 'follow-up';
+  append.params.arguments = { requestId: 'follow-up', threadId: 'child', message: 'hello' };
+  const reading = host.client.request(read);
+  const rejected = expect(host.client.request(append)).rejects.toThrow('REMOTE_CONVERSATION_UNSUPPORTED');
+  host.links[0].events.ready();
+  await Promise.all([rejected, expect(reading).resolves.toEqual({ threadId: 'child' })]);
+  expect(host.dial).toHaveBeenCalledOnce();
+  expect(host.claim).toHaveBeenCalledExactlyOnceWith(read.id);
+  expect(host.request).toHaveBeenCalledTimes(2);
+  expect(host.request).toHaveBeenLastCalledWith('request', { operation: 'guiConversationTool', params: read.params });
+});
+
 it('uses the selected computer, shares concurrent setup, and forwards each call and receipt once', async () => {
   const receipt = { status: 'sent', threadId: 'remote-thread', turnId: 'remote-turn' };
   const { client, dial, links, request } = fixture(async method =>

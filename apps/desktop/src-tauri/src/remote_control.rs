@@ -173,7 +173,11 @@ fn run_connection(
         capabilities.push("remote-command");
     }
     if hooks.enabled {
-        capabilities.extend(["webhooks-v1", "webhooks-account-v1"]);
+        capabilities.extend([
+            "webhooks-v1",
+            "webhooks-account-v1",
+            "webhooks-append-access-v1",
+        ]);
     }
     #[cfg(windows)]
     capabilities.extend(["screen-power", "screen-power-status"]);

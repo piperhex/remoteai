@@ -76,18 +76,24 @@ pub(crate) enum LiveModelUpdate {
 fn settings_path(root: &Path, thread_id: Option<&str>) -> Result<PathBuf> {
     let name = match thread_id {
         None => "draft.json".to_owned(),
-        Some(id)
-            if !id.is_empty()
-                && id.len() <= MAX_NAME_BYTES
-                && id
-                    .bytes()
-                    .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_') =>
-        {
+        Some(id) => {
+            validate_thread_id(id)?;
             format!("thread-{id}.json")
         }
-        Some(_) => return Err(ModelSettingsError::Invalid),
     };
     Ok(root.join(DIRECTORY).join(name))
+}
+
+fn validate_thread_id(id: &str) -> Result<()> {
+    if id.is_empty()
+        || id.len() > MAX_NAME_BYTES
+        || !id
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
+    {
+        return Err(ModelSettingsError::Invalid);
+    }
+    Ok(())
 }
 
 fn read(root: &Path, thread_id: Option<String>) -> Result<ModelSettingsSnapshot> {
@@ -184,6 +190,13 @@ pub(super) async fn draft_selection(app: AppHandle) -> Result<Option<ModelSelect
     Ok(settings_snapshot(app, None, None, None).await?.selection)
 }
 
+/// Only the destination's own persisted choice can constrain a tool-initiated turn.
+pub(super) async fn thread_access(app: AppHandle, id: &str) -> Result<Option<AccessMode>> {
+    Ok(settings_snapshot(app, Some(id.to_owned()), None, None)
+        .await?
+        .access)
+}
+
 #[tauri::command]
 pub(crate) async fn codex_gui_model_settings(
     app: AppHandle,
@@ -217,6 +230,18 @@ pub(crate) async fn codex_gui_set_model_settings(
     selection: ModelSelection,
     access: Option<AccessMode>,
 ) -> std::result::Result<ModelSettingsSnapshot, String> {
+    let client = match thread_id.as_deref() {
+        Some(id) => {
+            validate_thread_id(id).map_err(|error| error.to_string())?;
+            super::connected(&app.state::<super::GuiState>()).await.ok()
+        }
+        None => None,
+    };
+    // A tool must not start with a stale, more permissive choice after a concurrent save.
+    let _target = match (&client, thread_id.as_deref()) {
+        (Some(client), Some(id)) => Some(client.settings_guard(id).await),
+        _ => None,
+    };
     let state = app.state::<ModelSettingsState>();
     let _write = state.writes.lock().await;
     let mut snapshot = settings_snapshot(
@@ -227,10 +252,8 @@ pub(crate) async fn codex_gui_set_model_settings(
     )
     .await
     .map_err(|error| error.to_string())?;
-    if let Some(thread_id) = thread_id {
-        if let Ok(client) = super::connected(&app.state::<super::GuiState>()).await {
-            snapshot.live_update = Some(client.update_live_model(&thread_id, &selection).await);
-        }
+    if let (Some(thread_id), Some(client)) = (&thread_id, &client) {
+        snapshot.live_update = Some(client.update_live_model(thread_id, &selection).await);
     }
     super::web::publish(&app, CHANGED_EVENT, &snapshot);
     Ok(snapshot)
@@ -238,4 +261,4 @@ pub(crate) async fn codex_gui_set_model_settings(
 
 #[cfg(test)]
 #[path = "model_settings_tests.rs"]
-mod tests;
+pub(super) mod tests;

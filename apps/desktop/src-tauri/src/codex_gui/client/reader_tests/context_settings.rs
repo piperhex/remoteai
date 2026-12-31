@@ -86,7 +86,7 @@ async fn check_active_turn(app: &AppHandle, home: &Path, client: &Client) {
     *app.state::<GuiState>().client.lock().await = None;
     // Opening a second viewer during the same turn must not unload it.
     client
-        .request_with_context("thread/resume", json!({"threadId":"thread"}))
+        .request_with_context("thread/resume", json!({"threadId":"thread"}), None)
         .await
         .unwrap();
     assert_eq!(trace(client).await, json!([]));
@@ -107,7 +107,7 @@ async fn check_next_send(app: &AppHandle, client: &Client) {
     let input = json!([{"type":"text","text":"new user message"}]);
     let params = json!({"threadId":"thread","model":"fixture","input":input});
     client
-        .request_with_context("turn/start", params.clone())
+        .request_with_context("turn/start", params.clone(), None)
         .await
         .unwrap();
     let log = trace(client).await;
@@ -120,7 +120,7 @@ async fn check_next_send(app: &AppHandle, client: &Client) {
     save(app, Some(512_000)).await;
     save(app, Some(384_000)).await;
     client
-        .request_with_context("turn/start", params)
+        .request_with_context("turn/start", params, None)
         .await
         .unwrap();
     let log = trace(client).await;

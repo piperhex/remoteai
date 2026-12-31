@@ -79,4 +79,4 @@ mod tests {
 }
 
 #[cfg(test)]
-mod cli_tests;
+pub(super) mod cli_tests;

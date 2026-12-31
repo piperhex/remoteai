@@ -9,13 +9,14 @@ mod conversation_awareness;
 mod coze;
 mod deletion;
 mod idle_threads;
+pub(in crate::codex_gui) use idle_threads::ToolTarget;
 mod interrupt;
 mod live_settings;
 mod model_context;
 mod plugin_refresh;
 mod predictions;
 #[cfg(all(test, windows))]
-mod reader_tests;
+pub(super) mod reader_tests;
 mod retry_schedule;
 mod running_agents;
 mod side_chat;
@@ -110,6 +111,15 @@ impl Client {
 
     pub(super) async fn request(&self, method: &str, params: Value) -> Result<Value> {
         let _subscription = self.idle_threads.request_guard(method, &params).await;
+        self.request_subscribed(method, params, None).await
+    }
+
+    async fn request_subscribed(
+        &self,
+        method: &str,
+        params: Value,
+        target: Option<&ToolTarget<'_>>,
+    ) -> Result<Value> {
         let changed_thread = matches!(method, "thread/rollback" | "thread/revert")
             .then(|| params["threadId"].clone());
         let project_thread = match method {
@@ -118,7 +128,7 @@ impl Client {
             }
             _ => None,
         };
-        let mut result = self.request_internal(method, params).await?;
+        let mut result = self.request_internal(method, params, target).await?;
         if project_thread.is_some() || matches!(method, "thread/fork" | "thread/rollback") {
             super::agent_projects::display_changes(
                 &self.projectless_root,
@@ -139,7 +149,12 @@ impl Client {
         Ok(result)
     }
 
-    async fn request_internal(&self, method: &str, mut params: Value) -> Result<Value> {
+    async fn request_internal(
+        &self,
+        method: &str,
+        mut params: Value,
+        target: Option<&ToolTarget<'_>>,
+    ) -> Result<Value> {
         if let Some(result) = self.connection_retry_request(method, &params).await {
             return result;
         }
@@ -177,7 +192,7 @@ impl Client {
             return self.start_with_context(method, params).await;
         }
         if matches!(method, "thread/resume" | "turn/start") {
-            return self.request_with_context(method, params).await;
+            return self.request_with_context(method, params, target).await;
         }
         self.request_raw(method, params).await
     }

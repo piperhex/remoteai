@@ -1,6 +1,32 @@
 use super::*;
 
 #[tokio::test]
+async fn webhook_appends_use_the_saved_access_of_the_target_child() {
+    use crate::codex_gui::conversation_tools::tests::access_tests::append_after_downgrade;
+    let project = tempfile::tempdir().unwrap();
+    let call = serde_json::from_value(json!({
+        "action":"conversation.append","requestId":"hook-fixture-1","threadId":"target",
+        "message":"补充要求","cwd":project.path()
+    }))
+    .unwrap();
+    let mutation = prepare_mutation(call, async {
+        panic!("append must not load draft settings")
+    })
+    .await
+    .unwrap();
+    mutation.validate().unwrap();
+    let Mutation::Send(args) = mutation else {
+        panic!("expected append")
+    };
+    assert_eq!(args.expected_cwd.as_deref(), project.path().to_str());
+    let receipt = public_receipt(append_after_downgrade(args).await);
+    assert_eq!(
+        receipt,
+        json!({"threadId":"target","turnId":"second","status":"sent"})
+    );
+}
+
+#[tokio::test]
 async fn check_projects_before_claiming_a_delivery() {
     let root = tempfile::tempdir().unwrap();
     let folder = root.path().to_string_lossy().into_owned();
@@ -53,6 +79,8 @@ fn webhook_controls_allow_only_typed_local_conversation_calls() {
         json!({"action":"message","message":"review"}),
         json!({"action":"conversation.create","message":"start"}),
         json!({"action":"conversation.create","requestId":"r","message":"hi","access":"full"}),
+        json!({"action":"conversation.append","requestId":"r","message":"hi","threadId":"th",
+            "access":"danger-full-access"}),
         json!({"action":"conversation.append","requestId":"r","message":"hi","threadId":"th","deviceId":"other"}),
         json!({"action":"conversation.stop","threadId":"th"}),
         json!({"action":"conversation.read","threadId":"th","url":"https://example.test"}),
