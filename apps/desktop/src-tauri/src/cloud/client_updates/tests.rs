@@ -287,6 +287,35 @@ fn socket_keeps_credentials_out_of_replay_and_resubscribes_with_rotated_tokens()
 }
 
 #[test]
+fn only_a_valid_accounts_snapshot_retires_failed_legacy_downloads() {
+    use crate::cloud::account_auth_sync::{schedule, Signal};
+    let live = Live::new();
+    let app = live.fixture.app.handle();
+    let login = HookSession::capture(&live.fixture.credentials()).unwrap();
+    let mut peer = live.connect();
+    peer.read();
+    let first = schedule(app, &login, Signal::Rotated(vec!["account".into()])).unwrap();
+    respond(live.fixture.recv("/sync/accounts"), 503, json!({}));
+    tauri::async_runtime::block_on(first).unwrap();
+    peer.send(json!({"type":"ready","topics":["accounts"]}));
+    peer.send(json!({"type":"snapshot","topic":"accounts","data":{"accounts":false}}));
+    peer.barrier();
+    assert!(!account_updates_active(app));
+    let retry = schedule(app, &login, Signal::Authenticated).unwrap();
+    let pending = live.fixture.recv("/sync/accounts");
+    peer.send(json!({"type":"snapshot","topic":"accounts","data":{"accounts":[]}}));
+    peer.barrier();
+    assert!(account_updates_active(app));
+    assert!(schedule(app, &login, Signal::Rotated(vec!["ignored".into()])).is_none());
+    peer.send(json!({"type":"error","topic":"accounts","code":"unknown_topic"}));
+    peer.barrier();
+    assert!(!account_updates_active(app));
+    respond(pending, 503, json!({}));
+    tauri::async_runtime::block_on(retry).unwrap();
+    assert!(schedule(app, &login, Signal::Authenticated).is_none());
+}
+
+#[test]
 fn logout_interrupts_the_connection_and_the_next_subscription_has_no_private_topics() {
     let live = Live::new();
     let app = live.fixture.app.handle();

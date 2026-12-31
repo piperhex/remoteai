@@ -222,6 +222,10 @@ struct Upstream {
 }
 
 impl Request {
+    pub(super) fn is_clone(&self) -> bool {
+        matches!(self.action, Operation::Clone { .. })
+    }
+
     pub(super) fn is_project(&self) -> bool {
         matches!(
             self.action,

@@ -35,6 +35,7 @@ export function ProjectPicker({ value, projects, disabled, onChange, onError,
   const [catalog, setSaved] = useState(readProjects);
   const saved = catalog.filter(project => !project.path.startsWith(PROJECT_PREFIX));
   useEffect(() => { setSaved(readProjects()); }, [projects]);
+  useEffect(() => { setGitProject(false); }, [value]);
   const trigger = useRef<HTMLButtonElement>(null);
   const bar = useRef<HTMLDivElement>(null);
   const close = () => { setCreating(false); setBrowsing(false); setGitProject(false); trigger.current?.focus(); };

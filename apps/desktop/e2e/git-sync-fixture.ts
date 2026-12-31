@@ -1,11 +1,10 @@
 import type { GitClient } from '../../../shared/remote-chat/gitTypes';
 import type { SyncClient, SyncRepository, SyncRequest } from '../../../shared/remote-chat/gitExtras/sync';
-import { recordGitFixture, type GitFixtureFlags } from './git-fixture-environment';
+import { FETCHED_TIP, recordGitFixture, type GitFixtureFlags } from './git-fixture-environment';
 import { gitProjectFixture } from '../../../shared/testing/gitProjectFixture';
 import { getGuiToolWatch, withGuiToolWatch } from '../../../shared/remote-chat/toolUpdates';
 
 const FIXTURE_REMOTE = 'https://example.invalid/project.git';
-export const FETCHED_TIP = 'b8a4c118'.padEnd(40, 'b');
 
 /** All write operations stay in memory. The recorded calls expose accidental cross-repository writes. */
 export function syncFixture(client: GitClient, params: GitFixtureFlags): GitClient['sync'] {
@@ -14,6 +13,7 @@ export function syncFixture(client: GitClient, params: GitFixtureFlags): GitClie
   const baseRepository = client.repository;
   const records = new Map<string, SyncRepository>();
   const calls: { cwd: string; request: SyncRequest }[] = [];
+  const projectActions: { action: string; cwd: string; job?: string }[] = [];
   let failFetch = params.has('syncFetchError');
   client.repository = async (cwd, discover) => {
     if (!initialized) throw new Error('client.git.thisFolderIsNotAGitRepository');
@@ -28,7 +28,8 @@ export function syncFixture(client: GitClient, params: GitFixtureFlags): GitClie
     const { head, branch } = state;
     const old = records.get(root);
     if (old) return { ...old, head, branch };
-    const remote = { name: 'origin', url: FIXTURE_REMOTE, pushUrl: FIXTURE_REMOTE, version: 'r1', multiple: false };
+    const url = params.has('legacyProject') ? 'https://example.org/studio/legacy-reconnect.git' : FIXTURE_REMOTE;
+    const remote = { name: 'origin', url, pushUrl: url, version: 'r1', multiple: false };
     const unpublished = params.has('syncUnpublished');
     const { commits } = await client.history(root, 0);
     const result: SyncRepository = {
@@ -61,6 +62,8 @@ export function syncFixture(client: GitClient, params: GitFixtureFlags): GitClie
   return withGuiToolWatch<SyncClient>(async (cwd, request) => {
     if (['startProject', 'projectStatus', 'cancelProject'].includes(request.action)) {
       // Do not capture credentials in the fixture's call log.
+      projectActions.push({ cwd, action: request.action, ...('job' in request && { job: request.job }) });
+      recordGitFixture('gitProjectActions', projectActions);
       return project(cwd, request);
     }
     if (request.action === 'inspect') {

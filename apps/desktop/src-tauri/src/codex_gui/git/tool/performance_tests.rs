@@ -69,7 +69,10 @@ fn read_snapshot(
                     } else {
                         Access::Write
                     };
-                    let response = access::with_guard(&guard, mode, || execute(request)).unwrap();
+                    let cwd = request.cwd().map(str::to_owned);
+                    let response =
+                        access::with_guard(&guard, mode, cwd.as_deref(), |_| execute(request))
+                            .unwrap();
                     serde_json::to_value(response).unwrap()
                 })
             })

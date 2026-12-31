@@ -143,6 +143,7 @@ for (const mode of ['local', 'remote', 'web'] as const) {
           await button(page, '工作位置').click();
           const list = page.getByRole('group', { name: '所有工作树' });
           await expect(list).toBeVisible();
+          await expect(list).toBeInViewport({ ratio: 1 });
           const thumb = await list.evaluate(el => ({
             overflow: el.scrollHeight > el.clientHeight,
             width: getComputedStyle(el, '::-webkit-scrollbar').width,

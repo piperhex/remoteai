@@ -45,6 +45,7 @@ use crate::{
     },
 };
 
+pub(crate) mod account_auth_sync;
 mod accounts;
 mod aggregates;
 mod assistance;
@@ -119,7 +120,7 @@ pub(crate) use provider_market::*;
 use providers::*;
 pub(crate) use public_settings::*;
 pub(crate) use push_identity::*;
-pub(crate) use refreshed_accounts::{pull_refreshed_accounts, refreshed_account_uploader};
+pub(crate) use refreshed_accounts::refreshed_account_uploader;
 use request_error::request_error;
 pub(super) use skills::*;
 pub(crate) use ssh_profiles::*;

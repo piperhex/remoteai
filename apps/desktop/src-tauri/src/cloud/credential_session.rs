@@ -10,6 +10,7 @@ pub(super) struct SessionEpoch {
     pub(super) ssh_cache: super::ssh_profiles::cache::SessionCache,
     pub(super) mail_http: super::mailbox::MailHttp,
     pub(super) quotas: Mutex<official_usage::QuotaCache>,
+    pub(super) rotations: Mutex<account_auth_sync::Pending>,
 }
 
 impl Default for SessionEpoch {
@@ -20,6 +21,7 @@ impl Default for SessionEpoch {
             ssh_cache: Default::default(),
             mail_http: Default::default(),
             quotas: Default::default(),
+            rotations: Default::default(),
         }
     }
 }
@@ -40,7 +42,7 @@ pub(super) struct SessionSnapshot {
     user_id: Option<String>,
 }
 
-/// Bind incoming Webhook calls to the login that authenticated the control socket.
+/// Bind incoming messages to the login that authenticated the control socket.
 /// A token refresh stays valid. Signing in again, even with the same account, drops old calls.
 #[derive(Clone)]
 pub(crate) struct HookSession(std::sync::Weak<SessionEpoch>);
@@ -55,7 +57,15 @@ impl HookSession {
     }
 
     pub(crate) fn current<R: Runtime>(&self, app: &tauri::AppHandle<R>) -> bool {
-        epoch(app).is_ok_and(|current| self.0.ptr_eq(&Arc::downgrade(&current)))
+        self.current_epoch(app).is_some()
+    }
+
+    pub(super) fn current_epoch<R: Runtime>(
+        &self,
+        app: &tauri::AppHandle<R>,
+    ) -> Option<Arc<SessionEpoch>> {
+        let current = epoch(app).ok()?;
+        self.0.ptr_eq(&Arc::downgrade(&current)).then_some(current)
     }
 }
 

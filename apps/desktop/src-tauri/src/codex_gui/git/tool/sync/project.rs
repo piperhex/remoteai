@@ -20,6 +20,8 @@ use uuid::Uuid;
 mod auth;
 mod checkout;
 mod command;
+#[cfg(test)]
+mod concurrency_tests;
 mod device;
 mod hosting;
 mod ssh;
@@ -182,7 +184,7 @@ pub(in crate::codex_gui::git) struct ProjectJobs {
 struct Host {
     jobs: Arc<ProjectJobs>,
     activity: Arc<WorkspaceActivity>,
-    guard: Arc<RwLock<()>>,
+    guard: Arc<RwLock<access::Checkouts>>,
 }
 
 impl Request {
@@ -191,7 +193,7 @@ impl Request {
         cwd: String,
         jobs: Arc<ProjectJobs>,
         activity: Arc<WorkspaceActivity>,
-        guard: Arc<RwLock<()>>,
+        guard: Arc<RwLock<access::Checkouts>>,
     ) -> Result<Response> {
         let reply = match self.action {
             Operation::StartProject { task } => Host {
@@ -300,24 +302,26 @@ impl Host {
                 connection,
                 save_for,
             } => self.test(cwd, connection, save_for, job),
-            Task::Forget { url, remote } => access::with_guard(&self.guard, Access::Write, || {
-                auth::forget(cwd, &remote, &url)
-            }),
+            Task::Forget { url, remote } => {
+                access::with_guard(&self.guard, Access::Write, Some(cwd), |_| {
+                    auth::forget(cwd, &remote, &url)
+                })
+            }
             Task::Init { .. } | Task::Clone { .. } => self.create(cwd, task, job),
             task => self.jobs.hosting(task, job),
         }
     }
 
     fn create(&self, cwd: &str, task: Task, job: &Job) -> Result<Reply> {
-        let target = checkout::Target::prepare(cwd, &task)?;
+        let mut target = checkout::Target::prepare(cwd, &task, &self.guard)?;
+        job.check()?;
+        target.create_dir()?;
         let key = WorkspaceKey::resolve(&target.path.to_string_lossy())
             .map_err(GitError::WorkspaceActivity)?;
         let _change = tauri::async_runtime::block_on(self.activity.change(key))
             .map_err(GitError::WorkspaceActivity)?;
-        access::with_guard(&self.guard, Access::Write, || {
-            job.check()?;
-            target.checkout(task, &self.jobs, job)
-        })
+        job.check()?;
+        target.checkout(task, &self.jobs, job)
     }
 }
 

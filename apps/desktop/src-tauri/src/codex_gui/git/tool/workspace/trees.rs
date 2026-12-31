@@ -138,7 +138,7 @@ fn removable(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn destination(list: &[Entry], name: &str) -> Result<PathBuf> {
+pub(super) fn target(list: &[Entry], name: &str) -> Result<PathBuf> {
     validate_name(name)?;
     if name.starts_with('.')
         || name.ends_with(['.', ' '])
@@ -163,15 +163,20 @@ fn destination(list: &[Entry], name: &str) -> Result<PathBuf> {
         .parent()
         .ok_or(LINK_ERROR)?
         .join(format!("{prefix}.worktrees"));
+    Ok(base.join(name))
+}
+
+fn destination(list: &[Entry], name: &str) -> Result<PathBuf> {
+    let path = target(list, name)?;
+    let base = path.parent().ok_or(LINK_ERROR)?;
     if !base.exists() {
-        fs::create_dir(&base).map_err(|_| WRITE_ERROR)?;
+        fs::create_dir(base).map_err(|_| WRITE_ERROR)?;
     }
     if !base.symlink_metadata().is_ok_and(|meta| meta.is_dir())
         || base.canonicalize().map_err(|_| LINK_ERROR)? != base
     {
         return Err(LINK_ERROR);
     }
-    let path = base.join(name);
     if path.symlink_metadata().is_ok() || list.iter().any(|t| t.path == execution_path(&path)) {
         return Err(super::GitError::Workspace("client.gitExtras.targetExists"));
     }
