@@ -4,6 +4,7 @@ import { Alert, Button, Modal, Switch, theme, Tooltip, Typography } from 'antd';
 import { Check, CircleHelp, Clipboard, Copy, FileText, Monitor, Mouse, Power, Upload, Volume2 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { invoke } from '../../api/backend';
+import type { ComputerUsePermission } from '../../api/computerUse';
 import { uiText } from "../../../../../shared/localization/uiText";
 import type { DesktopPermissions } from '../../../../../shared/remote-desktop/protocol';
 import { UnattendedDesktopSettings } from './UnattendedDesktopSettings';
@@ -23,6 +24,7 @@ const fields: { key: keyof DesktopPermissions; title: string; description: strin
 interface RemoteDesktopSettingsModalProps {
   open: boolean;
   onClose: () => void;
+  initialRepair?: ComputerUsePermission;
 }
 
 function useRemoteDesktopSettings() {
@@ -83,7 +85,7 @@ function DeviceFingerprint({ value }: { value: string }) {
   </section>;
 }
 
-export function RemoteDesktopSettingsModal({ open, onClose }: RemoteDesktopSettingsModalProps) {
+export function RemoteDesktopSettingsModal({ open, onClose, initialRepair }: RemoteDesktopSettingsModalProps) {
   const { token } = theme.useToken();
   const settings = useRemoteDesktopSettings();
   const { permissions, saving, error, fingerprint, save } = settings;
@@ -97,7 +99,7 @@ export function RemoteDesktopSettingsModal({ open, onClose }: RemoteDesktopSetti
       <p className={styles.intro}>
         {uiText("client.desktopRemoteSettings.chooseWhatOtherDevicesCanDoOnThisComputerChanging")}
       </p>
-      <DesktopSystemPermissions active={open} />
+      <DesktopSystemPermissions active={open} initialRepair={initialRepair} />
       <PermissionCards {...settings} />
       <Button danger className={styles.disconnect} icon={<Power size="1.2em" aria-hidden />}
         disabled={!permissions?.enabled || saving}
