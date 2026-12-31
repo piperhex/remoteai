@@ -11,6 +11,7 @@ const persistentAstra: Model = { ...sideChatModel, id: 'gpt-6.3-astra', model: '
   supportedReasoningEfforts: defaults['gpt-6.3-astra'].map(reasoningEffort => ({ reasoningEffort, description: '' })) };
 
 export const persistentQuestion = '在独立工作树中检查代码有什么好处？';
+export const approvalQuestion = '请帮我改一下文件。';
 
 export function sideChatModels(models: Model[], extended: boolean) {
   const extras = Array.from({ length: extended ? 30 : 0 }, (_, index) => ({
@@ -29,7 +30,7 @@ export const mainSideChatThread: Thread = {
 };
 
 const listeners = new Set<(event: GuiEvent) => void>();
-const records = new Map<string, { parent: string; name: string; turns: Turn[] }>();
+const records = new Map<string, { parent: string; name: string; turns: Turn[]; approval?: GuiEvent }>();
 let nextId = 0;
 
 // Local IPC fixtures share a Playwright worker. Browser fixtures get a fresh page per test.
@@ -83,11 +84,23 @@ function respond(request: SideChatRequest) {
   }
   const record = records.get(request.sideId);
   if (!record || record.parent !== threadId) throw new Error('Invalid parent');
-  if (action === 'read') return { thread: { id: request.sideId, turns: record.turns }, nextCursor: null };
+  if (action === 'read') return { thread: { id: request.sideId, turns: record.turns }, nextCursor: null,
+    approvals: record.approval ? [record.approval] : [] };
+  if (action === 'respond') {
+    if (!record.approval || record.approval.id !== request.requestId) throw new Error('Wrong approval');
+    record.approval = undefined;
+    const turn = record.turns.at(-1)!;
+    turn.status = 'completed';
+    turn.items.push({ id: 'reply', type: 'agentMessage',
+      text: request.decision === 'accept' ? '已更新文件。' : '没有更改文件。' });
+    publish(request, 'turn/completed', turn);
+    return {};
+  }
   if (action === 'interrupt') {
     const turn = record.turns.at(-1)!;
     if (turn.id !== request.turnId) throw new Error('Wrong turn');
     turn.status = 'interrupted';
+    record.approval = undefined;
     publish(request, 'turn/completed', turn);
     if (typeof document !== 'undefined') document.body.dataset.interrupted = request.sideId;
     return {};
@@ -110,6 +123,14 @@ function respond(request: SideChatRequest) {
     turn.items.push({ id: id + '-tool', type: 'commandExecution', status: 'completed' });
   }
   publish(request, 'turn/started', turn);
+  if (request.text === approvalQuestion) {
+    if (request.access !== 'read-only') throw new Error('Expected the manual approval policy');
+    record.approval = { id: 123, method: 'item/fileChange/requestApproval',
+      params: { threadId: request.sideId, turnId: id, reason: '更新项目说明', grantRoot: 'F:/projects/remoteai' } };
+    for (const listener of listeners) listener({ method: 'thread/sideChat',
+      params: { threadId, sideChat: record.approval } });
+    return { turn };
+  }
   const text = photos.length ? '已收到图片，并查看了当前项目的文件列表。' : record.turns.length === 1
     ? '上面提到的 **工作树** 是同一个仓库的另一份工作目录。你可以在里面切换分支，原目录中的修改会保留。'
     : '可以。用 `git worktree list` 就能查看这些工作目录。';

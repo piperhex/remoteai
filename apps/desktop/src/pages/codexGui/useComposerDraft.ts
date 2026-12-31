@@ -1,3 +1,4 @@
+import { appendTranscript } from '../../../../../shared/chat/dictation/client';
 import { randomUUID } from '../../../../../shared/crypto/randomUUID';
 import { useEffect, useRef, useState } from "react";
 import { useFilePaste } from "./useFilePaste";
@@ -58,8 +59,7 @@ export function useComposerDraft(key: string, controller: GuiController, hub?: A
   const editContent = (content: ComposerText) => update((value) => ({ ...value, ...content }));
   const appendDictation = (text: string) => {
     if (!text.trim()) return;
-    update((value) => ({ ...value,
-      text: value.text + (value.text && !/\s$/.test(value.text) ? "\n" : "") + text.trim() }));
+    update(value => ({ ...value, text: appendTranscript(value.text, text) }));
   };
   const restoreQueued = (message: MessageInput) => {
     const restored: Draft = { ...queuedMessageText(message), attachments: message.attachments,

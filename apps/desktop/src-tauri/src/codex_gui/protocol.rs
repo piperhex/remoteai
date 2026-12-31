@@ -230,7 +230,7 @@ pub(crate) struct Answer {
     pub(crate) answers: Vec<String>,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum Decision {
     Accept,

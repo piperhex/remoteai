@@ -1,15 +1,18 @@
 //! Route attached Codex threads through their parent view without selecting a second main thread.
+mod approvals;
+
 use super::{Client, GuiError, GuiEvent, HashMap, Mutex, Result};
 use crate::codex_gui::{
     agent_projects,
-    protocol::{directory, GuiResponse},
-    side_chat::{self, Action, Request},
+    protocol::{directory, ApprovalReply, GuiResponse},
+    side_chat::{self, Action, Request, Tools},
 };
 use serde_json::{json, Value};
 
 #[derive(Default)]
 pub(super) struct SideChats {
     parents: Mutex<HashMap<String, String>>,
+    approvals: approvals::SideApprovals,
 }
 
 impl SideChats {
@@ -64,25 +67,33 @@ impl Client {
                     .await?;
                 side_chat::list_page(parent, &page)?
             }
-            Action::Create {
-                model,
-                cwd,
-                local_tools,
-            } => {
-                self.create_side_chat(&metadata, model, cwd, local_tools)
-                    .await?
+            Action::Create { model, cwd, tools } => {
+                self.create_side_chat(&metadata, model, cwd, tools).await?
             }
             Action::Read { side_id, cursor } => self.read_side_chat(&side_id, cursor).await?,
             Action::Send(mut prompt) => {
                 // A different project's computer must never be substituted with the agent's filesystem.
-                prompt.local_tools &=
+                prompt.tools.local_tools &=
                     !agent_projects::bound(&self.projectless_root, &prompt.side_id);
-                let local_tools = prompt.local_tools;
+                let tools = prompt.tools;
                 let params =
                     tauri::async_runtime::spawn_blocking(move || side_chat::turn_params(prompt))
                         .await
                         .map_err(|_| GuiError::InvalidRequest)??;
-                self.ask_side_chat(&metadata, params, local_tools).await?
+                self.ask_side_chat(&metadata, params, tools).await?
+            }
+            Action::Respond {
+                side_id,
+                request_id,
+                decision,
+            } => {
+                let reply = ApprovalReply {
+                    id: request_id,
+                    decision: Some(decision),
+                    answers: None,
+                };
+                self.respond_side_chat(parent, &side_id, reply).await?;
+                json!({})
             }
             Action::Interrupt { side_id, turn_id } => {
                 self.interrupt_exact(&side_id, &turn_id).await?;
@@ -119,7 +130,7 @@ impl Client {
         thread: &Value,
         model: Option<String>,
         cwd: Option<String>,
-        local_tools: bool,
+        mut tools: Tools,
     ) -> Result<Value> {
         let parent = thread["id"].as_str().ok_or(GuiError::InvalidRequest)?;
         let cwd = cwd.filter(|path| {
@@ -130,8 +141,8 @@ impl Client {
                 .await
                 .map_err(|_| GuiError::Directory)??;
         }
-        let local_tools = local_tools && !agent_projects::bound(&self.projectless_root, parent);
-        let mut params = side_chat::fork_params(parent, model.as_deref(), cwd, local_tools);
+        tools.local_tools &= !agent_projects::bound(&self.projectless_root, parent);
+        let mut params = side_chat::fork_params(parent, model.as_deref(), cwd, tools);
         self.disable_side_servers(&mut params, thread).await?;
         let response = self.request("thread/fork", params).await?;
         let thread = &response["thread"];
@@ -150,6 +161,7 @@ impl Client {
         let mut data = json!({"thread":{"id":id,"turns":turns},"nextCursor":page["nextCursor"]});
         if latest {
             self.merge_live_history(&mut data);
+            data["approvals"] = json!(self.side_chats.approvals.pending(id).await);
         }
         if let Some(turns) = data["thread"]["turns"].as_array_mut() {
             turns.iter_mut().for_each(side_chat::visible_turn);
@@ -157,12 +169,7 @@ impl Client {
         Ok(data)
     }
 
-    async fn ask_side_chat(
-        &self,
-        thread: &Value,
-        params: Value,
-        local_tools: bool,
-    ) -> Result<Value> {
+    async fn ask_side_chat(&self, thread: &Value, params: Value, tools: Tools) -> Result<Value> {
         let id = params["threadId"]
             .as_str()
             .ok_or(GuiError::InvalidRequest)?
@@ -174,7 +181,7 @@ impl Client {
         if self.active_turn_id(&id).await.is_some() {
             return Err(GuiError::Busy);
         }
-        let mut resume = side_chat::thread_params(&id, params["model"].as_str(), local_tools);
+        let mut resume = side_chat::thread_params(&id, params["model"].as_str(), tools);
         crate::codex_gui::home::scope_thread_request("thread/resume", &mut resume);
         applied.apply(&mut resume);
         self.disable_side_servers(&mut resume, thread).await?;
@@ -203,16 +210,26 @@ impl Client {
 
     /// Consume side events before the inbox, recovery journal, reviews, and push notifications.
     pub(super) async fn route_side_chat(&self, event: &GuiEvent) -> bool {
+        if event.method == "serverRequest/resolved"
+            && self.resolve_side_approval(&event.params).await
+        {
+            return true;
+        }
         let Some(parent) = self.side_chats.parent(&event.params).await else {
             return false;
         };
         if matches!(event.method.as_str(), "thread/archived" | "thread/deleted") {
             if let Some(child) = event.params["threadId"].as_str() {
                 self.side_chats.parents.lock().await.remove(child);
+                self.side_chats.approvals.clear(child, None).await;
             }
             return true;
         }
         if let Some(id) = &event.id {
+            if self.side_chats.approvals.receive(event).await {
+                self.emit(attached_event(&parent, event)).await;
+                return true;
+            }
             if self
                 .write(json!({"id":id,"error":{"code":-32601,
                 "message":"Interactive tools are unavailable in side chats"}}))
@@ -225,6 +242,14 @@ impl Client {
         }
         if matches!(event.method.as_str(), "turn/started" | "turn/completed") {
             self.track_live_turn(event).await;
+        }
+        if event.method == "turn/completed" {
+            if let Some(id) = event.params["threadId"].as_str() {
+                self.side_chats
+                    .approvals
+                    .clear(id, event.params["turn"]["id"].as_str())
+                    .await;
+            }
         }
         if let Some(notification) = side_notification(&parent, event) {
             if let Ok(mut history) = self.live_history.lock() {
@@ -247,11 +272,15 @@ fn side_notification(parent: &str, event: &GuiEvent) -> Option<GuiEvent> {
     if let Some(turn) = event.params.get_mut("turn") {
         side_chat::visible_turn(turn);
     }
-    Some(GuiEvent {
+    Some(attached_event(parent, &event))
+}
+
+fn attached_event(parent: &str, event: &GuiEvent) -> GuiEvent {
+    GuiEvent {
         method: "thread/sideChat".into(),
         params: json!({"threadId":parent, "sideChat":event}),
         id: None,
-    })
+    }
 }
 
 #[cfg(test)]

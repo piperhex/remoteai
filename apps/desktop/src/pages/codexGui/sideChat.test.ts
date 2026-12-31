@@ -18,6 +18,7 @@ function fixture() {
       case 'list': return { supported: true, data: [], nextCursor: null };
       case 'create': return { supported: true, id: 'side' };
       case 'send': return { turn: active };
+      case 'respond': return {};
       case 'interrupt': return {};
       case 'read': return { thread: { id: body.sideId, turns: [done] }, nextCursor: null };
     }
@@ -58,6 +59,86 @@ it('forks lazily once, checks both ids and can only stop the side turn', async (
   expect(session.snapshot().messages?.activeTurn).toBeNull();
   close?.();
   expect(listeners.size).toBe(0);
+});
+
+it('inherits current access until explicitly overridden and scopes it independently of model and draft', async () => {
+  const { session, requests, emit, sessions } = fixture();
+  await vi.waitFor(() => expect(session.snapshot().loading).toBe(false));
+  const main = { settings: { ...options.settings, access: 'workspace-write' as const } };
+  session.chooseModel({ model: 'other', effort: 'medium' });
+  session.draft('first');
+  await session.send(main);
+  expect(requests.slice(1).map(request => 'access' in request && request.access))
+    .toEqual(['workspace-write', 'workspace-write']);
+  emit('main', 'side', done);
+  session.draft('inherit again');
+  await session.send({ settings: { ...main.settings, access: 'read-only' } });
+  expect(requests.at(-1)).toMatchObject({ model: 'other', access: 'read-only' });
+  emit('main', 'side', done);
+  session.chooseAccess('danger-full-access');
+  session.draft('next');
+  await session.send(main);
+  expect(requests.at(-1)).toMatchObject({ model: 'other', access: 'danger-full-access' });
+  emit('main', 'side', done);
+  await session.select();
+  expect(session.snapshot().access).toBeUndefined();
+  expect(sessions.get('other').snapshot().access).toBeUndefined();
+  session.chooseAccess('read-only');
+  await session.select('side');
+  expect(session.snapshot().access).toBe('danger-full-access');
+  expect(main.settings.access).toBe('workspace-write');
+});
+
+it('retains a side access choice and dictated text on failure without sending either to another draft', async () => {
+  const { session, requests, api } = fixture();
+  await vi.waitFor(() => expect(session.snapshot().loading).toBe(false));
+  session.chooseAccess('read-only');
+  session.draft('original');
+  session.appendDictation('   ');
+  session.appendDictation('  new words  ');
+  session.addImages([photo]);
+  api.mockResolvedValueOnce({ supported: true, id: 'side' }).mockRejectedValueOnce(new Error('offline'));
+  await session.send(options);
+  expect(requests[1]).toMatchObject({ action: 'create', access: 'read-only' });
+  expect(requests[2]).toMatchObject({ action: 'send', access: 'read-only', text: 'original\nnew words' });
+  expect(session.snapshot()).toMatchObject({ access: 'read-only', draft: 'original\nnew words', images: [photo] });
+  await session.select();
+  expect(session.snapshot()).toMatchObject({ access: undefined, draft: '' });
+  await session.select('side');
+  await session.send({ ...options, accessSupported: false });
+  expect(requests.at(-1)).not.toHaveProperty('access');
+  expect(requests.at(-1)).toMatchObject({ action: 'send', localTools: true });
+});
+
+it('routes approval requests and responses only to the verified open child', async () => {
+  const { session, listeners, requests, api, emit } = fixture();
+  await vi.waitFor(() => expect(session.snapshot().loading).toBe(false));
+  session.draft('question');
+  await session.send(options);
+  const approval = { method: 'item/fileChange/requestApproval', id: 7,
+    params: { threadId: 'side', turnId: 'answer' } };
+  function publish(sideChat: GuiEvent) {
+    for (const listener of listeners) listener({ method: 'thread/sideChat', params: { threadId: 'main', sideChat } });
+  }
+  publish({ ...approval, params: { threadId: 'other' } });
+  await session.respond({ id: 7, decision: 'accept' });
+  expect(requests).toHaveLength(3);
+  publish(approval);
+  publish(approval);
+  expect(session.snapshot().approvals).toEqual([approval]);
+  await session.respond({ id: 7, decision: 'decline' });
+  expect(requests.at(-1)).toEqual({ operation: 'sideChat', threadId: 'main', sideId: 'side',
+    action: 'respond', requestId: 7, decision: 'decline' });
+  expect(session.snapshot().approvals).toHaveLength(0);
+  api.mockResolvedValueOnce({ thread: { id: 'side', turns: [active] }, nextCursor: null, approvals: [approval] });
+  await session.read();
+  expect(session.snapshot().approvals).toEqual([approval]);
+  publish({ method: 'serverRequest/resolved', params: { threadId: 'side', requestId: 7 } });
+  expect(session.snapshot().approvals).toHaveLength(0);
+  publish(approval);
+  publish({ ...approval, id: 8, params: { threadId: 'side' } });
+  emit('main', 'side', done);
+  expect(session.snapshot().approvals).toHaveLength(0);
 });
 
 it('keeps a compact one-line title without truncating the submitted text', async () => {

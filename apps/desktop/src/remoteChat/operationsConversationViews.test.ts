@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest';
 import { ChatOperations } from './operations';
+import { guiComposer } from '../pages/codexGui/composerBridge';
 import { remoteTerminals } from './terminals';
 import { guiApi } from '../../../../shared/conversation/api';
 import { summarizeTools } from '../../../../shared/conversation/toolDetails';
@@ -75,6 +76,31 @@ it('keeps side questions on their parent view and away from other sessions and h
   expect(host.views.event('pc', host.prepareEvent(event))).toEqual(event);
   expect(host.views.event('other', host.prepareEvent(event))).toBeUndefined();
   expect(host.views.event('unselected', event)).toBeUndefined();
+});
+
+it('keeps side access and approval replies scoped to the attached thread through the remote host', async () => {
+  const { host, request } = fixture();
+  await request('phone', { operation: 'viewThread', threadId: 'main' });
+  await request('other', { operation: 'viewThread', threadId: 'another' });
+  const validate = vi.spyOn(guiComposer, 'validateSend').mockResolvedValue({
+    model: 'model', effort: 'high', access: 'workspace-write',
+  });
+  const base = { operation: 'sideChat', threadId: 'main', sideId: 'child' };
+  const prompt = { ...base, action: 'send', localTools: true, text: 'question', access: 'read-only' };
+  vi.mocked(guiApi.request).mockResolvedValueOnce({ turn: { id: 'turn', items: [], status: 'inProgress' } });
+  expect((await request('phone', prompt)).error).toBeUndefined();
+  expect(guiApi.request).toHaveBeenLastCalledWith({ ...prompt, model: 'model', effort: 'high', transferMode: 'relay' });
+  const approval = { method: 'thread/sideChat', params: { threadId: 'main', sideChat: {
+    id: 17, method: 'item/commandExecution/requestApproval', params: { threadId: 'child', turnId: 'turn' },
+  } } };
+  const prepared = host.prepareEvent(approval);
+  expect(host.views.event('phone', prepared)).toEqual(approval);
+  expect(host.views.event('other', prepared)).toBeUndefined();
+  const reply = { ...base, action: 'respond', requestId: 17, decision: 'decline' };
+  vi.mocked(guiApi.request).mockResolvedValueOnce({});
+  expect((await request('phone', reply)).error).toBeUndefined();
+  expect(guiApi.request).toHaveBeenLastCalledWith(reply);
+  expect(validate).toHaveBeenCalledOnce();
 });
 
 it('replaces side images with the same child-scoped reference in live events and history', async () => {

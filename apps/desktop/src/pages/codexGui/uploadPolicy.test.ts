@@ -13,8 +13,9 @@ const attachment = { kind: 'file' as const, name: 'notes.txt', path: '',
 
 it.each(['send', 'steer', 'sendBatch'] as const)('checks the latest upload policy before %s reaches IPC', async (operation) => {
   const message = { text: '', images: [], skills: [], attachments: [attachment] };
-  const request: Request = { operation, threadId: 'chat', turnId: 'turn', access: 'read-only',
-    ...message, messages: [message] };
+  const request: Request = operation === 'steer'
+    ? { operation, threadId: 'chat', turnId: 'turn', ...message }
+    : { operation, threadId: 'chat', access: 'read-only', ...message, messages: [message] };
   setChatPolicy({ ...DEFAULT_CHAT_POLICY, fileUploadMaxMb: 3 });
   await guiApi.request(request);
   expect(invoke).toHaveBeenCalledTimes(1);

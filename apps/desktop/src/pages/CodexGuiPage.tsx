@@ -46,6 +46,8 @@ import { GuiSetupAlerts } from "./codexGui/GuiSetupAlerts";
 import { useCliInstaller } from "./codexGui/useCliInstaller";
 import { DetailsWorkspace } from "../../../../shared/conversation/DetailsWorkspace";
 import { SideChatWorkspace } from '../../../../shared/conversation/sideChat/SideChatWorkspace';
+import { PROJECT_PREFIX } from '../../../../shared/remote-chat/projectComputer';
+import { dictationClient } from './codexGui/dictation/client';
 import { readClipboardImages } from './codexGui/clipboardImages';
 import { readDroppedFiles, subscribeFileDrop } from './codexGui/fileDrop';
 import { guiApi } from '../../../../shared/conversation/api';
@@ -183,6 +185,7 @@ function Workspace({ active, acceptBrowserAnnotation, acceptReference, accountPi
       selected={hub.id}>
     {!hub.external && !hub.state.origin && !state.archived && <SideChatWorkspace
       client={guiApi} parentId={hub.codexId} connected={state.connection === 'ready'} models={state.models}
+      accessSupported={!workspaceProject.startsWith(PROJECT_PREFIX)} dictation={dictationClient}
       refreshModels={() => controller.refreshModels().catch(controller.report)}
       readClipboardImages={isDesktopApp ? readClipboardImages : undefined}
       nativeFileDrop={isDesktopApp ? { subscribe: subscribeFileDrop, readFiles: readDroppedFiles } : undefined}

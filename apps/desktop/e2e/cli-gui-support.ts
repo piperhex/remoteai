@@ -79,6 +79,11 @@ export async function localBackend(page: Page, ready = true,
     if (command === 'cli_gui_request') result = await fixture.transport.request(args.request);
     if (command === 'codex_gui_cli_status') result = { version: (options.codexReady ?? ready) ? '0.150.0' : null };
     if (command === 'codex_gui_connect') result = [];
+    if (options.sideChat && command === 'codex_gui_dictation_prepare') result = { sessionId: 'test-side-voice' };
+    if (options.sideChat && command === 'codex_gui_dictation_transcribe') {
+      if (!args.request.data || args.request.sessionId !== 'test-side-voice') throw new Error('Expected recorded audio');
+      result = { text: '  帮我看看这个改动。  ' };
+    }
     if (command === 'codex_gui_git') result = cliGitStatus(args.request.cwd);
     if (command === 'codex_gui_git_tool' && args.request.operation === 'changes') {
       result = { root: args.request.cwd, branch: 'main', head: null, files: [] };

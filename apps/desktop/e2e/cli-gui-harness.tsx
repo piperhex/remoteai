@@ -104,7 +104,15 @@ const controller = new ChatController(events => ({ start() {
   request: async <T,>(method: string, value?: unknown): Promise<T> => {
     const body = value as (DemoHistoryRequest & { threadId?: string; archived?: boolean }) | undefined;
     if (params.has('sideChat') && method === 'connect') {
-      return { ...basicChatHandshake, sideChatV1: true, sideChatInputsV1: !params.has('legacySide') } as T;
+      return { ...basicChatHandshake, sideChatV1: true, sideChatInputsV1: !params.has('legacySide'),
+        sideChatAccessV1: !params.has('legacySide') && !params.has('legacyAccess') } as T;
+    }
+    if (params.has('sideChat') && body?.operation === 'dictation') {
+      const request = value as { action: string; data?: string };
+      if (request.action === 'prepare') return { sessionId: 'test-side-voice' } as T;
+      if (request.action === 'transcribe' && request.data) return { text: '  帮我看看这个改动。  ' } as T;
+      if (request.action !== 'cancel') throw new Error('Expected recorded audio');
+      return {} as T;
     }
     if (body?.operation === 'cliGui') return fixture.transport.request<T>((body as { request: CliRequest }).request);
     if (body?.operation === 'sideChat') return sideChatFixture.request<T>(body as SideChatRequest);
