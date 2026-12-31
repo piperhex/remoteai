@@ -1,4 +1,4 @@
-//! Browser-owned transfers use the application's download list without re-fetching blob URLs.
+//! The desktop downloads public files directly. Browser-only responses stay in their original session.
 mod files;
 #[cfg(any(test, windows))]
 mod links;

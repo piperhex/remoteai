@@ -89,9 +89,15 @@ pub(super) fn unavailable(error: &Error) -> bool {
 }
 
 pub(super) fn can_forget(item: &Transfer) -> bool {
+    if item.lease.is_none() && item.preview.is_none() {
+        return true;
+    }
+    let super::Engine::Browser(operation) = &item.engine else {
+        return false;
+    };
     let mut state = COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS;
     // SAFETY: execute removed this operation from the map on its owning apartment.
-    match unsafe { item.operation.State(&mut state) } {
+    match unsafe { operation.State(&mut state) } {
         Ok(()) => state == COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED,
         Err(state_error) => unavailable(&state_error),
     }
@@ -102,6 +108,9 @@ pub(super) fn recover(app: &AppHandle, id: &str) {
         let item = items.get_mut(id)?;
         // Release once. A list update and a user action can detect the same disconnect.
         drop(item.lease.take()?);
+        if let super::Engine::Preparing(pending) = &mut item.engine {
+            pending.stop_opening();
+        }
         Some(item.snapshot.clone())
     }) else {
         return;

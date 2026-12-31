@@ -56,12 +56,20 @@ pub(in crate::provider_browser) fn bind(
 pub(in crate::provider_browser) fn worker_profile(
     view: &Webview,
 ) -> Result<service_workers::Profile> {
+    network_profile(view).map(|(workers, _)| workers)
+}
+
+/// Isolated storage and proxy bindings must stay in the WebView's network context.
+#[cfg(windows)]
+pub(in crate::provider_browser) fn network_profile(
+    view: &Webview,
+) -> Result<(service_workers::Profile, bool)> {
     view.state::<Tabs>()
         .0
         .lock()
         .map_err(|_| BrowserError::Unavailable)?
         .get(view.label())
-        .map(|b| b.workers.clone())
+        .map(|b| (b.workers.clone(), b.container.is_some()))
         .ok_or(BrowserError::Unavailable)
 }
 pub(super) fn refresh(view: &Webview, cache: &catalog::Cache) -> Result<()> {

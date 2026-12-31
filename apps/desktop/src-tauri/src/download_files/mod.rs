@@ -19,6 +19,8 @@ mod storage;
 mod tests;
 mod transfer;
 pub(crate) mod write;
+#[cfg(windows)]
+pub(crate) use model::{valid_name, MAX_FILE_BYTES};
 use model::{DownloadError, Result, Task};
 use serde::{Deserialize, Serialize};
 pub(crate) use storage::DownloadFileState;

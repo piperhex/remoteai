@@ -7,6 +7,7 @@ import http from 'node:http';
 import os from 'node:os';
 import { chromium, expect as baseExpect } from '@playwright/test';
 import { testBrowserArguments } from '../../../scripts/test-browser.mjs';
+import { downloadPath, requests, serveFile, size, verifyBackend } from './testing/browserDownloadServer.mjs';
 
 const executable = process.argv[2];
 if (!executable) throw new Error('Pass the compiled native test executable; start Vite on 1552.');
@@ -16,31 +17,25 @@ const output = new URL('../../../.codex-tmp/browser-downloads/', import.meta.url
 await mkdir(output, { recursive: true });
 const address = Object.values(os.networkInterfaces()).flat().find(item => item.family === 'IPv4' && !item.internal)?.address;
 if (!address) throw new Error('A LAN address is required to verify insecure blob downloads.');
-const origin = `http://${address}:18329`;
-const downloadPath = '/slow?part=1%2B2&part=3';
-const size = 8 * 1024 * 1024;
 const server = http.createServer((request, response) => {
   if (pdf?.serve(request, response)) return;
-  if (request.url.startsWith('/slow')) {
-    response.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': size,
-      'Content-Disposition': 'attachment; filename="sample.bin"', 'Accept-Ranges': 'bytes' });
-    let sent = 0;
-    const timer = setInterval(() => {
-      response.write(Buffer.alloc(128 * 1024, 7)); sent += 128 * 1024;
-      if (sent >= size) { clearInterval(timer); response.end(); }
-    }, 100);
-    response.on('close', () => clearInterval(timer));
-    return;
+  if ([downloadPath, '/protected', '/once', '/submit', '/opening'].includes(request.url)) {
+    return serveFile(request, response);
   }
-  response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+  response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8',
+    'Set-Cookie': 'fixture=1; Path=/protected; HttpOnly; SameSite=Lax' });
   response.end(`<!doctype html><html><body><h1>Browser download fixture</h1>
     <button id="blob" onclick="downloadBlob()">Blob APK</button><a href="${downloadPath}">HTTP file</a>
+    <a href="/protected">Session file</a><a href="/once">Single-use file</a>
+    <form method="POST" action="/submit"><button>POST file</button></form>
+    <a href="/opening">Slow headers</a>
     <a href="data:text/plain,ordinary-download" download="ordinary.txt">Ordinary file</a>
     <script>function downloadBlob(){const a=document.createElement('a');
       a.href=URL.createObjectURL(new Blob([new Uint8Array(262144).fill(42)]));a.download='zcMobile.apk';a.click();}</script>
     </body></html>`);
 });
-await new Promise(resolve => server.listen(18329, '0.0.0.0', resolve));
+await new Promise(resolve => server.listen(0, address, resolve));
+const origin = `http://${address}:${server.address().port}`;
 const native = spawn(executable, ['provider_browser::downloads::smoke::browser_download_fixture', '--ignored', '--nocapture'],
   { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env,
     WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: testBrowserArguments().join(' ') } });
@@ -72,24 +67,77 @@ async function verifyNoLink(page, card) {
   await expect(page.getByRole('menuitem', { name: '删除' })).toBeHidden();
 }
 
+async function verifyFallback(page, child, post) {
+  requests.length = 0;
+  await page.getByRole('button', { name: '浏览器', exact: true }).click();
+  if (post) await child.getByRole('button', { name: 'POST file' }).click();
+  else await child.getByRole('link', { name: 'Single-use file' }).click();
+  await page.getByRole('button', { name: '下载管理', exact: true }).click();
+  const name = post ? 'submit.txt' : 'once.txt';
+  const task = page.getByRole('article', { name, exact: true });
+  await expect(task).toContainText('已阻止不安全的下载');
+  expect(requests.map(r => r.backend)).toEqual([false]);
+  await task.getByRole('button', { name: '保留', exact: true }).click();
+  await expect(task).toContainText('已完成');
+  expect(requests.map(r => [r.backend, r.method])).toEqual(post
+    ? [[false, 'POST']] : [[false, 'GET'], [true, 'GET']]);
+  const items = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('browser_downloads'));
+  const file = items.find(item => item.name === name);
+  expect(file).toMatchObject({ status: 'completed', received: 262144, size: 262144 });
+  const record = path.join(process.env.APPDATA, 'dev.codex.switch.browser-downloads',
+    'browser-download-records', `${file.id}.json`);
+  await expect.poll(async () => {
+    const destination = await readFile(record, 'utf8').catch(() => null);
+    return destination && (await readFile(JSON.parse(destination))).equals(Buffer.alloc(262144, 7));
+  }).toBe(true);
+}
+
+async function verifyPendingRemoval(page, child) {
+  requests.length = 0;
+  await page.getByRole('button', { name: '浏览器', exact: true }).click();
+  await child.getByRole('link', { name: 'Slow headers' }).click();
+  await page.getByRole('button', { name: '下载管理', exact: true }).click();
+  const task = page.getByRole('article', { name: 'opening.bin', exact: true });
+  await task.getByRole('button', { name: '保留', exact: true }).click();
+  await expect.poll(() => requests.map(r => r.backend)).toEqual([false, true]);
+  await task.getByRole('button', { name: '暂停', exact: true }).click();
+  await expect(task).toContainText('已暂停');
+  await expect.poll(() => requests[1].closed).toBe(true);
+  await task.getByRole('button', { name: '继续下载', exact: true }).click();
+  await expect.poll(() => requests.length).toBe(3);
+  await task.getByRole('button', { name: /^文件操作/ }).click();
+  await page.getByRole('menuitem', { name: '删除' }).click();
+  await expect(task).toHaveCount(0);
+  await expect.poll(() => requests.every(request => request.closed)).toBe(true);
+}
+
 async function verifyDismissedTab(page, child, scenario) {
   const downloads = page.getByRole('button', { name: '下载管理', exact: true });
   const browser = page.getByRole('button', { name: '浏览器', exact: true });
   const task = page.getByRole('article', { name: 'sample.bin', exact: true });
+  // Exercise both completion and removal for each engine after closing its tab.
+  const session = scenario === 'remote' || scenario === 'local-dark-20px';
+  requests.length = 0;
   await browser.click();
-  await child.getByRole('link', { name: 'HTTP file' }).click();
+  await child.getByRole('link', { name: session ? 'Session file' : 'HTTP file' }).click();
   await downloads.click();
   await task.getByRole('button', { name: '保留', exact: true }).click();
   await expect.poll(async () => Number(await task.getByRole('progressbar').getAttribute('value'))).toBeGreaterThan(0);
   await browser.click();
   await page.locator('.pm-browser-tab.active').getByRole('button', { name: /^关闭 / }).click();
   await downloads.click();
-  await expect.poll(() => child.isClosed() || child.url()).toBe('about:blank');
+  if (session) {
+    await expect.poll(() => child.isClosed() || child.url()).toBe('about:blank');
+    expect(requests.map(r => [r.backend, r.cookie])).toEqual([[false, true]]);
+    // A window reference held by the opener must not bring back a page hidden for downloads.
+    await expect(child.goto(origin + '/late-navigation')).rejects.toThrow(/ERR_ABORTED/);
+    expect(child.url()).toBe('about:blank');
+  } else {
+    await expect.poll(() => child.isClosed()).toBe(true);
+    expect(requests.filter(r => r.backend)).toHaveLength(1);
+  }
   await task.getByRole('button', { name: '暂停', exact: true }).click();
   await expect(task).toContainText('已暂停');
-  // A window reference held by the opener must not bring back a page hidden for downloads.
-  await expect(child.goto(origin + '/late-navigation')).rejects.toThrow(/ERR_ABORTED/);
-  expect(child.url()).toBe('about:blank');
   const capture = state => page.screenshot({ caret: 'initial', animations: 'disabled',
     path: fileURLToPath(new URL(`windows-${scenario}-dismissed-${state}.png`, output)) });
   await capture('paused');
@@ -97,6 +145,7 @@ async function verifyDismissedTab(page, child, scenario) {
   await expect(task).toContainText('下载中');
   if (!scenario.includes('dark')) {
     await expect(task).toContainText('已完成');
+    if (!session) verifyBackend(expect);
     const items = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('browser_downloads'));
     const file = items.find(item => item.name === 'sample.bin');
     expect(file).toMatchObject({ status: 'completed', received: size, size });
@@ -172,6 +221,7 @@ try {
     const savedPath = JSON.parse(await readFile(record, 'utf8'));
     expect(await readFile(savedPath)).toEqual(Buffer.alloc(262144, 42));
     await verifyNoLink(page, card);
+    requests.length = 0;
     await page.getByRole('button', { name: '浏览器', exact: true }).click();
     await child.getByRole('link', { name: 'HTTP file' }).click();
     await page.getByRole('button', { name: '下载管理', exact: true }).click();
@@ -179,6 +229,8 @@ try {
     await expect(slow).toContainText('已阻止不安全的下载');
     await verifyCopy(page, slow, scenario, { state: 'pending' });
     await expect(slow).toContainText('已阻止不安全的下载');
+    expect(requests.length).toBeGreaterThan(0);
+    expect(requests.some(r => r.backend)).toBe(false);
     await slow.getByRole('button', { name: '保留', exact: true }).click();
     await expect(slow.getByRole('progressbar')).not.toHaveAttribute('value', '0');
     await slow.getByRole('button', { name: '暂停', exact: true }).click();
@@ -190,6 +242,7 @@ try {
     await expect(slow).toContainText('下载中');
     await page.screenshot({ path: fileURLToPath(new URL(`windows-${scenario}-progress.png`, output)) });
     await expect(slow).toContainText('已完成');
+    verifyBackend(expect);
     await verifyCopy(page, slow, scenario, { state: 'completed' });
     const snapshots = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('browser_downloads'));
     expect(JSON.stringify(snapshots)).not.toContain('part=');
@@ -217,6 +270,8 @@ try {
     await expect(pending).toHaveCount(0);
     const remaining = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('browser_downloads'));
     expect(remaining.some(task => task.awaitingConfirmation)).toBe(false);
+    await verifyFallback(page, child, enlarged);
+    if (!enlarged) await verifyPendingRemoval(page, child);
     await verifyDismissedTab(page, child, scenario);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   }
