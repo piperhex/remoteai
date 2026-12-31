@@ -23,7 +23,7 @@ final class EditorCaret {
     }
 
     static EditorCaret remember(AccessibilityNodeInfo field, FieldEdit edit) {
-        if (!atStart(field)) return null;
+        if (!at(field, 0)) return null;
         try {
             return new EditorCaret(field.getPackageName().toString(), EditorFocus.sourceOf(field),
                     fingerprint(edit.value), edit.caret);
@@ -34,7 +34,7 @@ final class EditorCaret {
     }
 
     int continuingOffset(AccessibilityNodeInfo field, String value) {
-        if (!packageName.equals(field.getPackageName()) || !atStart(field)) return -1;
+        if (!packageName.equals(field.getPackageName()) || !at(field, 0)) return -1;
         if (SystemClock.elapsedRealtime() - created > MAX_AGE_MS) return -1;
         try {
             if (source != EditorFocus.sourceOf(field)) return -1;
@@ -45,8 +45,8 @@ final class EditorCaret {
         return -1;
     }
 
-    private static boolean atStart(AccessibilityNodeInfo field) {
-        return field.getTextSelectionStart() == 0 && field.getTextSelectionEnd() == 0;
+    static boolean at(AccessibilityNodeInfo field, int offset) {
+        return field.getTextSelectionStart() == offset && field.getTextSelectionEnd() == offset;
     }
 
     private static byte[] fingerprint(String value) throws NoSuchAlgorithmException {

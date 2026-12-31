@@ -330,9 +330,20 @@ pub enum Request {
 pub enum Reply {
     State(State),
     Apps(Page),
-    Upload { upload: Uuid },
+    Upload {
+        upload: Uuid,
+    },
     Tab(Tab),
-    Viewer { binding: Uuid },
-    Media { data: String },
+    Viewer {
+        binding: Uuid,
+    },
+    Media {
+        data: String,
+    },
+    /// Existing viewers ignore the input response. Confirmed edits retain the empty reply.
+    #[serde(rename_all = "camelCase")]
+    Input {
+        edit_unconfirmed: bool,
+    },
     Done,
 }

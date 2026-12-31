@@ -20,13 +20,23 @@ import java.nio.charset.StandardCharsets;
 /** Edits stay on the requested display. Never export existing text or access either clipboard. */
 final class ComputerInput {
     private static final int MAX_COMMIT_BYTES = 4096;
-    private static final int EDIT_WAIT_MS = 150;
-    private static final int EDIT_POLL_MS = 10;
+    // Leave room for focus discovery and Binder calls within the host's five-second reply timeout.
+    private static final int EDIT_WAIT_MS = 1500;
+    private static final int INITIAL_POLL_MS = 10;
+    private static final int MAX_POLL_MS = 50;
     private static final String CONTINUATION = ":";
     private final Display display;
     private final String packageName;
     private final PackageManager packages;
     private EditorCaret previousCaret;
+
+    private enum Outcome {
+        REJECTED('0'), CONFIRMED('1'), UNKNOWN('?');
+
+        final int code;
+
+        Outcome(int code) { this.code = code; }
+    }
 
     private ComputerInput(Display display, String packageName, PackageManager packages) {
         this.display = display;
@@ -48,9 +58,9 @@ final class ComputerInput {
                 else editor.previousCaret = null;
                 byte[] bytes = Base64.decode(line, Base64.NO_WRAP);
                 if (bytes.length == 0 || bytes.length > MAX_COMMIT_BYTES) return;
-                boolean done = editor.commit(callbacks.getLooper(), new String(bytes, StandardCharsets.UTF_8));
-                if (!done) editor.previousCaret = null;
-                System.out.write(done ? '1' : '0');
+                Outcome outcome = editor.commit(callbacks.getLooper(), new String(bytes, StandardCharsets.UTF_8));
+                if (outcome != Outcome.CONFIRMED) editor.previousCaret = null;
+                System.out.write(outcome.code);
                 System.out.flush();
             }
         } finally {
@@ -60,7 +70,7 @@ final class ComputerInput {
 
     // Android allows a single automation connection. Release it between edits, even when no
     // field accepts input, and leave the user's accessibility services running throughout.
-    private boolean commit(Looper looper, String text) throws Exception {
+    private Outcome commit(Looper looper, String text) throws Exception {
         Object connection = Class.forName("android.app.UiAutomationConnection").getConstructor().newInstance();
         UiAutomation ui = UiAutomation.class.getConstructor(Looper.class,
                 Class.forName("android.app.IUiAutomationConnection")).newInstance(looper, connection);
@@ -74,7 +84,7 @@ final class ComputerInput {
             ui.setServiceInfo(info);
             EditorFocus focus = new EditorFocus(ui, display.getDisplayId(), packageName, packages);
             AccessibilityNodeInfo field = focus.find();
-            return field != null && insert(focus, field, text);
+            return field == null ? Outcome.REJECTED : insert(focus, field, text);
         } finally {
             UiAutomation.class.getMethod("disconnect").invoke(ui);
         }
@@ -92,20 +102,20 @@ final class ComputerInput {
         return field.isShowingHintText() || value == null ? "" : value.toString();
     }
 
-    private boolean insert(EditorFocus focus, AccessibilityNodeInfo field, String text) {
-        if (!acceptsInput(focus, field)) return false;
+    private Outcome insert(EditorFocus focus, AccessibilityNodeInfo field, String text) {
+        if (!acceptsInput(focus, field)) return Outcome.REJECTED;
         String before = contents(field);
         int offset = previousCaret == null ? -1 : previousCaret.continuingOffset(field, before);
         previousCaret = null;
         int start = offset >= 0 ? offset : field.getTextSelectionStart();
         int end = offset >= 0 ? offset : field.getTextSelectionEnd();
         FieldEdit edit = FieldEdit.insert(before, start, end, text);
-        if (edit == null || !edit.allowed(field.getInputType(), field.getMaxTextLength())) return false;
-        if (edit.caret != edit.value.length() && !canSelect(field)) return false;
+        if (edit == null || !edit.allowed(field.getInputType(), field.getMaxTextLength())) return Outcome.REJECTED;
+        if (edit.caret != edit.value.length() && !canSelect(field)) return Outcome.REJECTED;
         Bundle change = new Bundle();
         change.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, edit.value);
-        if (!field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, change)) return false;
-        return restoreCaret(focus, field, before, edit);
+        if (!field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, change)) return Outcome.REJECTED;
+        return confirm(focus, field, before, edit);
     }
 
     private static boolean canSelect(AccessibilityNodeInfo field) {
@@ -114,27 +124,29 @@ final class ComputerInput {
 
     // Web editors can apply SET_TEXT asynchronously and reset the caret to the beginning.
     // Only poll the same field, never resend the text or move the caret in a different value.
-    private boolean restoreCaret(EditorFocus focus, AccessibilityNodeInfo field, String before, FieldEdit edit) {
-        boolean appended = edit.caret == edit.value.length();
+    private Outcome confirm(EditorFocus focus, AccessibilityNodeInfo field, String before, FieldEdit edit) {
         long deadline = SystemClock.uptimeMillis() + EDIT_WAIT_MS;
+        int delay = INITIAL_POLL_MS;
         while (acceptsInput(focus, field)) {
             String current = contents(field);
-            if (edit.value.equals(current)) {
-                if (field.getTextSelectionStart() == edit.caret && field.getTextSelectionEnd() == edit.caret) {
-                    return true;
-                }
-                // Some providers only expose SET_SELECTION once the field contains text.
-                if (!canSelect(field) || !setCaret(field, edit.caret)) return appended;
-                if (acceptsInput(focus, field) && edit.value.equals(contents(field))) {
-                    previousCaret = EditorCaret.remember(field, edit);
-                }
-                return true;
-            }
-            if (!before.equals(current) || SystemClock.uptimeMillis() >= deadline) break;
-            SystemClock.sleep(EDIT_POLL_MS);
+            if (edit.value.equals(current)) return restoreCaret(focus, field, edit);
+            long remaining = deadline - SystemClock.uptimeMillis();
+            if (!before.equals(current) || remaining <= 0) break;
+            SystemClock.sleep(Math.min(delay, remaining));
+            delay = Math.min(delay * 2, MAX_POLL_MS);
         }
-        // An accepted append can close a search field or trigger formatting in the app.
-        return appended;
+        // A timeout, closed search field or reformatted value cannot establish a new insertion point.
+        return Outcome.UNKNOWN;
+    }
+
+    private Outcome restoreCaret(EditorFocus focus, AccessibilityNodeInfo field, FieldEdit edit) {
+        if (EditorCaret.at(field, edit.caret)) return Outcome.CONFIRMED;
+        // Some providers only expose SET_SELECTION once the field contains text.
+        if (!canSelect(field) || !setCaret(field, edit.caret)) return Outcome.UNKNOWN;
+        if (!acceptsInput(focus, field) || !edit.value.equals(contents(field))) return Outcome.UNKNOWN;
+        if (EditorCaret.at(field, edit.caret)) return Outcome.CONFIRMED;
+        previousCaret = EditorCaret.remember(field, edit);
+        return previousCaret != null ? Outcome.CONFIRMED : Outcome.UNKNOWN;
     }
 
     private static boolean setCaret(AccessibilityNodeInfo field, int caret) {

@@ -1,7 +1,7 @@
 use crate::adb::Process;
 use crate::control::{self, Controls, RESET_VIDEO};
-use crate::editor::Editor;
-use crate::model::{App, Config, Device, Error, Input, Reader, Result, Tab};
+use crate::editor::{EditOutcome, Editor};
+use crate::model::{App, Config, Device, Error, Input, Reader, Reply, Result, Tab};
 use crate::server::Server;
 use crate::stream::Stream;
 use parking_lot::Mutex;
@@ -60,10 +60,16 @@ impl Running {
         }
         let editor = self.editor.as_mut().ok_or(Error::InputUnavailable)?;
         match editor.commit(text, sequence) {
-            Ok(true) => Ok(()),
-            Ok(false) => Err(Error::InputUnavailable),
+            Ok(EditOutcome::Confirmed) => Ok(()),
+            Ok(EditOutcome::Rejected) => Err(Error::InputUnavailable),
+            Ok(EditOutcome::Unknown) => {
+                // A late reply belongs to this stream only. A new worker must not bypass the
+                // focus barrier, even when the viewer queued more text before the timeout.
+                self.editor = None;
+                self.controls.require_refocus();
+                Ok(())
+            }
             Err(error) => {
-                // Never reuse a stream with an uncertain reply, or retry a possibly completed edit.
                 self.editor = None;
                 Err(error)
             }
@@ -191,7 +197,7 @@ impl Session {
         binding: Uuid,
         remote_owner: Option<&str>,
         batch: (u64, &[Input]),
-    ) -> Result<()> {
+    ) -> Result<Reply> {
         let mut guard = self.live.lock();
         let running = guard.as_mut().ok_or(Error::Disconnected)?;
         // Serialize the owner/lease check with both reattachment and the control write.
@@ -207,7 +213,7 @@ impl Session {
             }
             running.commit(&self.app.package, text, batch.0)?;
         }
-        Ok(())
+        Ok(running.controls.reply(batch.1))
     }
 
     pub(crate) fn resize(&self, width: u16, height: u16, fit: bool) -> Result<()> {

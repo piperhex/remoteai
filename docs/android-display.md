@@ -31,6 +31,8 @@ Save your work before choosing **Apply and restart**. Only the selected app's di
 Click a text field and compose on the computer. The phone's keyboard settings and clipboard stay unchanged.
 
 Each edit is limited to 4096 UTF-8 bytes and is never retried automatically, even if the reply is slow.
+If the input status is unknown, check the text on the phone display and click the field again
+before typing. Pending text is discarded so it cannot overwrite a delayed edit.
 The helper checks the display, window, app and keyboard focus. It leaves text unchanged if more than one
 editor could receive it. A separate system search app must belong to the same Settings task on that
 display. Use the phone keyboard for passwords or when Android cannot confirm the target.

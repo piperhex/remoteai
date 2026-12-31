@@ -151,6 +151,34 @@ it.each(refusals)('recovers from %s, coalesces consecutive edits and never retri
   queue.stop();
 });
 
+it('shows an unconfirmed edit once and preserves controls and fresh input after a tap', async () => {
+  const requests: DisplayRequest[] = [];
+  const client = androidClient((async (request: DisplayRequest) => {
+    requests.push(request);
+    return requests.length === 1 ? { editUnconfirmed: true } : null;
+  }) as AndroidClient['call']);
+  const fail = vi.fn();
+  const notice = vi.fn();
+  const queue = new InputQueue(client, { id: 'display', binding: 'view' }, fail, notice);
+  queue.send({ kind: 'commit', text: 'first' });
+  queue.send({ kind: 'commit', text: 'queued' });
+  queue.back();
+  queue.send({ kind: 'commit', text: 'still queued' });
+  const point = { x: 10, y: 10, width: 100, height: 100 };
+  queue.send({ kind: 'touch', action: 0, ...point });
+  queue.send({ kind: 'touch', action: 1, ...point });
+  queue.send({ kind: 'commit', text: 'new field' });
+  await vi.waitFor(() => expect(notice.mock.calls).toEqual([['editUnconfirmed'], []]));
+  expect(fail).not.toHaveBeenCalled();
+  expect(requests).toMatchObject([
+    { sequence: 1, events: [{ kind: 'commit', text: 'first' }] },
+    { sequence: 2, events: [{ kind: 'key', down: true }, { kind: 'key', down: false },
+      { kind: 'touch', action: 0 }, { kind: 'touch', action: 1 }] },
+    { sequence: 3, events: [{ kind: 'commit', text: 'new field' }] },
+  ]);
+  queue.stop();
+});
+
 it('finishes composing only in the active input surface and drops late composition on transfer', async () => {
   const { ime, canvas, calls, attach, start, compose } = fixture();
   try {

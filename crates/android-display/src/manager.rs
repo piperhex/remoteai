@@ -342,9 +342,11 @@ impl Manager {
                 binding,
                 sequence,
                 events,
-            } => self
-                .find(id)?
-                .input(binding, remote_owner, (sequence, &events))?,
+            } => {
+                return self
+                    .find(id)?
+                    .input(binding, remote_owner, (sequence, &events))
+            }
             Request::Read { reader } => {
                 return Ok(Reply::Media {
                     data: STANDARD.encode(self.read(reader)?),

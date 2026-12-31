@@ -45,11 +45,11 @@ function fixture(nativeMedia?: NativeMediaSession, retry?: DesktopDirectRetry) {
     ...(request.directUpgrade?.action === 'start' ? { sdp: 'offer' } : {}),
     ...(request.directUpgrade?.action === 'commit' ? { committed: true } : {}),
   }));
-  const activate = vi.fn();
-  const upgrade = new DesktopDirectUpgrade({ createPeer, signal, activate, nativeMedia, retry,
+  const activate = vi.fn(), watch = vi.fn(() => vi.fn());
+  const upgrade = new DesktopDirectUpgrade({ createPeer, signal, watch, activate, nativeMedia, retry,
     iceServers: [{ urls: ['stun:stun.test', 'turn:relay.test'], username: 'private', credential: 'secret' },
       ...(nativeMedia ? [{ ...nativeMedia.endpoint, nativeMedia: true }] : [])] });
-  return { peers, createPeer, signal, activate, upgrade };
+  return { peers, createPeer, signal, watch, activate, upgrade };
 }
 afterEach(() => vi.useRealTimers());
 
@@ -57,6 +57,7 @@ it('waits for a decoded direct route without sending periodic empty signaling re
   const f = fixture();
   f.upgrade.update({ connection: 'relay' });
   await vi.advanceTimersByTimeAsync(15_000);
+  expect(f.watch).toHaveBeenCalledOnce();
   expect(f.signal.mock.calls.map(([body]) => body.directUpgrade?.action)).toEqual(['start', 'signal']);
   expect(f.signal.mock.calls[1][0].answer).toBe('answer');
   f.peers[0].emit('icecandidate', { candidate: { toJSON: () => ({ candidate: 'direct' }) } });
