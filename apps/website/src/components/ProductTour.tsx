@@ -30,7 +30,15 @@ function useTourPlayer(standalone: boolean) {
   }
 
   useEffect(() => {
-    setCover(Boolean(video.current?.paused && !video.current.currentTime));
+    const player = video.current;
+    if (!player) return;
+    // WebKit can leave every track disabled on a silent video. Set the initial
+    // choice once so later seeks and replays respect the viewer's controls.
+    const initial = player.querySelector<HTMLTrackElement>('track[default]');
+    if (initial && !player.currentTime && !Array.from(player.textTracks).some(track => track.mode === 'showing')) {
+      initial.track.mode = 'showing';
+    }
+    setCover(player.paused && !player.currentTime);
     if (!standalone) return;
     const seek = () => {
       const time = new URLSearchParams(window.location.search).get('t');

@@ -64,6 +64,35 @@ test('the four local caption tracks follow the page language and WebM works inde
   await checkPlayback(page, 0, 'ja');
 });
 
+test('a silent tour starts with captions and remembers changes across chapter jumps', async ({ page }) => {
+  // Simulate a browser that leaves even the default track disabled before hydration.
+  await page.addInitScript(() => {
+    document.addEventListener('readystatechange', () => {
+      if (document.readyState !== 'interactive') return;
+      const player = document.querySelector('video');
+      if (player) for (const track of player.textTracks) track.mode = 'disabled';
+    });
+  });
+  await page.goto('en/demo/');
+  await page.locator('.tour-play').click();
+  await checkPlayback(page, 0, 'en');
+  const player = page.locator('video');
+  await player.evaluate((video: HTMLVideoElement) => {
+    for (const track of video.textTracks) track.mode = track.language === 'ja' ? 'showing' : 'disabled';
+    video.pause();
+  });
+  await page.locator('.chapters a').nth(1).click();
+  await checkPlayback(page, 8, 'ja');
+  await player.evaluate((video: HTMLVideoElement) => {
+    for (const track of video.textTracks) track.mode = 'disabled';
+    video.pause();
+  });
+  await page.locator('.chapters a').nth(2).click();
+  await expect(page.locator('.chapters [aria-current="time"]')).toHaveAttribute('href', `${basePath}en/demo/?t=17`);
+  expect(await player.evaluate((video: HTMLVideoElement) =>
+    Array.from(video.textTracks).every(track => track.mode === 'disabled'))).toBe(true);
+});
+
 test('seeking to an exact cut shows only the new caption', async ({ page }) => {
   await page.goto('demo/?t=0');
   await checkPlayback(page, 0, 'zh-CN');
