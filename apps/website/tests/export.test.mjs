@@ -72,6 +72,16 @@ test('English and Russian pages never fall back to Chinese text', () => {
   }
 });
 
+test('preloads the guide module only on pages that use the interactive manual', () => {
+  const manifest = JSON.parse(readFileSync(resolve(dist, '.vite/manifest.json'), 'utf8'));
+  const chunk = manifest['src/pages/Guide.tsx'];
+  assert.ok(chunk.isDynamicEntry);
+  const tag = `<link rel="modulepreload" crossorigin href="${basePath}${chunk.file}">`;
+  for (const { url, html } of htmlFiles) {
+    assert.equal(html.includes(tag), pageLanguage(url).path.startsWith('guide/'), url);
+  }
+});
+
 test('the language switch links every page to the same page in the other languages', () => {
   for (const { url, html } of htmlFiles) {
     const { language, path } = pageLanguage(url);

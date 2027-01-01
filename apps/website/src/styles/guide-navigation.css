@@ -15,8 +15,29 @@
   color: inherit;
   border: 0;
 }
-.guide-navigation .guide-toggle {
+.guide-menu {
   display: none;
+}
+.guide-toggle {
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  gap: 10px;
+  font-weight: 600;
+  list-style: none;
+}
+.guide-toggle::-webkit-details-marker {
+  display: none;
+}
+.guide-toggle svg:last-child {
+  margin-left: auto;
+}
+.guide-menu[open] .guide-toggle svg:last-child {
+  transform: rotate(180deg);
+}
+.guide-search input:disabled, .guide-example button:disabled {
+  opacity: 0.6;
+  cursor: wait;
 }
 .guide-index, .guide-group a {
   display: flex;
@@ -113,22 +134,18 @@
     border: 0;
     width: 100%;
   }
-  .guide-navigation .guide-toggle {
-    justify-content: flex-start;
-    width: 100%;
-    gap: 10px;
-    font-weight: 600;
+  .guide-menu {
+    display: block;
+  }
+  .guide-menu:not([open]) + #guide-list {
+    display: none;
+  }
+  .guide-toggle {
     border: 1px solid var(--line);
     border-radius: 10px;
     background: var(--surface-raised);
     height: 46px;
     padding: 0 14px;
-  }
-  .guide-toggle svg:last-child {
-    margin-left: auto;
-  }
-  .guide-toggle[aria-expanded=true] svg:last-child {
-    transform: rotate(180deg);
   }
   #guide-list {
     padding-block: 16px;
@@ -139,14 +156,6 @@
   }
   .guide-group a {
     padding-block: 11px;
-  }
-}
-@media (max-width: 920px) and (scripting: enabled) {
-  .guide-navigation .guide-toggle {
-    display: flex;
-  }
-  .guide-toggle[aria-expanded=false] + #guide-list {
-    display: none;
   }
 }
 @media (scripting: none) {

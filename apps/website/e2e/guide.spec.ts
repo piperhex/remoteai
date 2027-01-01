@@ -98,13 +98,13 @@ test('phone readers can open the guide, search and view each check in order', as
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(guide + 'mobile/');
   const menu = page.locator('.guide-toggle');
-  await expect(menu).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('#guide-list')).toBeHidden();
   await menu.click();
   await expect(page.getByRole('searchbox')).toBeVisible();
   await page.getByRole('searchbox').fill('验证当前项目');
   await page.locator('#guide-results a').first().click();
   await expect(page).toHaveURL(/\/guide\/checks\/$/);
-  await expect(menu).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('#guide-list')).toBeHidden();
   const pictures = page.locator('#step-2 .screenshot');
   const [first, second] = await pictures.evaluateAll(items => items.map(item => item.getBoundingClientRect()));
   expect(second.top).toBeGreaterThan(first.bottom);
@@ -116,12 +116,56 @@ test('phone readers can open the guide, search and view each check in order', as
   await expect(page).toHaveURL(/\/guide\/feedback\/$/);
 });
 
+test('a phone tap works before scripts arrive and the open guide survives hydration', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  let resume!: () => void;
+  const loading = new Promise<void>(resolve => { resume = resolve; });
+  await page.route('**/assets/*.js', async route => {
+    await loading;
+    await route.continue();
+  });
+  try {
+    await page.goto(guide, { waitUntil: 'commit' });
+    await page.locator('.guide-toggle').click();
+    await expect(page.locator('#guide-results a').first()).toBeVisible();
+    await expect(page.getByRole('searchbox')).toBeDisabled();
+  } finally {
+    resume();
+  }
+  await expect(page.getByRole('searchbox')).toBeEnabled();
+  await page.getByRole('searchbox').fill('Office PC');
+  await expect(page.locator('#guide-results a')).toHaveCount(1);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(page.locator('.guide-toggle')).toBeHidden();
+  await expect(page.getByRole('searchbox')).toHaveValue('Office PC');
+  await page.setViewportSize({ width: 375, height: 812 });
+  await expect(page.locator('#guide-list')).toBeHidden();
+});
+
+test('without scripts desktop readers can tab to a chapter and open it', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, javaScriptEnabled: false,
+    viewport: { width: 1280, height: 900 } });
+  try {
+    const page = await context.newPage();
+    await page.goto(guide);
+    await expect(page.locator('.guide-toggle')).toBeHidden();
+    await page.locator('.guide-index').focus();
+    await page.keyboard.press('Tab');
+    await expect(page.locator('#guide-results a').first()).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/\/guide\/install\/$/);
+  } finally {
+    await context.close();
+  }
+});
+
 test('without scripts the phone guide retains navigation, steps, sample text and full-size image links',
   async ({ browser, baseURL }) => {
     const context = await browser.newContext({ baseURL, javaScriptEnabled: false,
       viewport: { width: 375, height: 812 } });
     const page = await context.newPage();
     await page.goto(guide);
+    await page.locator('.guide-toggle').click();
     await page.locator('#guide-results a[href$="/guide/send/"]').click();
     await expect(page.locator('h1')).toHaveText('设置权限并发送任务');
     await expect(page.locator('.guide-step')).toHaveCount(2);

@@ -6,11 +6,13 @@ import type { Language } from '@remoteai/i18n/website-content/types';
 import { chapterDemo, guideChapters, type GuideChapter } from '../lib/guide';
 import { href, LINKS } from '../lib/site';
 import { GuideFigures } from './GuideFigures';
+import { useGuideReady } from './useGuideReady';
 
 type ChapterProps = { language: Language; chapter: GuideChapter };
 
 function SampleTask({ language }: { language: Language }) {
   const t = clientGuide(language);
+  const ready = useGuideReady();
   const [status, setStatus] = useState<'copy' | 'copied' | 'manualCopy'>('copy');
   async function copyTask() {
     try {
@@ -24,7 +26,7 @@ function SampleTask({ language }: { language: Language }) {
     <aside className="guide-example">
       <div>
         <strong>{t.example}</strong>
-        <button onClick={copyTask} type="button" aria-live="polite">
+        <button onClick={copyTask} type="button" disabled={!ready} aria-live="polite">
           {status === 'copied' ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
           {t[status]}
         </button>
