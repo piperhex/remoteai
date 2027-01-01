@@ -11,6 +11,7 @@ test("account credits column refreshes with usage and fits wide and narrow table
   await page.goto("/");
   await page.getByRole("button", { name: "账户管理", exact: true }).click();
   const refresh = page.getByRole("button", { name: "刷新额度", exact: true });
+  await expect(page.getByRole("columnheader").filter({ has: refresh })).toHaveText("额度点数");
   const balances = page.locator(".account-credits");
   await expect(balances.first()).toHaveText("62,500");
   await expect(balances.nth(1)).toHaveText("0");
