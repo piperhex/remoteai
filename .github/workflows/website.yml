@@ -33,7 +33,7 @@ permissions:
 
 concurrency:
   group: website-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   WEBSITE_URL: ${{ vars.WEBSITE_URL || 'https://remoteai.piperhex.com/' }}
