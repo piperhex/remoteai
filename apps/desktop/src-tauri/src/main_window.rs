@@ -15,6 +15,9 @@ use tauri::{
 
 use crate::models::AppSettings;
 
+#[cfg(windows)]
+mod input_recovery;
+
 const STATE_FILE_NAME: &str = "main-window-state.json";
 #[cfg(not(target_os = "macos"))]
 const DEFAULT_HEIGHT: f64 = 760.0;
@@ -102,8 +105,13 @@ pub(crate) fn restore_or_set_default<R: Runtime>(app: &App<R>) -> tauri::Result<
         return Ok(());
     };
 
-    #[cfg(target_os = "windows")]
-    window.set_decorations(false)?;
+    #[cfg(windows)]
+    {
+        window.set_decorations(false)?;
+        if let Err(error) = input_recovery::install(window.hwnd()?.0) {
+            eprintln!("Could not watch main window input: {error}");
+        }
+    }
 
     #[cfg(target_os = "macos")]
     let restored: Option<MainWindowState> = None;
