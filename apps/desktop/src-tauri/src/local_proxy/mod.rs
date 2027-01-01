@@ -42,6 +42,7 @@ mod gui_routing;
 pub(crate) mod gui_runtime;
 pub(crate) mod gui_speed;
 pub(crate) mod gui_system_prompts;
+mod history_cache;
 pub(crate) mod history_cleanup;
 pub(crate) mod history_persistence;
 mod history_writer;
@@ -189,6 +190,7 @@ mod tests {
     mod image_upload_http;
     include!("tests/history.rs");
     include!("tests/history_queue.rs");
+    include!("tests/history_residency.rs");
     include!("tests/history_cleanup.rs");
     include!("tests/history_queue_stress.rs");
     include!("tests/history_queue_responsiveness.rs");

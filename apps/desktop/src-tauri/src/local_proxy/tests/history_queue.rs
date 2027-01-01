@@ -20,6 +20,8 @@ impl HistoryQueueFixture {
         );
         history_persistence::TEST_WRITER
             .with(|current| *current.borrow_mut() = Some(writer.clone()));
+        history_persistence::TEST_STORE
+            .with(|current| *current.borrow_mut() = Some(store.clone()));
         Self {
             directory,
             store,
@@ -64,6 +66,7 @@ impl Drop for HistoryQueueFixture {
     fn drop(&mut self) {
         self.writer.close(Duration::from_secs(20)).unwrap();
         history_persistence::TEST_WRITER.with(|current| *current.borrow_mut() = None);
+        history_persistence::TEST_STORE.with(|current| *current.borrow_mut() = None);
         proxy_sessions().lock().unwrap().remove(&self.id);
     }
 }
@@ -134,7 +137,7 @@ fn history_queue_first_chunk_and_durability_are_measured_separately_under_sqlite
             let durable = started.elapsed();
             release.join().unwrap();
             let saved = fixture.store.requests(&fixture.id).unwrap().remove(0);
-            assert_eq!(saved.response.as_deref(), Some("hello"));
+            assert_eq!(saved.response.as_deref().unwrap(), "hello");
             assert_eq!(saved.status_code, Some(200));
             assert_eq!(saved.http.unwrap().path, "/v1/responses");
             assert!(saved.first_response_time_ms.is_some() && saved.first_token_time_ms.is_some());
@@ -188,7 +191,11 @@ fn history_queue_retention_never_evicts_unpersisted_or_live_requests() {
     );
     blocker.execute_batch("COMMIT").unwrap();
     fixture.writer.flush(Duration::from_secs(20)).unwrap();
-    for _ in 0..100 {
+    // A durable oldest request can be evicted without waiting on unrelated writes.
+    let connection = fixture.store.connection.lock().unwrap();
+    drop(fixture.begin().unwrap());
+    drop(connection);
+    for _ in 1..100 {
         drop(fixture.begin().unwrap());
     }
     fixture.writer.flush(Duration::from_secs(20)).unwrap();
@@ -242,7 +249,7 @@ fn history_queue_delayed_first_token_cannot_revert_final_state_or_resurrect_remo
     let saved = fixture.store.requests(&fixture.id).unwrap().remove(0);
     assert!(saved.response_time_ms.is_some());
     assert_eq!(saved.usage.unwrap().total_tokens, Some(42));
-    assert_eq!(saved.response.as_deref(), Some("hello"));
+    assert_eq!(saved.response.as_deref().unwrap(), "hello");
     // There is no production clear-history API. Simulate an atomic clear under
     // the same store serialization guard, with an already queued invalidation.
     let connection = fixture.store.connection.lock().unwrap();

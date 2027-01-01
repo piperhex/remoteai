@@ -66,10 +66,16 @@ fn history_queue_concurrent_streams_keep_final_history_when_database_and_queue_a
     let mut saved_count = 0;
     for id in &ids {
         let saved = reopened.requests(id).unwrap();
+        // A producer that starts after saturation can have no admitted requests.
+        if saved.is_empty() {
+            assert!(!proxy_sessions().lock().unwrap().contains_key(id));
+            continue;
+        }
+        assert_eq!(history_retained_body_bytes(id), 0);
         saved_count += saved.len();
         for (index, request) in saved.iter().enumerate() {
             assert_eq!(request.id, saved.len() as u64 - index as u64);
-            assert_eq!(request.response.as_deref(), Some("hello"));
+            assert_eq!(request.response.as_deref().unwrap(), "hello");
             assert!(request.first_token_time_ms.is_some() && request.response_time_ms.is_some());
             assert!(!request.interrupted);
         }

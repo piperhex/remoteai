@@ -98,19 +98,38 @@ impl ProxyHistoryStore {
                 .connection
                 .lock()
                 .map_err(|_| ProxyHistoryError::Lock)?;
-            let mut statement = connection.prepare(
-                "SELECT CASE WHEN ?4 THEN json_remove(content,'$.conversation','$.response')
-                         ELSE content END, interrupted
-                 FROM requests WHERE session_id = ?1 AND (?3 OR deleted = 0)
-                   AND (?5 IS NULL OR request_id = ?5)
-                 ORDER BY request_id DESC LIMIT ?2",
-            )?;
-            let rows = statement.query_map(
-                params![session_id, PROXY_SESSION_REQUEST_KEEP_ROWS as u64, include_deleted,
-                    matches!(view, ProxyHistoryView::Summary), view.request_id()],
-                |row| Ok((row.get::<_, String>(0)?, row.get::<_, bool>(1)?)),
-            )?;
-            rows.collect::<Result<Vec<_>, _>>()?
+            let read =
+                |row: &rusqlite::Row<'_>| Ok((row.get::<_, String>(0)?, row.get::<_, bool>(1)?));
+            if let Some(id) = view.request_id() {
+                // An optional-ID OR predicate prevents SQLite from using the full primary key.
+                connection
+                    .query_row(
+                        "SELECT content, interrupted FROM requests
+                         WHERE session_id=?1 AND request_id=?2 AND (?3 OR deleted=0)",
+                        params![session_id, id, include_deleted],
+                        read,
+                    )
+                    .optional()?
+                    .into_iter()
+                    .collect::<Vec<_>>()
+            } else {
+                let mut statement = connection.prepare(
+                    "SELECT CASE WHEN ?4 THEN json_remove(content,'$.conversation','$.response')
+                             ELSE content END, interrupted
+                     FROM requests WHERE session_id=?1 AND (?3 OR deleted=0)
+                     ORDER BY request_id DESC LIMIT ?2",
+                )?;
+                let rows = statement.query_map(
+                    params![
+                        session_id,
+                        PROXY_SESSION_REQUEST_KEEP_ROWS as u64,
+                        include_deleted,
+                        matches!(view, ProxyHistoryView::Summary)
+                    ],
+                    read,
+                )?;
+                rows.collect::<Result<Vec<_>, _>>()?
+            }
         };
         rows.into_iter()
             .map(|(content, interrupted)| {
@@ -133,8 +152,14 @@ impl ProxyHistoryStore {
             .connection
             .lock()
             .map_err(|_| ProxyHistoryError::Lock)?;
-        if let Some(snapshot) = snapshot()? {
+        if let Some(mut snapshot) = snapshot()? {
+            if let Some(request) = &mut snapshot.request {
+                request.restore_for_write(&connection, &snapshot.session.id)?;
+            }
             write_proxy_history_snapshot(&mut connection, &snapshot, header_key)?;
+            if let Some(request) = &snapshot.request {
+                request.release_committed_bodies(&snapshot.session.id)?;
+            }
         }
         Ok(())
     }

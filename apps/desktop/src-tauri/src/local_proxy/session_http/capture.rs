@@ -85,12 +85,10 @@ impl Tracker {
             let Ok(mut sessions) = proxy_sessions().lock() else {
                 return;
             };
-            let Some(request) = sessions.get_mut(&self.session).and_then(|session| {
-                session
-                    .requests
-                    .iter_mut()
-                    .find(|item| item.id == self.request)
-            }) else {
+            let Some(request) = sessions
+                .get_mut(&self.session)
+                .and_then(|session| session.request_mut(self.request))
+            else {
                 return;
             };
             let (Some(headers), Some(http)) = (&mut request.header_details, &mut request.http)

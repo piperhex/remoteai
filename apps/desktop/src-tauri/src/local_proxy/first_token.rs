@@ -52,12 +52,10 @@ impl Read for FirstTokenReader {
 fn record(context: &ProxySessionFirstResponseContext) {
     let elapsed = context.started_at.elapsed().as_millis() as u64;
     if let Ok(mut sessions) = super::proxy_sessions().lock() {
-        if let Some(request) = sessions.get_mut(&context.session_id).and_then(|session| {
-            session
-                .requests
-                .iter_mut()
-                .find(|request| request.id == context.request_id)
-        }) {
+        if let Some(request) = sessions
+            .get_mut(&context.session_id)
+            .and_then(|session| session.request_mut(context.request_id))
+        {
             request.first_token_time_ms.get_or_insert(elapsed);
         }
     }

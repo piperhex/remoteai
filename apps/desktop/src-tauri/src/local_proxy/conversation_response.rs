@@ -269,15 +269,11 @@ fn record_conversation_response(
 ) {
     let response = capture.finish();
     if let Ok(mut sessions) = proxy_sessions().lock() {
-        if let Some(request) = sessions.get_mut(session_id).and_then(|session| {
-            session
-                .requests
-                .iter_mut()
-                .find(|request| request.id == request_id)
-        }) {
-            request.response = response.text;
-            request.output_attachments = response.attachments;
-            request.response_truncated = capture.truncated;
+        if let Some(request) = sessions
+            .get_mut(session_id)
+            .and_then(|session| session.request_mut(request_id))
+        {
+            request.replace_response(response, capture.truncated);
         }
     }
     persist_proxy_session(session_id, Some(request_id));

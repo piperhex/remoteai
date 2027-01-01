@@ -132,6 +132,7 @@ fn start_session_request(request: ProxySessionRequest<'_>, id: String) -> ProxyS
         request_id = session.request_count;
         session.requests.push_back(ProxySessionRequestState {
             id: request_id,
+            history: Default::default(),
             capacity_retry_at_ms: None,
             started_at: now,
             status_code: None,
@@ -140,7 +141,7 @@ fn start_session_request(request: ProxySessionRequest<'_>, id: String) -> ProxyS
             model,
             reasoning_effort,
             service_tier,
-            conversation: conversation.text,
+            conversation: conversation.text.map(Arc::new),
             input_attachments: conversation.attachments,
             response: None,
             output_attachments: Vec::new(),
@@ -201,12 +202,7 @@ fn update_proxy_session_target(
         if let Some(session) = sessions.get_mut(session_id) {
             session.provider = Some(provider.to_string());
             session.model = Some(model.to_string());
-            if let Some(request) = request_id.and_then(|request_id| {
-                session
-                    .requests
-                    .iter_mut()
-                    .find(|request| request.id == request_id)
-            }) {
+            if let Some(request) = request_id.and_then(|id| session.request_mut(id)) {
                 request.model = Some(model.to_string());
             }
             session.last_seen_at = unix_now();
@@ -280,12 +276,10 @@ fn update_proxy_session_request_usage(
         return;
     };
     if let Ok(mut sessions) = proxy_sessions().lock() {
-        if let Some(request) = sessions.get_mut(session_id).and_then(|session| {
-            session
-                .requests
-                .iter_mut()
-                .find(|request| request.id == request_id)
-        }) {
+        if let Some(request) = sessions
+            .get_mut(session_id)
+            .and_then(|session| session.request_mut(request_id))
+        {
             request.usage = Some(usage.clone());
         }
     }
@@ -298,12 +292,10 @@ fn record_proxy_session_first_response(
     first_response_time_ms: u64,
 ) {
     if let Ok(mut sessions) = proxy_sessions().lock() {
-        if let Some(request) = sessions.get_mut(session_id).and_then(|session| {
-            session
-                .requests
-                .iter_mut()
-                .find(|request| request.id == request_id)
-        }) {
+        if let Some(request) = sessions
+            .get_mut(session_id)
+            .and_then(|session| session.request_mut(request_id))
+        {
             request
                 .first_response_time_ms
                 .get_or_insert(first_response_time_ms);
@@ -325,11 +317,7 @@ fn finish_proxy_session_request(session_id: &str, request_id: u64, response_time
     if let Ok(mut sessions) = proxy_sessions().lock() {
         if let Some(session) = sessions.get_mut(session_id) {
             session.active_requests = session.active_requests.saturating_sub(1);
-            if let Some(request) = session
-                .requests
-                .iter_mut()
-                .find(|request| request.id == request_id)
-            {
+            if let Some(request) = session.request_mut(request_id) {
                 request.response_time_ms = Some(response_time_ms);
             }
             session.last_seen_at = unix_now();

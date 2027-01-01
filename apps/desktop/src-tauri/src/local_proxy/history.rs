@@ -111,9 +111,22 @@ impl ProxySessionState {
                 .requests
                 .iter()
                 .find(|request| request.id == id)
+                .filter(|request| !request.bodies_on_disk())
                 .map(|request| vec![request.clone()]),
             _ => None,
         }
+    }
+
+    fn pending_requests(&self, view: ProxyHistoryView) -> Vec<ProxySessionRequestState> {
+        self.requests
+            .iter()
+            .filter(|row| row.id > self.deleted_through && !row.is_durable())
+            .filter(|row| view.request_id().is_none_or(|id| row.id == id))
+            .map(|row| match view {
+                ProxyHistoryView::Summary => row.summary_snapshot(),
+                _ => row.clone(),
+            })
+            .collect()
     }
 
     fn metadata_snapshot(&self) -> Self {
@@ -144,6 +157,7 @@ impl ProxySessionRequestState {
     fn summary_snapshot(&self) -> Self {
         Self {
             id: self.id,
+            history: Default::default(),
             capacity_retry_at_ms: self.capacity_retry_at_ms,
             started_at: self.started_at,
             status_code: self.status_code,
@@ -171,19 +185,23 @@ fn proxy_history_requests(
     include_deleted: bool,
     view: ProxyHistoryView,
 ) -> Result<Vec<ProxySessionRequestState>, String> {
-    if !include_deleted && !matches!(view, ProxyHistoryView::Full) {
+    // Snapshot unsaved rows first. Otherwise a commit between the SQLite read and
+    // the registry lookup could release a body that the reader has not seen yet.
+    let pending = {
         let sessions = proxy_sessions()
             .lock()
             .map_err(|_| history_error_message(ProxyHistoryError::Lock))?;
-        if let Some(requests) = sessions
-            .get(session_id)
-            .and_then(|session| session.live_view(view))
-        {
-            return Ok(requests);
+        let Some(session) = sessions.get(session_id) else {
+            return Ok(Vec::new());
+        };
+        if !include_deleted {
+            if let Some(requests) = session.live_view(view) {
+                return Ok(requests);
+            }
         }
-    }
-    let stored = PROXY_HISTORY
-        .get()
+        session.pending_requests(view)
+    };
+    let stored = history_persistence::read_store()
         .map(|store| store.read_requests(session_id, include_deleted, view))
         .transpose()
         .map_err(history_error_message)?
@@ -192,6 +210,15 @@ fn proxy_history_requests(
         .into_iter()
         .map(|request| (request.id, request))
         .collect::<BTreeMap<_, _>>();
+    for mut request in pending {
+        if request.bodies_on_disk() {
+            let Some(saved) = requests.remove(&request.id) else {
+                continue;
+            };
+            request.restore_bodies(saved);
+        }
+        requests.insert(request.id, request);
+    }
     let sessions = proxy_sessions()
         .lock()
         .map_err(|_| history_error_message(ProxyHistoryError::Lock))?;
@@ -199,22 +226,9 @@ fn proxy_history_requests(
     let Some(session) = sessions.get(session_id) else {
         return Ok(Vec::new());
     };
-    requests.retain(|id, _| {
-        *id <= session.request_count && (include_deleted || *id > session.deleted_through)
-    });
-    for request in &session.requests {
-        if view.request_id().is_some_and(|id| id != request.id) {
-            continue;
-        }
-        if include_deleted || request.id > session.deleted_through {
-            let snapshot = if matches!(view, ProxyHistoryView::Summary) {
-                request.summary_snapshot()
-            } else {
-                request.clone()
-            };
-            requests.insert(request.id, snapshot);
-        }
-    }
+    let (count, deleted) = (session.request_count, session.deleted_through);
+    drop(sessions);
+    requests.retain(|id, _| *id <= count && (include_deleted || *id > deleted));
     Ok(requests
         .into_values()
         .rev()

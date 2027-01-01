@@ -40,6 +40,8 @@ struct GuiSessionContext {
 struct ProxySessionRequestState {
     id: u64,
     #[serde(skip)]
+    history: history_cache::RequestHistory,
+    #[serde(skip)]
     capacity_retry_at_ms: Option<u64>,
     started_at: u64,
     #[serde(default)]
@@ -52,8 +54,9 @@ struct ProxySessionRequestState {
     model: Option<String>,
     reasoning_effort: Option<String>,
     service_tier: Option<ProxyServiceTier>,
-    conversation: Option<String>,
-    response: Option<String>,
+    // Snapshotting a large request under the registry lock must not copy the text.
+    conversation: Option<Arc<String>>,
+    response: Option<Arc<String>>,
     input_attachments: Vec<ProxyConversationAttachment>,
     output_attachments: Vec<ProxyConversationAttachment>,
     response_truncated: bool,

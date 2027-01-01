@@ -73,7 +73,7 @@ pub(super) fn record_response(guard: &ProxySessionRequestGuard, payload: &Upstre
     if let Ok(mut sessions) = proxy_sessions().lock() {
         if let Some(request) = sessions
             .get_mut(guard.session_id())
-            .and_then(|session| session.requests.iter_mut().find(|item| item.id == id))
+            .and_then(|session| session.request_mut(id))
         {
             request.status_code = Some(payload.status);
             if let Some(http) = &mut request.http {

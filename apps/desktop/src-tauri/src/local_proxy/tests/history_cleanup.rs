@@ -237,8 +237,8 @@ fn history_cleanup_migrates_v1_without_losing_old_rows() {
     for _ in 0..2 {
         let store = ProxyHistoryStore::open(&directory.0).unwrap();
         let saved = store.requests("original").unwrap();
-        assert_eq!(saved[0].conversation.as_deref(), Some("画一个太阳"));
-        assert_eq!(saved[0].response.as_deref(), Some("已生成 🌞"));
+        assert_eq!(saved[0].conversation.as_deref().unwrap(), "画一个太阳");
+        assert_eq!(saved[0].response.as_deref().unwrap(), "已生成 🌞");
     }
 }
 
@@ -307,8 +307,8 @@ fn history_views_only_return_the_selected_payload_and_support_legacy_callers() {
     assert_eq!(selected[0].id, 1);
     let displayed = proxy_session_request_view(&fixture.id, request).unwrap();
     assert_eq!(displayed.len(), 1);
-    assert_eq!(displayed[0].response, selected[0].response);
-    assert_eq!(displayed[0].conversation, selected[0].conversation);
+    assert_eq!(displayed[0].response.as_ref(), selected[0].response.as_deref());
+    assert_eq!(displayed[0].conversation.as_ref(), selected[0].conversation.as_deref());
     let legacy = list_proxy_session_requests_blocking(&fixture.id).unwrap();
     assert_eq!(legacy.len(), 2);
     assert!(legacy

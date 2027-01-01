@@ -10,6 +10,16 @@ pub(super) static SHUTTING_DOWN: AtomicBool = AtomicBool::new(false);
 #[cfg(test)]
 thread_local! {
     pub(super) static TEST_WRITER: std::cell::RefCell<Option<Arc<Writer>>> = const { std::cell::RefCell::new(None) };
+    pub(super) static TEST_STORE: std::cell::RefCell<Option<Arc<ProxyHistoryStore>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+pub(super) fn read_store() -> Option<Arc<ProxyHistoryStore>> {
+    #[cfg(test)]
+    if let Some(store) = TEST_STORE.with(|current| current.borrow().clone()) {
+        return Some(store);
+    }
+    PROXY_HISTORY.get().cloned()
 }
 
 pub(super) fn with_writer<T>(action: impl FnOnce(Option<&Writer>) -> T) -> T {
@@ -40,9 +50,13 @@ pub(super) fn start(store: Arc<ProxyHistoryStore>) -> ProxyHistoryResult<()> {
 
 pub(super) fn save(store: &ProxyHistoryStore, work: &Work) -> ProxyHistoryResult<()> {
     match work {
-        Work::Save(key) => {
-            store.save_with(|| capture_proxy_history_snapshot(&key.session, key.request))
-        }
+        Work::Save(key) => store.save_with(|| {
+            let mut snapshot = capture_proxy_history_snapshot(&key.session, key.request)?;
+            if let Some(snapshot) = &mut snapshot {
+                snapshot.request = snapshot.request.take().filter(|row| !row.is_durable());
+            }
+            Ok(snapshot)
+        }),
         Work::Rescan => rescan(store),
         Work::PruneAttachments => {
             // An inaccessible image must not poison unrelated conversation writes.
@@ -88,6 +102,7 @@ fn rescan_requests(store: &ProxyHistoryStore, session: &str) -> ProxyHistoryResu
                 state
                     .requests
                     .iter()
+                    .filter(|request| !request.is_durable())
                     .map(|request| request.id)
                     .filter(|id| *id > after)
                     .min()
@@ -132,6 +147,7 @@ fn prepare_eviction(id: &str) -> ProxyHistoryResult<()> {
         .get(id)
         .filter(|session| session.requests.len() >= PROXY_SESSION_REQUEST_KEEP_ROWS)
         .and_then(|session| session.requests.front())
+        .filter(|request| request.response_time_ms.is_none() || !request.is_durable())
         .map(|request| (request.id, request.response_time_ms));
     let Some((request, finished)) = oldest else {
         return Ok(());

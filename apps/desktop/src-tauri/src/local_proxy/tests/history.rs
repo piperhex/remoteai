@@ -28,6 +28,7 @@ impl Drop for HistoryTestDirectory {
 fn history_test_request(id: u64) -> ProxySessionRequestState {
     ProxySessionRequestState {
         id,
+        history: Default::default(),
         capacity_retry_at_ms: None,
         started_at: 100,
         status_code: None,
@@ -36,8 +37,8 @@ fn history_test_request(id: u64) -> ProxySessionRequestState {
         model: Some("image-model".to_string()),
         reasoning_effort: None,
         service_tier: Some(ProxyServiceTier::Priority),
-        conversation: Some("画一个太阳".to_string()),
-        response: Some("已生成 🌞".to_string()),
+        conversation: Some(Arc::new("画一个太阳".to_string())),
+        response: Some(Arc::new("已生成 🌞".to_string())),
         input_attachments: Vec::new(),
         output_attachments: Vec::new(),
         response_truncated: false,
@@ -112,10 +113,10 @@ fn history_reopens_full_request_and_response_text_without_a_retention_setting() 
     let output = json!({ "output_text": "回答".repeat(10_000) + "输出末尾🌞" });
     let mut request = history_test_request(1);
     let body = serde_json::to_vec(&json!({ "messages": input })).unwrap();
-    request.conversation = capture_request_conversation(&body).text;
+    request.conversation = capture_request_conversation(&body).text.map(Arc::new);
     let mut capture = ConversationResponseCapture::default();
     capture.observe(&serde_json::to_vec(&output).unwrap());
-    request.response = capture.finish().text;
+    request.response = capture.finish().text.map(Arc::new);
     assert!(!capture.truncated);
     let store = ProxyHistoryStore::open(&directory.0).unwrap();
     store
@@ -125,8 +126,8 @@ fn history_reopens_full_request_and_response_text_without_a_retention_setting() 
 
     let reopened = ProxyHistoryStore::open(&directory.0).unwrap();
     let saved = reopened.requests("history-session").unwrap().remove(0);
-    assert_eq!(saved.conversation, Some(serde_json::to_string_pretty(&input).unwrap()));
-    assert_eq!(saved.response, Some(serde_json::to_string_pretty(&output).unwrap()));
+    assert_eq!(saved.conversation.as_deref(), Some(&serde_json::to_string_pretty(&input).unwrap()));
+    assert_eq!(saved.response.as_deref(), Some(&serde_json::to_string_pretty(&output).unwrap()));
 }
 
 #[test]
@@ -195,7 +196,7 @@ fn history_reopens_session_details_and_image_files_without_memory_cache() {
         "startup must not load conversation bodies"
     );
     let details = reopened.requests(&session.id).unwrap();
-    assert_eq!(details[0].response.as_deref(), Some("已生成 🌞"));
+    assert_eq!(details[0].response.as_deref().unwrap(), "已生成 🌞");
     assert!(!details[0].interrupted);
     assert_eq!(details[0].first_token_time_ms, Some(30));
     assert_eq!(details[0].service_tier, Some(ProxyServiceTier::Priority));
@@ -213,7 +214,7 @@ fn history_marks_unfinished_requests_interrupted_without_inventing_a_duration() 
     let store = ProxyHistoryStore::open(&directory.0).unwrap();
     let mut request = history_test_request(1);
     request.response_time_ms = None;
-    request.response = Some("已收到部分回复".to_string());
+    request.response = Some(Arc::new("已收到部分回复".to_string()));
     store
         .save_with(|| Ok(Some(history_test_snapshot(request))))
         .unwrap();
@@ -222,7 +223,7 @@ fn history_marks_unfinished_requests_interrupted_without_inventing_a_duration() 
     let details = reopened.requests("history-session").unwrap();
     assert!(details[0].interrupted);
     assert!(details[0].response_time_ms.is_none());
-    assert_eq!(details[0].response.as_deref(), Some("已收到部分回复"));
+    assert_eq!(details[0].response.as_deref().unwrap(), "已收到部分回复");
     assert_eq!(reopened.sessions().unwrap()[0].active_requests, 0);
 }
 
