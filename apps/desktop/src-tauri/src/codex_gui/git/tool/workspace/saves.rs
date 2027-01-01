@@ -42,6 +42,8 @@ pub(crate) struct Entry {
 struct Shelf {
     entry: Entry,
     patch: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    base: Option<String>,
 }
 
 fn shelf_dir(root: &Path) -> Result<PathBuf> {
@@ -160,7 +162,14 @@ fn save_shelf(root: &Path, input: Input) -> Result<Response> {
         name: input.name,
         pinned: false,
     };
-    persist(root, &Shelf { entry, patch: data })?;
+    persist(
+        root,
+        &Shelf {
+            entry,
+            patch: data,
+            base: Some(input.head.clone()),
+        },
+    )?;
     // Persist first. If the user edits a file between preview and rollback, keep both copies.
     file_actions::execute(
         root,
@@ -191,9 +200,13 @@ pub(super) fn save(root: &Path, input: Input, shelve: bool) -> Result<Response> 
     scoped::store(root, input)
 }
 
-fn content(root: &Path, id: &str) -> Result<String> {
+fn content(root: &Path, id: &str) -> Result<(String, Option<String>)> {
     if id.starts_with("shelf:") {
-        return Ok(shelf(root, id)?.patch);
+        let saved = shelf(root, id)?;
+        if let Some(hash) = &saved.base {
+            commit_files::validate_commit(hash)?;
+        }
+        return Ok((saved.patch, saved.base));
     }
     if !stashes(root)?.iter().any(|s| s.id == id) {
         return Err(STALE);
@@ -218,7 +231,7 @@ fn content(root: &Path, id: &str) -> Result<String> {
     if truncated {
         return Err(LARGE);
     }
-    patch::text(bytes)
+    Ok((patch::text(bytes)?, Some(format!("{id}^1"))))
 }
 
 fn sections<'a>(root: &Path, data: &'a str) -> Result<Vec<(String, &'a str)>> {
@@ -239,7 +252,7 @@ fn sections<'a>(root: &Path, data: &'a str) -> Result<Vec<(String, &'a str)>> {
 }
 
 pub(super) fn files(root: &Path, id: &str) -> Result<Response> {
-    let data = content(root, id)?;
+    let (data, _) = content(root, id)?;
     let files = sections(root, &data)?
         .into_iter()
         .map(|(path, part)| {
@@ -258,10 +271,14 @@ pub(super) fn files(root: &Path, id: &str) -> Result<Response> {
     Ok(Response::Files { files })
 }
 
-pub(super) fn selected_patch(root: &Path, id: &str, paths: &[String]) -> Result<String> {
-    let data = content(root, id)?;
+pub(super) fn selected_patch(
+    root: &Path,
+    id: &str,
+    paths: &[String],
+) -> Result<(String, Option<String>)> {
+    let (data, base) = content(root, id)?;
     if paths.is_empty() {
-        return Ok(data);
+        return Ok((data, base));
     }
     let parts: Vec<_> = sections(root, &data)?
         .into_iter()
@@ -271,7 +288,7 @@ pub(super) fn selected_patch(root: &Path, id: &str, paths: &[String]) -> Result<
     if parts.len() != paths.len() {
         return Err(STALE);
     }
-    Ok(parts.concat())
+    Ok((parts.concat(), base))
 }
 
 pub(super) fn diff(root: &Path, id: &str, path: &str) -> Result<Response> {
@@ -280,7 +297,7 @@ pub(super) fn diff(root: &Path, id: &str, path: &str) -> Result<Response> {
     } else {
         vec![path.to_owned()]
     };
-    patch::preview(selected_patch(root, id, &paths)?)
+    patch::preview(selected_patch(root, id, &paths)?.0)
 }
 
 pub(super) fn apply(
@@ -313,7 +330,7 @@ pub(super) fn apply(
     if restore_index {
         return Err(STALE);
     }
-    let data = selected_patch(root, id, paths)?;
+    let (data, _) = selected_patch(root, id, paths)?;
     if data.is_empty() {
         return Err(NO_DATA);
     }

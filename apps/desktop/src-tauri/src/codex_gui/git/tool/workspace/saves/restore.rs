@@ -160,7 +160,7 @@ pub(super) fn original_base(
     let tx = IndexTransaction::new(root)?;
     check_head(root, head)?;
     let index = format!("{id}^2");
-    let data = content(root, id)?;
+    let (data, _) = content(root, id)?;
     let staged = names(root, &index, Some("HEAD"))?;
     let mut targets = staged.clone();
     if !data.is_empty() {

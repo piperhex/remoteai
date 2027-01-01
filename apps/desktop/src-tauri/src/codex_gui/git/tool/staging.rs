@@ -203,9 +203,15 @@ pub(crate) struct Reviewed {
     ignore_whitespace: bool,
 }
 
-pub(super) fn context(root: &Path, reviewed: Reviewed) -> Result<String> {
+/// The patch and its history anchor come from the same validated status, including staged renames.
+pub(super) fn reviewed_patch(
+    root: &Path,
+    reviewed: Reviewed,
+) -> Result<(String, changes::DiffBase)> {
     let state = current(root, reviewed.head.as_deref())?;
-    patch::context(root, file_at(&state, &reviewed.file)?, &reviewed)
+    let file = file_at(&state, &reviewed.file)?;
+    let text = patch::reviewed_text(root, file, &reviewed)?;
+    Ok((text, file.diff_base(state.head.as_deref())))
 }
 
 fn checked_paths(state: &changes::Changes, files: &[SelectedFile]) -> Result<Vec<String>> {

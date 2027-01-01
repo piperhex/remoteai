@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { EditorState } from '@codemirror/state';
 import { Chunk } from '@codemirror/merge';
-import { blameCommitAt, blameRecencyOpacity, originalBlameLine } from '../../../../shared/project-browser/blameGutter';
+import { blameCommitAt, blameRecencyOpacity, commitDateTime } from '../../../../shared/project-browser/blame';
+import { originalBlameLine } from '../../../../shared/project-browser/blameGutter';
 import type { ProjectBlame } from '../../../../shared/project-browser/protocol';
 
 describe('blame mapping for drafts', () => {
@@ -37,6 +38,11 @@ describe('blame mapping for drafts', () => {
 describe('blame recency', () => {
   const now = Date.parse('2026-10-28T00:00:00Z') / 1000;
   const day = 86_400;
+  it('uses the author’s offset across date boundaries, including fractional hours', () => {
+    const commit = { hash: 'a'.repeat(40), author: 'Alice', time: now, summary: 'Edit' };
+    expect(commitDateTime({ ...commit, timezone: '-0330' })).toBe('2026-10-27 20:30');
+    expect(commitDateTime({ ...commit, timezone: '+0545' })).toBe('2026-10-28 05:45');
+  });
   it('fades with absolute age and stays visible for old commits', () => {
     const shades = [0, 1, 30, 120, 365, 3650].map(age => blameRecencyOpacity(now - age * day, now));
     for (let index = 1; index < shades.length; index += 1) expect(shades[index]).toBeLessThan(shades[index - 1]);

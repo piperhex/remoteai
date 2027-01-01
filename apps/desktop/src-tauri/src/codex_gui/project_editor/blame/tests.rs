@@ -180,7 +180,7 @@ fn malformed_porcelain_is_rejected() {
         "0000000000000000000000000000000000000000 1 1 1\nauthor A",
         "0000000000000000000000000000000000000000 1 2 1\nfilename file",
     ] {
-        assert!(porcelain::parse_from(text.lines().map(|line| Ok(line.to_owned())), 1).is_err());
+        assert!(blame::parse_from(text.lines().map(|line| Ok(line.to_owned())), 1).is_err());
     }
 }
 

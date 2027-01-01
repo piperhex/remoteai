@@ -31,9 +31,28 @@ function workspaceFixture(client: GitClient, params: GitFixtureFlags): Workspace
   const saves = [{ id: head, name: 'On main: navigation draft', date: '2026-10-04T08:30:00Z', pinned: false }];
   const trees = [tree('main', true), tree('review-a'), tree('review-b')];
   let groups: GitGroup[] = [];
+  let blameReads = 0;
   return async (cwd, request) => {
     recordGitFixture('gitWorkspace', { cwd, ...request });
     switch (request.action) {
+      case 'diffBlame': {
+        recordGitFixture('gitBlame', { ...request, cwd, reads: ++blameReads });
+        if (params.has('noBlame')) throw new Error('client.gitExtras.unsupported');
+        if (params.has('staleBlame')) throw new Error('client.gitBlame.changed');
+        if (params.has('slowBlame')) await new Promise(resolve => setTimeout(resolve, 500));
+        const working = request.side === 'right' && request.target.kind !== 'revision';
+        const edits = working ? [6, 16, 18] : [];
+        return { kind: 'diffBlame', commits: [
+          { hash: '76392ca1'.padEnd(40, 'a'), author: '林月', timezone: '+0800',
+            time: Date.parse('2026-10-04T16:30:00+08:00') / 1000, summary: 'Set up the development server' },
+          { hash: head, author: 'Alex Chen', timezone: '-0400',
+            time: Date.parse('2026-12-18T09:15:00-04:00') / 1000, summary: 'Adjust the server configuration' },
+        ], ranges: [
+          ...Array.from({ length: 20 }, (_, i) => ({ start: i + 1, count: 1,
+            commit: edits.includes(i + 1) ? null : i >= 4 && i < 10 ? 1 : 0 })),
+          { start: 21, count: 99_980, commit: 1 },
+        ] };
+      }
       case 'diffContext': {
         const { target } = request;
         if (target.kind === 'staging' && client.staging) {

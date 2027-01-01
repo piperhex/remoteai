@@ -2,16 +2,12 @@
 #[cfg(test)]
 use super::revision;
 use super::{resolve, GuiError, GuiResponse, Target};
-use crate::codex_gui::git;
-use serde::{Deserialize, Serialize};
-use std::{
-    io::{BufRead, BufReader, Write},
-    path::Path,
-    process::Stdio,
+use crate::codex_gui::git::{
+    self,
+    blame::{self, Annotations, Source},
 };
-
-mod porcelain;
-use porcelain::{Annotations, BlameError};
+use serde::{Deserialize, Serialize};
+use std::{path::Path, process::Stdio};
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct Request {
@@ -81,14 +77,20 @@ fn snapshot(request: Request) -> super::Result<Response> {
     if status != Status::Ready {
         return Ok(Response::empty(status, version));
     }
+    let name = Path::new(path.file_name().ok_or(GuiError::ProjectFiles)?);
     let result = if let Some(window) = request.target.window.as_ref() {
         let (contents, first, count) = super::windows::blame_source(&path, window, &version)?;
         if count == 0 {
             return Ok(Response::empty(Status::Ready, version));
         }
-        annotate_source(parent, &path, contents.path(), Some((first, count)))
+        blame::read(
+            parent,
+            name,
+            Source::Snapshot(contents.path(), None),
+            Some((first, count)),
+        )
     } else if let Some(text) = document.text {
-        annotate(parent, &path, text.as_bytes())
+        blame::annotate(parent, name, None, text.as_bytes())
     } else {
         return Ok(Response::empty(Status::Unavailable, version));
     };
@@ -129,58 +131,6 @@ fn repository_status(parent: &Path, path: &Path) -> Status {
         Ok(_) => Status::Untracked,
         Err(_) => Status::Unavailable,
     }
-}
-
-fn annotate(parent: &Path, path: &Path, bytes: &[u8]) -> Result<Annotations, BlameError> {
-    let mut contents = tempfile::NamedTempFile::new()?;
-    contents.write_all(bytes)?;
-    contents.flush()?;
-    annotate_source(parent, path, contents.path(), None)
-}
-
-fn annotate_source(
-    parent: &Path,
-    path: &Path,
-    contents: &Path,
-    range: Option<(usize, usize)>,
-) -> Result<Annotations, BlameError> {
-    let mut command = git::command(parent);
-    command.args([
-        "blame",
-        "--incremental",
-        "--encoding=UTF-8",
-        "--no-textconv",
-    ]);
-    if let Some((first, count)) = range {
-        command.args(["-L", &format!("{first},+{count}")]);
-    }
-    let mut child = command
-        .arg("--contents")
-        .arg(contents)
-        .arg("--")
-        .arg(path.file_name().ok_or(BlameError::Invalid)?)
-        .env("GIT_LITERAL_PATHSPECS", "1")
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .stdout(Stdio::piped())
-        .spawn()?;
-    let parsed = match child.stdout.take() {
-        Some(stdout) => porcelain::parse_from(
-            BufReader::new(stdout).lines(),
-            range.map_or(1, |(first, _)| first),
-        ),
-        None => Err(BlameError::Invalid),
-    };
-    if parsed.is_err() {
-        // Parsing failures must not leave Git blocked on an unread pipe.
-        if let Err(error) = child.kill() {
-            eprintln!("Git blame cleanup: {error}");
-        }
-    }
-    if !child.wait()?.success() {
-        return Err(BlameError::Git);
-    }
-    parsed
 }
 
 #[cfg(test)]

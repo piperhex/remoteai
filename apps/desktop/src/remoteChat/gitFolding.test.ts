@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { pricing } from '../../e2e/git-folding-fixture';
 import { contextReader } from '../../../../shared/git/diff/context';
+import { blameLine, blameReader } from '../../../../shared/git/diff/useDiffBlame';
 import { openFold, type Openings } from '../../../../shared/git/diff/folding';
 import { buildComparison } from '../../../../shared/git/diff/model';
 import { createGitWorkspaceClient } from '../../../../shared/remote-chat/gitWorkspaceClient';
@@ -93,15 +94,32 @@ it('never substitutes the working copy for a mixed index or a stale review', asy
 
 it('uses child-relative workspace paths and reads revisions from the chosen repository', async () => {
   const host = createGitRepositoriesFixture(root);
-  host.workspace = vi.fn().mockResolvedValue({ kind: 'diffContext', ...context });
+  host.workspace = vi.fn().mockResolvedValueOnce({ kind: 'diffContext', ...context })
+    .mockResolvedValueOnce({ kind: 'diffContext', ...context })
+    .mockResolvedValue({ kind: 'diffBlame', commits: [], ranges: [] });
   const { client } = createGitWorkspaceClient(host, root);
   const child = root + '/packages/shared';
   const working = { kind: 'working' as const, path: 'packages/shared/' + path, version: 'one' };
   const revision = { kind: 'revision' as const, path, commit: 'a'.repeat(40) };
   await contextReader(client, root, working)!(true);
   await contextReader(client, child, revision)!(false);
+  await blameReader(client.workspace, root, working)!('left');
+  await blameReader(client.workspace, child, revision)!('right');
   expect(host.workspace).toHaveBeenNthCalledWith(1, child,
     { action: 'diffContext', target: { ...working, path }, preview: true });
   expect(host.workspace).toHaveBeenNthCalledWith(2, child,
     { action: 'diffContext', target: revision, preview: false });
+  expect(host.workspace).toHaveBeenNthCalledWith(3, child,
+    { action: 'diffBlame', target: { ...working, path }, side: 'left' });
+  expect(host.workspace).toHaveBeenNthCalledWith(4, child,
+    { action: 'diffBlame', target: revision, side: 'right' });
+});
+
+it('uses real source coordinates for each side and for deletions in a unified diff', () => {
+  const context = { kind: 'context', oldLine: 12, newLine: 17, text: '' } as const;
+  expect(blameLine('left', context)).toEqual({ side: 'left', number: 12 });
+  expect(blameLine('right', context)).toEqual({ side: 'right', number: 17 });
+  expect(blameLine('unified', context)).toEqual({ side: 'right', number: 17 });
+  expect(blameLine('unified', { kind: 'remove', oldLine: 19, text: '' })).toEqual({ side: 'left', number: 19 });
+  expect(blameLine('unified', { kind: 'add', newLine: 21, text: '' })).toEqual({ side: 'right', number: 21 });
 });

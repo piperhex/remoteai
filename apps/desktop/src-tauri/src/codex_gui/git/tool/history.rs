@@ -206,11 +206,15 @@ pub(super) fn diff(root: &Path, path: &str, commit: Option<&str>) -> Result<Diff
     if let Some(hash) = commit {
         return committed_diff(root, path, hash);
     }
-    working_diff(root, path, None)
+    working_diff(root, path, None).map(|(diff, _)| diff)
 }
 
-/// The caller validates the path. A context read also requires the reviewed working-tree version.
-pub(super) fn working_diff(root: &Path, path: &str, version: Option<&str>) -> Result<Diff> {
+/// Return the original path and commit used for this exact working-tree comparison.
+pub(super) fn working_diff(
+    root: &Path,
+    path: &str,
+    version: Option<&str>,
+) -> Result<(Diff, changes::DiffBase)> {
     let current = changes::read(root)?;
     let file = current
         .files
@@ -238,7 +242,8 @@ pub(super) fn working_diff(root: &Path, path: &str, version: Option<&str>) -> Re
             args.push(original);
         }
     }
-    read_diff(root, &args)
+    let diff = read_diff(root, &args)?;
+    Ok((diff, file.diff_base(current.head.as_deref())))
 }
 
 fn committed_diff(root: &Path, path: &str, hash: &str) -> Result<Diff> {

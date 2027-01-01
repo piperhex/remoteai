@@ -185,7 +185,11 @@ fn verified(
     Ok((original, patch.text, header))
 }
 
-pub(super) fn context(root: &Path, file: &Change, reviewed: &super::Reviewed) -> Result<String> {
+pub(super) fn reviewed_text(
+    root: &Path,
+    file: &Change,
+    reviewed: &super::Reviewed,
+) -> Result<String> {
     let mut patch = generate(root, file, reviewed.scope, reviewed.ignore_whitespace)?;
     if patch.digest != reviewed.digest || patch.truncated {
         return Err(GitError::Changed);
@@ -197,14 +201,21 @@ pub(super) fn context(root: &Path, file: &Change, reviewed: &super::Reviewed) ->
             return Err(UNSUPPORTED);
         }
     }
-    context_text(root, &patch.text)
+    Ok(patch.text)
 }
 
 /// Fill context from the exact preimage in a host-generated full-index patch. This works for
 /// mixed staged changes and for a saved shelf whose new blob need not exist in the repository.
-pub(in crate::codex_gui::git::tool) fn context_text(root: &Path, patch: &str) -> Result<String> {
+pub(in crate::codex_gui::git::tool) fn context_text(
+    root: &Path,
+    patch: &str,
+    before: bool,
+) -> Result<String> {
     let header = parse_header(patch).ok_or(UNSUPPORTED)?;
     let base = base_text(root, &header)?;
+    if before {
+        return Ok(base);
+    }
     let offsets = changed_offsets(patch);
     super::lines::apply(&base, patch, &offsets, false).map(|(text, _)| text)
 }

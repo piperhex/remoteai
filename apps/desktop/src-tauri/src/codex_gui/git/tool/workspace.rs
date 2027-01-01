@@ -51,6 +51,10 @@ pub(crate) enum Request {
         #[serde(default)]
         preview: bool,
     },
+    DiffBlame {
+        target: context::Target,
+        side: context::Side,
+    },
     ApplySave {
         id: String,
         paths: Vec<String>,
@@ -168,6 +172,7 @@ impl Request {
             | Self::SavedFiles { .. }
             | Self::SavedDiff { .. }
             | Self::DiffContext { .. }
+            | Self::DiffBlame { .. }
             | Self::PatchCheck { .. }
             | Self::Groups
             | Self::Trees
@@ -244,6 +249,10 @@ pub(crate) enum Response {
         #[serde(skip_serializing_if = "Option::is_none")]
         text: Option<String>,
     },
+    DiffBlame {
+        #[serde(flatten)]
+        annotations: crate::codex_gui::git::blame::Annotations,
+    },
     Checked {
         paths: Vec<String>,
         version: String,
@@ -282,6 +291,12 @@ pub(super) fn execute(root: &Path, request: Request) -> Result<Response> {
         Request::SavedFiles { id } => saves::files(root, &id),
         Request::SavedDiff { id, path } => saves::diff(root, &id, &path),
         Request::DiffContext { target, preview } => context::read(root, target, preview),
+        Request::DiffBlame { target, side } => {
+            context::blame(root, target, side).map_err(|error| match error {
+                GitError::Changed => GitError::Workspace("client.gitBlame.changed"),
+                other => other,
+            })
+        }
         Request::ApplySave {
             id,
             paths,

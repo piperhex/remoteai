@@ -3,6 +3,7 @@ use super::*;
 use serde_json::{json, Value};
 use std::fs;
 
+mod diff_blame;
 mod diff_context;
 mod save_guards;
 

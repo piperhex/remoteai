@@ -11,6 +11,7 @@ use tauri::{AppHandle, Manager, State};
 mod access;
 #[cfg(test)]
 mod access_tests;
+pub(super) mod blame;
 mod checkout;
 #[cfg(test)]
 #[path = "git_tests.rs"]

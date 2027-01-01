@@ -42,7 +42,7 @@ it('keeps every Git mutation on the authenticated, deduplicated command path', (
 it('recognizes queries without weakening replay checks for other operations', () => {
   for (const [tool, action] of [['workspace', 'trees'], ['workspace', 'acceptPreview'], ['timeline', 'fileHistory'],
     ['sync', 'preview'], ['sync', 'projectStatus'], ['staging', 'diff'], ['workspace', 'diffContext'],
-    ['checks', 'snapshot'], ['timeline', 'unpicked']]) {
+    ['workspace', 'diffBlame'], ['checks', 'snapshot'], ['timeline', 'unpicked']]) {
     const input = workflow(tool, action);
     expect(gitWorkflowRead(input)).toBe(true);
     expect(isAgentCommand('request', input)).toBe(false);

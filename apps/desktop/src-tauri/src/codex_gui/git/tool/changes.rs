@@ -81,6 +81,22 @@ pub(crate) struct Change {
     pub worktree_gitlink: Option<String>,
 }
 
+/// A newly added file has no history, even if an unrelated deletion has the same name.
+pub(super) struct DiffBase {
+    pub path: String,
+    pub commit: Option<String>,
+}
+
+impl Change {
+    pub(super) fn diff_base(&self, head: Option<&str>) -> DiffBase {
+        let new = self.status == "??" || self.status.starts_with('A');
+        DiffBase {
+            path: self.original_path.as_ref().unwrap_or(&self.path).clone(),
+            commit: head.filter(|_| !new).map(str::to_owned),
+        }
+    }
+}
+
 pub(super) fn head(root: &Path) -> Option<String> {
     output(root, &["rev-parse", "--verify", "HEAD"]).ok()
 }
