@@ -13,6 +13,8 @@ interface NavigationProps {
   chapter?: GuideChapter;
 }
 
+const sidebarLayout = '(min-width: 921px)';
+
 function searchGuide(language: Language, query: string) {
   const terms = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
   const guide = clientGuide(language);
@@ -107,7 +109,7 @@ function GuideSearch({ language, query, onChange }: {
 function useGuideMenu() {
   const menu = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
-    const desktop = window.matchMedia('(min-width: 921px)');
+    const desktop = window.matchMedia(sidebarLayout);
     const close = () => {
       if (menu.current) menu.current.open = false;
     };
@@ -118,12 +120,76 @@ function useGuideMenu() {
   return menu;
 }
 
+function useGuideSidebar() {
+  const sidebar = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const nav = sidebar.current;
+    const article = nav?.parentElement?.querySelector('article');
+    if (!nav || !article) return;
+    const desktop = window.matchMedia(sidebarLayout);
+    // As the footer enters, shorten the list so the sticky search stays above the article's end.
+    const fit = () => {
+      if (!desktop.matches) return;
+      const end = Math.floor(article.getBoundingClientRect().bottom);
+      nav.style.setProperty('--guide-end', end < window.innerHeight ? `${end}px` : '');
+    };
+    const observer = new ResizeObserver(fit);
+    observer.observe(article);
+    window.addEventListener('scroll', fit, { passive: true });
+    window.addEventListener('resize', fit);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('scroll', fit);
+      window.removeEventListener('resize', fit);
+    };
+  }, []);
+  return sidebar;
+}
+
+function useChapterList(query: string, chapter?: GuideChapter) {
+  const results = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const list = results.current;
+    if (!list) return;
+    if (query.trim() || !chapter) {
+      list.scrollTop = 0;
+      return;
+    }
+    const current = list.querySelector('a[aria-current="page"]');
+    if (!current) return;
+    // Move only the chapter list. Scrolling the document would override links to individual steps.
+    let previousHeight = 0;
+    const reset = () => { previousHeight = 0; };
+    const observer = new ResizeObserver(() => {
+      const previous = previousHeight;
+      const bounds = list.getBoundingClientRect();
+      previousHeight = bounds.height;
+      if (!bounds.height || list.scrollHeight <= list.clientHeight) return;
+      const link = current.getBoundingClientRect();
+      // Preserve the reader's position if they scrolled away from the current chapter.
+      if (previous && (link.bottom <= bounds.top || link.top >= bounds.top + previous)) return;
+      if (link.top < bounds.top || link.bottom > bounds.bottom) {
+        list.scrollTop += link.top - bounds.top - (bounds.height - link.height) / 2;
+      }
+    });
+    observer.observe(list);
+    window.addEventListener('resize', reset);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', reset);
+    };
+  }, [chapter, query]);
+  return results;
+}
+
 export function GuideNavigation({ language, chapter }: NavigationProps) {
   const t = clientGuide(language);
   const [query, setQuery] = useState('');
   const menu = useGuideMenu();
+  const sidebar = useGuideSidebar();
+  const results = useChapterList(query, chapter);
   return (
-    <nav className="guide-navigation" aria-label={t.contents}>
+    <nav className="guide-navigation" ref={sidebar} aria-label={t.contents}>
       <details className="guide-menu" ref={menu}>
         <summary className="guide-toggle" aria-controls="guide-list">
           <List size={18} aria-hidden="true" />{t.contents}<ChevronDown size={17} aria-hidden="true" />
@@ -136,7 +202,7 @@ export function GuideNavigation({ language, chapter }: NavigationProps) {
           <BookOpen size={17} aria-hidden="true" />{t.overview}
         </a>
         <GuideSearch language={language} query={query} onChange={setQuery} />
-        <div id="guide-results" aria-live="polite" onClick={event => {
+        <div id="guide-results" ref={results} aria-live="polite" onClick={event => {
           if (menu.current && event.target instanceof Element && event.target.closest('a')) menu.current.open = false;
         }}>
           <ChapterLinks language={language} chapter={chapter} query={query} />

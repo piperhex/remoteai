@@ -14,7 +14,7 @@ import './styles/showcase.css';
 import './styles/tour.css';
 import './styles/screenshots.css';
 import './styles/resources.css';
-import './styles/guide-navigation.css';
+import './styles/guide-navigation.less';
 import './styles/guide.css';
 
 const container = document.getElementById('root');

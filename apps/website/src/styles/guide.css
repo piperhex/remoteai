@@ -1,6 +1,6 @@
 .guide-page {
   display: grid;
-  grid-template-columns: minmax(235px, 25%) minmax(0, 1fr);
+  grid-template-columns: minmax(264px, 25%) minmax(0, 1fr);
   max-width: 1240px;
   gap: clamp(42px, 5vw, 72px);
   padding-block: 44px 76px;
@@ -273,6 +273,29 @@
 .guide-pagination a:last-child, .guide-pagination a:last-child span {
   text-align: right;
   justify-content: flex-end;
+}
+/* Leave room above the footer for the guide search and a wrapped chapter link on short screens. */
+@media (min-width: 921px) and (max-height: 840px) {
+  .guide-page, main:has(> .guide-page) + .site-footer {
+    --guide-spacing: clamp(16px, 25vh - 136px, 60px);
+  }
+  .guide-page {
+    padding-bottom: var(--guide-spacing);
+  }
+  main:has(> .guide-page) + .site-footer {
+    padding-top: var(--guide-spacing);
+    .footer-main {
+      grid-template-columns: 1.4fr 1fr 1.2fr 1fr;
+      gap: 16px;
+      padding-bottom: var(--guide-spacing);
+    }
+    .footer-column { gap: 8px; }
+    .footer-main p, .open-source-mark { margin-top: 10px; }
+    .footer-bottom {
+      row-gap: 6px;
+      padding-block: 12px;
+    }
+  }
 }
 @media (max-width: 920px) {
   .guide-page {

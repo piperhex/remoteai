@@ -43,9 +43,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Initialize language package
+      - name: Initialize shared styles and language package
         shell: bash
         run: |
+          git submodule update --init shared
           if git config -f .gitmodules --get submodule.packages/i18n.path > /dev/null; then
             git submodule update --init packages/i18n
           fi

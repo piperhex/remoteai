@@ -5,6 +5,7 @@
       "inputs": [
         "default",
         "^default",
+        "{workspaceRoot}/shared/chat/threadScrollbar.less",
         "{workspaceRoot}/docs/assets/codex-switch-*.png",
         "{workspaceRoot}/package-lock.json",
         { "env": "WEBSITE_URL" }
@@ -15,6 +16,7 @@
       "inputs": [
         "default",
         "^default",
+        "{workspaceRoot}/shared/chat/threadScrollbar.less",
         "{workspaceRoot}/docs/assets/codex-switch-*.png",
         "{workspaceRoot}/package-lock.json",
         { "env": "WEBSITE_URL" }

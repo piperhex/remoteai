@@ -1,6 +1,7 @@
+@import (reference) '../../../../shared/chat/threadScrollbar.less';
+
 .guide-navigation {
   align-self: start;
-  padding-right: 24px;
   border-right: 1px solid var(--line);
   font-size: 14px;
   overflow-wrap: anywhere;
@@ -122,11 +123,55 @@
   margin: 20px 10px;
   color: var(--muted);
 }
-@media (min-width: 921px) and (min-height: 980px) {
+@media (min-width: 921px) {
   .guide-navigation {
+    --guide-top: 104px;
+    --guide-limit: calc(100vh - 32px);
     position: sticky;
-    top: 104px;
+    top: var(--guide-top);
   }
+  @supports (height: 100dvh) {
+    .guide-navigation { --guide-limit: calc(100dvh - 32px); }
+  }
+  #guide-list {
+    display: flex;
+    flex-direction: column;
+    min-height: 200px;
+    max-height: calc(min(var(--guide-limit), var(--guide-end, 100vh)) - var(--guide-top));
+  }
+  .guide-index, .guide-search {
+    flex: none;
+    margin-right: 24px;
+  }
+  .guide-search input {
+    padding-right: 8px;
+  }
+  .guide-search input::placeholder {
+    text-overflow: ellipsis;
+  }
+  #guide-results {
+    .thread-scrollbar(var(--muted));
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+    scroll-padding-block: 8px;
+    margin-top: 8px;
+    padding-bottom: 8px;
+  }
+  .guide-group, .guide-empty {
+    padding-right: 16px;
+  }
+  .guide-group:first-child strong {
+    padding-top: 13px;
+  }
+  .guide-group a:focus-visible {
+    outline-width: 2px;
+    outline-offset: -2px;
+  }
+}
+@media (min-width: 921px) and (max-height: 680px) {
+  .guide-navigation { --guide-top: 88px; }
+  .guide-search { margin-top: 8px; }
 }
 @media (max-width: 920px) {
   .guide-navigation {

@@ -3,6 +3,77 @@ import { basePath } from '../scripts/site.config.mjs';
 
 const guide = `${basePath}guide/`;
 
+test('landscape readers can scroll the article and chapter list independently', async ({ page }) => {
+  await page.setViewportSize({ width: 1477, height: 774 });
+  await page.goto(guide);
+  const sidebar = page.locator('.guide-navigation');
+  const list = page.locator('#guide-results');
+  const search = page.getByRole('searchbox');
+  const last = list.locator('a').last();
+  await expect(search).toBeEnabled();
+  await page.mouse.move(1000, 450);
+  await page.mouse.wheel(0, 1100);
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(1000);
+  await expect(sidebar).toBeInViewport({ ratio: 1 });
+  const headerBottom = await page.locator('.site-header').evaluate(el => el.getBoundingClientRect().bottom);
+  const sidebarTop = () => sidebar.evaluate(el => el.getBoundingClientRect().top);
+  const pinned = await sidebarTop();
+  expect(pinned).toBeGreaterThanOrEqual(headerBottom);
+  await expect(last).not.toBeInViewport();
+  const before = await page.evaluate(() => scrollY);
+  await list.hover();
+  await page.mouse.wheel(0, 1000);
+  await expect(last).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => scrollY)).toBe(before);
+  await expect(search).toBeInViewport({ ratio: 1 });
+  await search.fill('Office PC');
+  await expect(list.locator('a')).toHaveCount(1);
+  await expect(list.locator('a')).toBeInViewport();
+  expect(await list.evaluate(el => el.scrollHeight <= el.clientHeight)).toBe(true);
+  await search.press('Escape');
+  await expect(list.locator('a').first()).toBeInViewport();
+  await expect.poll(sidebarTop).toBe(pinned);
+  await page.evaluate(() => window.scrollTo({ top: document.body.scrollHeight, behavior: 'instant' }));
+  await expect(page.locator('.footer-bottom > :last-child')).toBeInViewport({ ratio: 1 });
+  await expect.poll(sidebarTop).toBe(pinned);
+  await expect(search).toBeInViewport({ ratio: 1 });
+  const footerTop = await page.locator('.site-footer').evaluate(el => el.getBoundingClientRect().top);
+  expect(await sidebar.evaluate(el => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(footerTop);
+});
+
+test('a deep link reveals the active chapter without moving the requested step', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 600 });
+  await page.goto(guide + 'troubleshooting/#step-3');
+  const current = page.locator('#guide-results a[aria-current="page"]');
+  await expect(current).toBeInViewport({ ratio: 1 });
+  await expect(page.locator('#step-3 h2')).toBeInViewport();
+  await page.setViewportSize({ width: 1440, height: 1100 });
+  await expect(page.locator('.site-footer')).toBeInViewport();
+  await expect(current).toBeInViewport({ ratio: 1 });
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+  const list = page.locator('#guide-results');
+  await expect.poll(() => list.evaluate(el => el.scrollHeight <= el.clientHeight)).toBe(true);
+  await page.setViewportSize({ width: 1024, height: 600 });
+  await expect(current).toBeInViewport({ ratio: 1 });
+  await list.hover();
+  await page.mouse.wheel(0, -1000);
+  await expect(list.locator('a').first()).toBeInViewport({ ratio: 1 });
+  await page.evaluate(() => window.scrollTo({ top: document.body.scrollHeight, behavior: 'instant' }));
+  await expect(page.locator('.site-footer')).toBeInViewport();
+  await expect(list.locator('a').first()).toBeInViewport({ ratio: 1 });
+  const sidebar = page.locator('.guide-navigation');
+  const headerBottom = await page.locator('.site-header').evaluate(el => el.getBoundingClientRect().bottom);
+  await expect.poll(() => sidebar.evaluate(el => el.getBoundingClientRect().top)).toBeGreaterThanOrEqual(headerBottom);
+  const search = page.getByRole('searchbox');
+  await search.fill('Office PC');
+  await expect(list.locator('a')).toHaveCount(1);
+  await search.press('Escape');
+  await expect(current).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator('#guide-list')).toBeHidden();
+  await expect(page.locator('.guide-navigation')).toHaveCSS('position', 'static');
+});
+
 test('search matches steps and captions, clears, and links to the right section', async ({ page }) => {
   await page.goto(guide);
   const input = page.getByRole('searchbox', { name: '搜索操作步骤' });
