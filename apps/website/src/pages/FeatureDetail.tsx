@@ -101,7 +101,7 @@ export function FeatureDetail({ feature, language }: { feature: Feature; languag
         <FeatureBody feature={feature} language={language} />
       </article>
       <section className="related-section shell">
-        <p className="eyebrow">KEEP EXPLORING</p>
+        <p className="eyebrow">{t.nav.features}</p>
         <h2>{t.common.next}</h2>
         <div className="feature-grid">
           {related.map((item) => (

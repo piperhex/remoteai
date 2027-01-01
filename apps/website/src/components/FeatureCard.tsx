@@ -1,4 +1,4 @@
-import { ArrowUpRight } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Check, Command, MousePointer2 } from 'lucide-react';
 import { featureContent, featureImageAlt } from '@remoteai/i18n/website-content/features';
 import type { Feature, Language } from '@remoteai/i18n/website-content/types';
 import { href } from '../lib/site';
@@ -9,10 +9,12 @@ export function FeatureCard({
   feature,
   language,
   visual = false,
+  heading: Heading = 'h3',
 }: {
   feature: Feature;
   language: Language;
   visual?: boolean;
+  heading?: 'h2' | 'h3';
 }) {
   const content = featureContent(feature, language);
   return (
@@ -26,14 +28,21 @@ export function FeatureCard({
         </span>
         <ArrowUpRight className="card-arrow" size={20} aria-hidden="true" />
       </div>
-      <h3>{content.title}</h3>
+      <Heading className="feature-name">{content.title}</Heading>
       <p>{content.summary}</p>
-      {visual && !feature.imageKind && (
+      {visual && (
         <div className="feature-card-image">
-          <ProductImage name={feature.image} alt={featureImageAlt(feature, language)} />
+          {feature.imageKind === 'diagram' ? (
+            <div className="card-diagram" role="img" aria-label={featureImageAlt(feature, language)}>
+              <Command /><ArrowRight /><MousePointer2 /><ArrowRight /><Check />
+            </div>
+          ) : (
+            <ProductImage name={feature.image} alt={featureImageAlt(feature, language)}
+              sizes="(max-width: 640px) 95vw, 460px" />
+          )}
         </div>
       )}
-      <span className="card-number">/{feature.number}</span>
+      {!visual && <span className="card-number">/{feature.number}</span>}
     </a>
   );
 }

@@ -6,6 +6,8 @@ import { resources } from '@remoteai/i18n/website';
 import { findFeature } from '@remoteai/i18n/website-content/features';
 import type { Language } from '@remoteai/i18n/website-content/types';
 import { Layout } from './components/Layout';
+import { ProductTour } from './components/ProductTour';
+import { ClosingCta } from './components/Shared';
 import { Home } from './pages/Home';
 import { Features } from './pages/Features';
 import { FeatureDetail } from './pages/FeatureDetail';
@@ -22,6 +24,7 @@ export interface Route {
 
 function Page({ language, path }: Route) {
   if (!path) return <Home language={language} />;
+  if (path === 'demo/') return <><ProductTour language={language} standalone /><ClosingCta language={language} /></>;
   if (path === 'features/') return <Features language={language} />;
   if (path === 'download/') return <Download language={language} />;
   if (path === 'guide/') return <Guide language={language} />;
@@ -48,7 +51,7 @@ export function App({ language, path }: Route) {
       <ConfigProvider
         theme={{
           token: {
-            colorPrimary: '#e92f73',
+            colorPrimary: '#126754',
             colorText: '#19191e',
             colorBgContainer: '#fff',
             borderRadius: 8,

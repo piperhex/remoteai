@@ -2,6 +2,8 @@ import {
   BarChart3,
   Boxes,
   Fingerprint,
+  Files,
+  GitCompareArrows,
   Globe2,
   MessageSquare,
   Monitor,
@@ -14,6 +16,8 @@ import {
 
 const icons = {
   'codex-gui': Terminal,
+  'task-review': GitCompareArrows,
+  discover: Files,
   'remote-workspace': Globe2,
   conversations: MessageSquare,
   accounts: Users,

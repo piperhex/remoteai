@@ -1,0 +1,114 @@
+.download-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 22px;
+}
+.download-card {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  background: var(--surface);
+  padding: 32px;
+  min-width: 0;
+}
+.download-card > svg {
+  color: var(--accent);
+  margin-bottom: 33px;
+}
+.download-card h2 {
+  font-size: 27px;
+  letter-spacing: -0.03em;
+}
+.download-card p {
+  flex: 1;
+  color: var(--muted);
+  font-size: 13px;
+  margin-top: 12px;
+}
+.download-card > span {
+  display: block;
+  color: var(--subtle);
+  font-size: 13px;
+  margin-top: 20px;
+  min-height: 34px;
+}
+.download-card .ant-btn {
+  width: 100%;
+  padding-inline: 10px;
+  font-size: 13px;
+  margin-top: 18px;
+  /* A longer translated label wraps inside the button instead of widening the card. */
+  height: auto;
+  min-height: 50px;
+  white-space: normal;
+}
+.download-availability {
+  font-size: 13px;
+  color: var(--muted);
+  margin-top: 17px;
+}
+.download-web {
+  background: var(--surface);
+  color: var(--ink);
+  padding: 48px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  gap: 25px;
+  margin-top: 70px;
+  border-radius: 15px;
+  border: 1px solid var(--line);
+}
+.download-web .eyebrow {
+  color: var(--accent);
+  font-size: 12px;
+}
+.download-web h2 {
+  font-size: 30px;
+}
+.download-web p:not(.eyebrow) {
+  color: var(--muted);
+  margin: 20px 0 25px;
+  font-size: 14px;
+}
+.download-web .ant-btn {
+  font-size: 13px;
+  white-space: normal;
+  height: auto;
+  min-height: 48px;
+}
+.download-web .cta-actions {
+  gap: 16px 24px;
+}
+.download-web small {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.8;
+  margin-top: 24px;
+}
+.guide-callout {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 30px;
+  padding-block: 50px;
+}
+.guide-callout h2 {
+  font-size: 25px;
+}
+.guide-callout p {
+  color: var(--muted);
+  font-size: 13px;
+  margin-top: 15px;
+}
+.guide-callout a {
+  flex-shrink: 0;
+}
+.download-disclaimer {
+  color: var(--muted);
+  font-size: 11px;
+  border-top: 1px solid var(--line);
+  padding-block: 25px 60px;
+}

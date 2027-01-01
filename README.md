@@ -2,7 +2,7 @@
 
 简体中文 · [English](README_EN.md) · [Русский](README_RU.md)
 
-[下载客户端](https://github.com/piperhex/remoteai/releases) · [官网](https://piperhex.github.io/remoteai/) · [网页版](https://codex.onepiper.cloud/web/)
+[下载客户端](https://github.com/piperhex/remoteai/releases) · [官网](https://remoteai.piperhex.com/) · [网页版](https://codex.onepiper.cloud/web/)
 
 Remote AI 是一个 AI 编程工作台。你可以在 Agent Hub 中用 Codex、Claude 或 Gemini 处理项目，
 查看命令输出和文件改动，也可以从手机或浏览器继续电脑上的任务。

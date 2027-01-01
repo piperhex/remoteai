@@ -33,9 +33,9 @@ export function Features({ language }: { language: Language }) {
             </Button>
           ))}
         </div>
-        <div className="feature-catalog" aria-live="polite">
+        <div className="feature-catalog" data-category={selected} aria-live="polite">
           {visible.map((feature) => (
-            <FeatureCard feature={feature} language={language} key={feature.slug} />
+            <FeatureCard feature={feature} language={language} visual heading="h2" key={feature.slug} />
           ))}
         </div>
       </div>

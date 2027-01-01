@@ -4,7 +4,7 @@ import type { Language } from '@remoteai/i18n/website-content/types';
 import { languageLabels, languageNames, ui } from '@remoteai/i18n/website-content/ui-text';
 import { href, languages, languageTags } from '../lib/site';
 
-export function LanguageMenu({ language, path }: { language: Language; path: string }) {
+export function useHeaderMenu() {
   const menu = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     const dismiss = (event: PointerEvent) => {
@@ -24,10 +24,16 @@ export function LanguageMenu({ language, path }: { language: Language; path: str
       document.removeEventListener('keydown', escape);
     };
   }, []);
+  return menu;
+}
+
+export function LanguageMenu({ language, path }: { language: Language; path: string }) {
+  const menu = useHeaderMenu();
   const target = path === '404/' ? '' : path;
   return <details ref={menu} className="language-switch">
-    <summary aria-label={ui(language, 'languageSwitch')}>
+    <summary>
       <Languages size={17} aria-hidden="true" />
+      <span className="visually-hidden">{ui(language, 'languageSwitch')}</span>
       <span lang={languageTags[language]}>{languageLabels[language]}</span>
       <ChevronDown size={14} aria-hidden="true" />
     </summary>

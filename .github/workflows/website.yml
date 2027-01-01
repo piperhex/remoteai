@@ -11,6 +11,8 @@ on:
       - 'package-lock.json'
       - '.github/workflows/website.yml'
       - 'scripts/test-playwright.mjs'
+      - 'scripts/workspaceI18nAlias.ts'
+      - 'scripts/i18n.mjs'
       - 'scripts/testing/**'
   pull_request:
     paths:
@@ -21,6 +23,8 @@ on:
       - 'package-lock.json'
       - '.github/workflows/website.yml'
       - 'scripts/test-playwright.mjs'
+      - 'scripts/workspaceI18nAlias.ts'
+      - 'scripts/i18n.mjs'
       - 'scripts/testing/**'
   workflow_dispatch:
 
@@ -32,7 +36,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  WEBSITE_URL: ${{ vars.WEBSITE_URL || 'https://piperhex.github.io/remoteai/' }}
+  WEBSITE_URL: ${{ vars.WEBSITE_URL || 'https://remoteai.piperhex.com/' }}
 
 jobs:
   build:

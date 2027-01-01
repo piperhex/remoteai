@@ -1,0 +1,103 @@
+@media (max-width: 900px) {
+  .header-actions {
+    gap: 15px;
+  }
+  .faq-section {
+    grid-template-columns: 1fr;
+    gap: 24px;
+  }
+  .footer-main {
+    grid-template-columns: 1.5fr 1fr 1fr;
+  }
+  .footer-main > div:first-child {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 1120px) {
+  .desktop-nav {
+    display: none;
+  }
+  .header-inner {
+    justify-content: space-between;
+  }
+  .mobile-menu {
+    display: block;
+  }
+}
+@media (max-width: 640px) {
+  .shell {
+    padding-inline: 22px;
+  }
+  .header-inner {
+    height: 68px;
+    gap: 10px;
+    justify-content: space-between;
+  }
+  .brand {
+    font-size: 20px;
+    gap: 6px;
+  }
+  .brand img {
+    width: 31px;
+    height: 31px;
+  }
+  .header-download, .header-github {
+    display: none;
+  }
+  .header-actions {
+    gap: 8px;
+  }
+  .language-switch summary > svg:first-child {
+    display: none;
+  }
+  .eyebrow {
+    font-size: 12px;
+    margin-bottom: 14px;
+  }
+  .closing-cta {
+    padding-block: 72px;
+  }
+  .closing-cta > p:not(.eyebrow) {
+    font-size: 14px;
+  }
+  .footer-main {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 22px 15px;
+    padding-bottom: 34px;
+  }
+  .footer-column {
+    gap: 14px;
+  }
+  .footer-column h2 {
+    font-size: 12px;
+  }
+  .footer-column a {
+    font-size: 12px;
+  }
+  .footer-bottom {
+    display: grid;
+    font-size: 12px;
+  }
+  .faq-section {
+    padding-block: 45px;
+  }
+  .faq-section h2 {
+    font-size: 28px;
+  }
+}
+@media (max-width: 370px) {
+  .header-inner {
+    padding-inline: 14px;
+    gap: 6px;
+  }
+  .brand {
+    font-size: 17px;
+  }
+  .header-actions {
+    gap: 4px;
+  }
+  .language-switch summary {
+    gap: 4px;
+    padding-inline: 7px;
+  }
+}

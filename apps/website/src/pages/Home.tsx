@@ -1,68 +1,66 @@
-import { ArrowUpRight, Github } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Github } from 'lucide-react';
 import { Button } from 'antd';
 import { copy, homeFaqs } from '@remoteai/i18n/website-content/copy';
-import { features } from '@remoteai/i18n/website-content/features';
+import { features, featureImageAlt } from '@remoteai/i18n/website-content/features';
 import type { Language } from '@remoteai/i18n/website-content/types';
-import { href, LINKS } from '../lib/site';
 import { ui } from '@remoteai/i18n/website-content/ui-text';
+import { href, LINKS } from '../lib/site';
 import { ClosingCta, Faq } from '../components/Shared';
-import { ConnectionIllustration } from '../components/ProductFigure';
+import { Screenshot } from '../components/ProductFigure';
 import { FeatureCard } from '../components/FeatureCard';
 import { HomeHero } from '../components/HomeHero';
 import { HomeShowcase } from '../components/HomeShowcase';
-import { HomeStories } from '../components/HomeStories';
+import { ProductTour } from '../components/ProductTour';
 
 function RemoteSection({ language }: { language: Language }) {
   const t = copy(language);
+  const remote = features.find(feature => feature.slug === 'remote-workspace')!;
   return (
-    <section className="remote-section">
-      <div className="shell remote-inner">
-        <div className="remote-copy">
-          <p className="eyebrow">{t.home.remoteLabel}</p>
-          <h2>{t.home.remoteTitle}</h2>
-          <p>{t.home.remoteBody}</p>
-          <Button size="large" href={href(language, 'features/remote-workspace/')}>
-            {t.home.remoteLink}
-            <ArrowUpRight size={17} aria-hidden="true" />
+    <section className="shell remote-inner">
+      <div className="remote-copy">
+        <p className="eyebrow">{t.home.remoteLabel}</p>
+        <h2>{t.home.remoteTitle}</h2>
+        <p>{t.home.remoteBody}</p>
+        <div className="cta-actions">
+          <Button size="large" href={LINKS.web}>
+            {t.common.web}<ArrowUpRight size={16} aria-hidden="true" />
           </Button>
-          <small>{t.home.remoteNote}</small>
+          <a className="text-link" href={href(language, 'features/remote-workspace/')}>
+            {t.home.remoteLink}<ArrowRight size={16} aria-hidden="true" />
+          </a>
         </div>
-        <ConnectionIllustration language={language} />
+        <small>{t.home.remoteNote}</small>
+      </div>
+      <div className="remote-screen">
+        <Screenshot language={language} name={remote.image} alt={featureImageAlt(remote, language)}
+          sizes="(max-width: 840px) 88vw, 600px" />
       </div>
     </section>
   );
 }
 
-function DetailsSection({ language }: { language: Language }) {
+function ToolsSection({ language }: { language: Language }) {
   const t = copy(language);
-  const picks = features.filter((feature) => ['accounts', 'themes', 'token-usage'].includes(feature.slug));
+  const picks = features.filter(feature => ['conversations', 'providers', 'skills'].includes(feature.slug));
   return (
-    <section className="section shell">
+    <section className="tools-section shell">
       <div className="section-heading">
-        <div>
-          <p className="eyebrow">MAKE IT YOUR WORKSPACE</p>
-          <h2>{t.home.detailsTitle}</h2>
-        </div>
-        <p>{t.home.detailsBody}</p>
+        <h2>{ui(language, 'related')}</h2>
+        <a className="text-link" href={href(language, 'features/')}>
+          {t.common.all}<ArrowUpRight size={18} aria-hidden="true" />
+        </a>
       </div>
       <div className="feature-grid">
-        {picks.map((feature) => (
-          <FeatureCard feature={feature} language={language} visual key={feature.slug} />
-        ))}
+        {picks.map(feature => <FeatureCard feature={feature} language={language} visual key={feature.slug} />)}
       </div>
-      <a className="text-link all-features-link" href={href(language, 'features/')}>
-        {t.common.all}
-        <ArrowUpRight size={18} aria-hidden="true" />
-      </a>
       <div className="open-source-banner">
-        <Github size={36} strokeWidth={1.4} aria-hidden="true" />
+        <Github size={32} strokeWidth={1.6} aria-hidden="true" />
         <div>
           <h3>{ui(language, 'openCodeTitle')}</h3>
           <p>{ui(language, 'openCodeBody')}</p>
         </div>
         <a className="text-link" href={LINKS.repository}>
-          GitHub
-          <ArrowUpRight size={18} aria-hidden="true" />
+          GitHub<ArrowUpRight size={18} aria-hidden="true" />
         </a>
       </div>
     </section>
@@ -72,13 +70,11 @@ function DetailsSection({ language }: { language: Language }) {
 export function Home({ language }: { language: Language }) {
   return (
     <>
-      <div className="home-intro">
-        <HomeHero language={language} />
-        <HomeShowcase language={language} />
-      </div>
-      <HomeStories language={language} />
+      <HomeHero language={language} />
+      <ProductTour language={language} />
+      <HomeShowcase language={language} />
       <RemoteSection language={language} />
-      <DetailsSection language={language} />
+      <ToolsSection language={language} />
       <div className="shell">
         <Faq items={homeFaqs[language]} title={copy(language).home.faqTitle} />
       </div>

@@ -1,36 +1,32 @@
-import { Check, Command, Laptop, Monitor, MousePointer2, Smartphone, Terminal } from 'lucide-react';
+import { Fragment, useRef, type MouseEvent } from 'react';
+import { ArrowRight, Check, Command, Expand, ExternalLink, Monitor, MousePointer2, X } from 'lucide-react';
 import { copy } from '@remoteai/i18n/website-content/copy';
 import { featureImageAlt } from '@remoteai/i18n/website-content/features';
 import type { Feature, Language } from '@remoteai/i18n/website-content/types';
-import { asset } from '../lib/site';
 import { ui } from '@remoteai/i18n/website-content/ui-text';
+import { asset } from '../lib/site';
+import screenshots from '../lib/screenshots.json';
 
-const dimensions: Record<string, [number, number]> = {
-  'codex-gui': [1918, 993],
-  dashboard: [2125, 836],
-  conversations: [1875, 755],
-  providers: [2125, 585],
-  'token-usage': [2125, 1075],
-  'dream-skin': [1709, 787],
-  skills: [1180, 707],
-  'two-factor': [2125, 656],
-  'floating-usage-expanded': [696, 336],
-};
+interface Photo {
+  name: string;
+  alt: string;
+  priority?: boolean;
+  sizes?: string;
+}
 
-export function ProductImage({ name, alt, priority = false }: { name: string; alt: string; priority?: boolean }) {
-  const [width, height] = dimensions[name] ?? [1700, 925];
+const dimensions: Record<string, number[]> = screenshots;
+
+export function ProductImage({ name, alt, priority = false, sizes = '(max-width: 800px) 95vw, 1200px' }: Photo) {
+  const [width, height] = dimensions[name];
+  const src = asset(`${name}.webp`);
   return (
     <img
-      src={asset(`${name}.webp`)}
+      src={src}
       alt={alt}
       width={width}
       height={height}
-      srcSet={
-        width > 800
-          ? `${asset(`${name}-small.webp`)} 800w, ${asset(`${name}.webp`)} ${Math.min(width, 1700)}w`
-          : undefined
-      }
-      sizes="(max-width: 800px) 95vw, 1200px"
+      srcSet={width > 800 ? `${asset(`${name}-small.webp`)} 800w, ${src} ${width}w` : undefined}
+      sizes={sizes}
       loading={priority ? 'eager' : 'lazy'}
       {...(priority ? { fetchpriority: 'high' } : {})}
       decoding="async"
@@ -38,54 +34,33 @@ export function ProductImage({ name, alt, priority = false }: { name: string; al
   );
 }
 
-export function ConnectionIllustration({ language }: { language: Language }) {
+export function Screenshot({ language, ...photo }: Photo & { language: Language }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const src = asset(`${photo.name}.webp`);
+  function open(event: MouseEvent<HTMLAnchorElement>) {
+    if (!dialog.current?.showModal || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    dialog.current.showModal();
+  }
   return (
-    <div className="connection-art" role="img" aria-label={ui(language, 'connectionArt')}>
-      <div className="orbit orbit-one" />
-      <div className="orbit orbit-two" />
-      <div className="connection-host">
-        <div className="mini-window-bar">
-          <span />
-          <span />
-          <span />
-          <b>Remote AI</b>
+    <>
+      <a className="screenshot" href={src} onClick={open} aria-label={ui(language, 'zoom', { title: photo.alt })}>
+        <ProductImage {...photo} />
+        <span className="zoom-corner"><Expand size={16} aria-hidden="true" /></span>
+      </a>
+      <dialog className="preview" ref={dialog} aria-label={photo.alt}
+        onClick={event => { if (event.target === dialog.current) dialog.current?.close(); }}>
+        <div className="preview-tools">
+          <a href={src} target="_blank" rel="noopener noreferrer">
+            {ui(language, 'fullSize')} <ExternalLink size={15} aria-hidden="true" />
+          </a>
+          <button type="button" aria-label={ui(language, 'close')} onClick={() => dialog.current?.close()}>
+            <X size={22} aria-hidden="true" />
+          </button>
         </div>
-        <div className="connection-editor">
-          <div className="editor-sidebar">
-            <Terminal />
-            <i />
-            <i />
-            <i />
-          </div>
-          <div className="editor-code">
-            <span className="code-comment">// your next idea</span>
-            <span>
-              <em>const</em> possibilities = [
-            </span>
-            <span>&nbsp; 'build', 'connect', 'create'</span>
-            <span>];</span>
-            <div className="editor-status">
-              <span />
-              {ui(language, 'connectionRunning')}
-            </div>
-          </div>
-        </div>
-      </div>
-      <div className="device-node browser-node">
-        <Laptop size={25} />
-        <span>{ui(language, 'connectionBrowser')}</span>
-        <Check size={13} />
-      </div>
-      <div className="device-node phone-node">
-        <Smartphone size={25} />
-        <span>{ui(language, 'connectionMobile')}</span>
-        <Check size={13} />
-      </div>
-      <div className="connection-label">
-        <span />
-        {ui(language, 'connectionCaption')}
-      </div>
-    </div>
+        <img src={src} alt={photo.alt} loading="lazy" />
+      </dialog>
+    </>
   );
 }
 
@@ -96,17 +71,20 @@ function ComputerIllustration({ language }: { language: Language }) {
     <div className="computer-art" role="img" aria-label={labels.join(' → ')}>
       <div className="computer-art-title">
         <Monitor size={28} />
-        <span>COMPUTER USE</span>
+        <span>Computer Use</span>
       </div>
       <div className="computer-art-flow">
         {labels.map((label, index) => {
           const Icon = icons[index];
           return (
-            <div className="computer-art-step" key={label}>
-              <span className="step-index">0{index + 1}</span>
-              <Icon size={38} strokeWidth={1.4} />
-              <strong>{label}</strong>
-            </div>
+            <Fragment key={label}>
+              {index > 0 && <ArrowRight size={18} aria-hidden="true" />}
+              <div className="computer-art-step">
+                <span className="step-index">0{index + 1}</span>
+                <Icon size={38} strokeWidth={1.4} />
+                <strong>{label}</strong>
+              </div>
+            </Fragment>
           );
         })}
       </div>
@@ -124,13 +102,16 @@ export function ProductFigure({
   language: Language;
   priority?: boolean;
 }) {
-  let content = <ProductImage name={feature.image} alt={featureImageAlt(feature, language)} priority={priority} />;
-  if (feature.image === 'remote-workspace') content = <ConnectionIllustration language={language} />;
-  if (feature.image === 'computer-use') content = <ComputerIllustration language={language} />;
+  const diagram = feature.imageKind === 'diagram';
   return (
-    <figure className={`product-figure ${feature.imageKind ?? 'screenshot'}`}>
-      <div className="figure-surface">{content}</div>
-      <figcaption>{copy(language).common[feature.imageKind === 'diagram' ? 'diagram' : 'screenshot']}</figcaption>
+    <figure className={`product-figure ${feature.imageKind ?? 'capture'}`}>
+      <div className="figure-surface">
+        {diagram ? <ComputerIllustration language={language} /> : (
+          <Screenshot language={language} name={feature.image} alt={featureImageAlt(feature, language)}
+            priority={priority} />
+        )}
+      </div>
+      <figcaption>{copy(language).common[diagram ? 'diagram' : 'screenshot']}</figcaption>
     </figure>
   );
 }

@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · [English](README_EN.md) · Русский
 
-[Скачать приложение](https://github.com/piperhex/remoteai/releases) · [Сайт](https://piperhex.github.io/remoteai/) · [Веб-версия](https://codex.onepiper.cloud/web/)
+[Скачать приложение](https://github.com/piperhex/remoteai/releases) · [Сайт](https://remoteai.piperhex.com/ru/) · [Веб-версия](https://codex.onepiper.cloud/web/)
 
 Remote AI — среда разработки с поддержкой Codex, Claude и Gemini. В Agent Hub можно работать с проектом,
 просматривать вывод команд и изменения файлов, а затем продолжать работу с телефона или из браузера.

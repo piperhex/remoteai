@@ -1,25 +1,24 @@
 import { useState, type KeyboardEvent } from 'react';
-import { ArrowUpRight, Check, Command, LockKeyhole } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, ChevronRight } from 'lucide-react';
 import { copy } from '@remoteai/i18n/website-content/copy';
 import { featureContent, featureImageAlt, features } from '@remoteai/i18n/website-content/features';
 import type { Language } from '@remoteai/i18n/website-content/types';
-import { href } from '../lib/site';
 import { ui } from '@remoteai/i18n/website-content/ui-text';
-import { ProductImage } from './ProductFigure';
+import { href } from '../lib/site';
+import { Screenshot } from './ProductFigure';
 import { FeatureIcon } from './FeatureIcon';
 
-const showcaseSlugs = ['codex-gui', 'accounts', 'token-usage', 'themes'];
-const showcaseFeatures = showcaseSlugs.flatMap((slug) => features.filter((feature) => feature.slug === slug));
+const previewSlugs = ['codex-gui', 'task-review', 'accounts', 'token-usage', 'discover'];
+const previews = previewSlugs.flatMap(slug => features.filter(feature => feature.slug === slug));
 
 function moveTab(event: KeyboardEvent<HTMLButtonElement>, select: (index: number) => void) {
   const tabs = Array.from(event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? []);
   const current = tabs.indexOf(event.currentTarget);
   const last = tabs.length - 1;
+  const nextIndex = (current + 1) % tabs.length;
+  const previousIndex = (current + last) % tabs.length;
   const positions: Record<string, number> = {
-    ArrowRight: (current + 1) % tabs.length,
-    ArrowLeft: (current + last) % tabs.length,
-    Home: 0,
-    End: last,
+    ArrowRight: nextIndex, ArrowDown: nextIndex, ArrowLeft: previousIndex, ArrowUp: previousIndex, Home: 0, End: last,
   };
   const next = positions[event.key];
   if (next === undefined) return;
@@ -30,60 +29,46 @@ function moveTab(event: KeyboardEvent<HTMLButtonElement>, select: (index: number
 
 export function HomeShowcase({ language }: { language: Language }) {
   const [selected, setSelected] = useState(0);
-  const feature = showcaseFeatures[selected];
+  const feature = previews[selected];
+  const text = featureContent(feature, language);
   const t = copy(language);
   return (
-    <section id="workspace" className="workspace-section shell">
-      <div className="showcase-tabs" role="tablist" aria-label={ui(language, 'showcaseTabs')}>
-        {showcaseFeatures.map((item, index) => (
-          <button
-            key={item.slug}
-            type="button"
-            role="tab"
-            id={`preview-${item.slug}`}
-            aria-selected={index === selected}
-            aria-controls="showcase-panel"
-            tabIndex={index === selected ? 0 : -1}
-            onClick={() => setSelected(index)}
-            onKeyDown={(event) => moveTab(event, setSelected)}
-          >
-            <FeatureIcon slug={item.slug} size={17} />
-            {featureContent(item, language).title}
-          </button>
-        ))}
-      </div>
-      <div id="showcase-panel" role="tabpanel" aria-labelledby={`preview-${feature.slug}`} tabIndex={0}>
-        <div className="workspace-stage">
-          <div className="stage-heading">
-            <span className="window-controls" aria-hidden="true">
-              <i />
-              <i />
-              <i />
-            </span>
-            <span className="stage-address">
-              <LockKeyhole size={11} /> Remote AI / {featureContent(feature, language).title}
-            </span>
-            <Command size={15} aria-hidden="true" />
-          </div>
-          <div className="stage-image">
-            <ProductImage name={feature.image} alt={featureImageAlt(feature, language)} priority />
-          </div>
+    <section id="workspace" className="workspace-section shell section">
+      <div className="section-heading">
+        <div>
+          <p className="eyebrow">{t.nav.features}</p>
+          <h2>{t.home.detailsTitle}</h2>
         </div>
-        <div className="stage-footer">
-          <span>{t.common.screenshot}</span>
-          <a className="text-link" href={href(language, `features/${feature.slug}/`)}>
-            {t.common.learn}
-            <ArrowUpRight size={15} aria-hidden="true" />
+        <p>{t.home.detailsBody}</p>
+      </div>
+      <div className="showcase">
+        <div className="showcase-options">
+          <div className="showcase-tabs" role="tablist" aria-orientation="vertical"
+            aria-label={ui(language, 'showcaseTabs')}>
+            {previews.map((item, index) => (
+              <button key={item.slug} type="button" role="tab" id={`preview-${item.slug}`}
+                aria-selected={index === selected} aria-controls="showcase-panel" tabIndex={index === selected ? 0 : -1}
+                onClick={() => setSelected(index)} onKeyDown={event => moveTab(event, setSelected)}>
+                <FeatureIcon slug={item.slug} size={20} />
+                {featureContent(item, language).title}
+                <ChevronRight size={16} aria-hidden="true" />
+              </button>
+            ))}
+          </div>
+          <a className="text-link" href={href(language, 'features/')}>
+            {t.common.all}<ArrowRight size={16} aria-hidden="true" />
           </a>
         </div>
-      </div>
-      <div className="value-strip">
-        {t.home.pillars.map((text) => (
-          <span key={text}>
-            <Check size={15} aria-hidden="true" />
-            {text}
-          </span>
-        ))}
+        <div id="showcase-panel" role="tabpanel" aria-labelledby={`preview-${feature.slug}`} tabIndex={0}>
+          <Screenshot language={language} name={feature.image} alt={featureImageAlt(feature, language)}
+            sizes="(max-width: 840px) 92vw, 812px" />
+          <div className="stage-footer">
+            <p>{text.summary}</p>
+            <a className="text-link" href={href(language, `features/${feature.slug}/`)}>
+              {t.common.learn}<ArrowUpRight size={16} aria-hidden="true" />
+            </a>
+          </div>
+        </div>
       </div>
     </section>
   );

@@ -1,6 +1,6 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
-import { workspaceI18nAlias } from './workspaceI18nAlias';
+import { workspaceI18nAlias } from '../../../scripts/workspaceI18nAlias';
 import { boardsPlugin } from '../../../shared/boards/boardsPlugin';
 import { notesPlugin } from '../../../shared/notes/notesPlugin';
 import { workbookPlugin } from '../../../shared/workbooks/workbookPlugin';

@@ -1,6 +1,8 @@
-import { ArrowUpRight } from 'lucide-react';
+import { ArrowUpRight, Play } from 'lucide-react';
 import { copy, homeFaqs } from '@remoteai/i18n/website-content/copy';
 import type { Language } from '@remoteai/i18n/website-content/types';
+import { tour } from '@remoteai/i18n/website-content/tour';
+import { poster, timecode, tourDuration } from '../lib/tour';
 import { href, LINKS } from '../lib/site';
 import { Faq } from '../components/Shared';
 
@@ -10,10 +12,19 @@ export function Guide({ language }: { language: Language }) {
   const t = copy(language);
   return (
     <article className="shell guide-page">
-      <header className="page-heading">
-        <p className="eyebrow">{t.guide.label}</p>
-        <h1>{t.guide.title}</h1>
-        <p>{t.guide.description}</p>
+      <header className="guide-intro">
+        <div className="page-heading">
+          <p className="eyebrow">{t.guide.label}</p>
+          <h1>{t.guide.title}</h1>
+          <p>{t.guide.description}</p>
+        </div>
+        <a className="guide-demo" href={href(language, 'demo/?t=0')}>
+          <img src={poster} alt={tour(language).title} width={1440} height={810} />
+          <span>
+            <Play size={15} fill="currentColor" aria-hidden="true" />
+            {tour(language).watch} · {timecode(tourDuration)}
+          </span>
+        </a>
       </header>
       <div className="guide-steps">
         {t.guide.sections.map((section, index) => (

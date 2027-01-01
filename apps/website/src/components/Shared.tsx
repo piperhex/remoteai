@@ -27,7 +27,7 @@ export function ClosingCta({ language }: { language: Language }) {
       <div className="closing-symbol" aria-hidden="true">
         ↗
       </div>
-      <p className="eyebrow">LET’S MAKE SOMETHING.</p>
+      <p className="eyebrow">{t.common.start}</p>
       <h2>{t.home.finalTitle}</h2>
       <p>{t.home.finalBody}</p>
       <Actions language={language} />
@@ -40,7 +40,7 @@ export function ClosingCta({ language }: { language: Language }) {
 
 export function Faq({ items, title }: { items: { question: string; answer: string }[]; title: string }) {
   return (
-    <section className="faq-section" aria-label={title}>
+    <section id="faq" className="faq-section" aria-label={title}>
       <h2>{title}</h2>
       <div className="faq-list">
         {items.map((item) => (

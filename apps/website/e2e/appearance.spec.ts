@@ -65,18 +65,18 @@ test('product previews support clicks and keyboard navigation with matching deta
   await tabs.getByRole('tab', { name: '多账号管理' }).click();
   const panel = page.getByRole('tabpanel');
   await expect(panel).toHaveAccessibleName('多账号管理');
-  await expect(panel.locator('img')).toHaveAttribute('src', /dashboard\.webp$/);
-  await expect(panel.getByRole('link')).toHaveAttribute('href', `${basePath}features/accounts/`);
+  await expect(panel.getByRole('img')).toHaveAttribute('src', /dashboard\.webp$/);
+  await expect(panel.getByRole('link', { name: '了解更多' })).toHaveAttribute('href', `${basePath}features/accounts/`);
   await page.keyboard.press('ArrowRight');
   await expect(panel).toHaveAccessibleName('Token 用量分析');
   await page.keyboard.press('End');
-  await expect(panel).toHaveAccessibleName('Dream Skin 主题');
+  await expect(panel).toHaveAccessibleName('发现工具');
   await page.keyboard.press('ArrowRight');
-  await expect(panel).toHaveAccessibleName('Codex GUI');
+  await expect(panel).toHaveAccessibleName('Agent Hub');
   await page.keyboard.press('ArrowLeft');
-  await expect(panel).toHaveAccessibleName('Dream Skin 主题');
+  await expect(panel).toHaveAccessibleName('发现工具');
   await page.keyboard.press('Home');
-  await expect(panel).toHaveAccessibleName('Codex GUI');
+  await expect(panel).toHaveAccessibleName('Agent Hub');
 });
 
 test('white theme remains usable on narrow and tablet screens', async ({ page }) => {
@@ -84,6 +84,7 @@ test('white theme remains usable on narrow and tablet screens', async ({ page })
   for (const width of [320, 768]) {
     await page.setViewportSize({ width, height: 900 });
     const paths = [
+      'demo/', 'en/demo/', 'ru/demo/', 'ja/demo/', 'features/task-review/', 'features/discover/',
       '', 'en/', 'ru/', 'features/', 'features/remote-workspace/', 'download/', 'ru/download/', 'guide/',
       'resources/', 'en/resources/', 'ru/resources/', 'ja/', 'ja/download/', 'ja/resources/',
     ];

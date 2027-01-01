@@ -16,6 +16,10 @@ html {
 body {
   margin: 0;
   min-width: 320px;
+  caret-color: transparent;
+}
+input, textarea, [contenteditable="true"] {
+  caret-color: auto;
 }
 button,
 input {
@@ -78,13 +82,13 @@ svg {
   vertical-align: middle;
 }
 .shell {
-  max-width: 1264px;
+  max-width: 1312px;
   padding-inline: 32px;
   margin-inline: auto;
 }
 .eyebrow {
-  font-size: 11px;
-  letter-spacing: 0.15em;
+  font-size: 13px;
+  letter-spacing: 0.08em;
   font-weight: 650;
   color: var(--accent);
   margin-bottom: 22px;
@@ -111,6 +115,14 @@ svg {
 .skip-link:focus {
   top: 12px;
 }
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  overflow: hidden;
+}
 .site-header {
   position: sticky;
   top: 0;
@@ -122,11 +134,12 @@ svg {
 .header-inner {
   display: flex;
   align-items: center;
-  height: 80px;
+  height: 72px;
   gap: 28px;
 }
 .brand {
   display: inline-flex;
+  white-space: nowrap;
   align-items: center;
   gap: 9px;
   font-size: 22px;
@@ -134,11 +147,11 @@ svg {
   letter-spacing: -0.7px;
 }
 .brand-ai {
-  font-weight: 400;
+  font-weight: 650;
 }
 .desktop-nav {
   display: flex;
-  gap: 31px;
+  gap: clamp(18px, 2.2vw, 33px);
   align-items: center;
   margin-inline: auto;
   font-size: 14px;
@@ -159,6 +172,15 @@ svg {
   align-items: center;
   gap: 16px;
 }
+.header-github {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 36px;
+}
+.header-github:hover {
+  color: var(--accent);
+}
 .language-switch {
   position: relative;
   font-size: 12px;
@@ -166,6 +188,7 @@ svg {
 }
 .language-switch summary {
   display: flex;
+  white-space: nowrap;
   gap: 6px;
   align-items: center;
   padding: 7px 9px;
@@ -232,6 +255,11 @@ svg {
   top: 70px;
   width: min(280px, calc(100vw - 40px));
   max-width: 400px;
+  max-height: calc(100dvh - 82px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-hover) transparent;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 12px;
@@ -243,6 +271,11 @@ svg {
 .mobile-menu nav a {
   padding: 12px;
   font-size: 15px;
+  border-radius: 7px;
+}
+.mobile-menu nav a:hover, .mobile-menu nav a[aria-current] {
+  color: var(--accent);
+  background: var(--accent-soft);
 }
 .site-footer {
   border-top: 1px solid var(--line);
@@ -307,11 +340,11 @@ svg {
 .closing-cta {
   position: relative;
   text-align: center;
-  padding-block: 104px;
+  padding-block: 85px;
   overflow: hidden;
 }
 .closing-cta h2 {
-  font-size: clamp(40px, 5vw, 66px);
+  font-size: clamp(32px, 3.6vw, 52px);
   line-height: 1.24;
 }
 .closing-cta > p:not(.eyebrow) {
@@ -373,104 +406,6 @@ svg {
   padding: 0 24px 24px 0;
   font-size: 14px;
   color: var(--muted);
-}
-@media (max-width: 900px) {
-  .desktop-nav {
-    gap: 20px;
-  }
-  .header-actions {
-    gap: 15px;
-  }
-  .faq-section {
-    grid-template-columns: 1fr;
-    gap: 24px;
-  }
-  .footer-main {
-    grid-template-columns: 1.5fr 1fr 1fr;
-  }
-  .footer-main > div:first-child {
-    grid-column: 1 / -1;
-  }
-}
-@media (min-width: 641px) and (max-width: 780px) {
-  .header-inner {
-    gap: 16px;
-  }
-  .desktop-nav {
-    gap: 15px;
-    font-size: 12px;
-  }
-  .header-actions {
-    gap: 12px;
-  }
-  .header-download {
-    display: none;
-  }
-}
-@media (max-width: 640px) {
-  .shell {
-    padding-inline: 22px;
-  }
-  .header-inner {
-    height: 68px;
-    gap: 10px;
-    justify-content: space-between;
-  }
-  .brand {
-    font-size: 20px;
-    gap: 6px;
-  }
-  .brand img {
-    width: 31px;
-    height: 31px;
-  }
-  .desktop-nav,
-  .header-download {
-    display: none;
-  }
-  .header-actions {
-    gap: 8px;
-  }
-  .language-switch summary > svg:first-child {
-    display: none;
-  }
-  .mobile-menu {
-    display: block;
-  }
-  .eyebrow {
-    font-size: 9px;
-    margin-bottom: 17px;
-  }
-  .closing-cta {
-    padding-block: 72px;
-  }
-  .closing-cta > p:not(.eyebrow) {
-    font-size: 14px;
-  }
-  .footer-main {
-    grid-template-columns: repeat(3, 1fr);
-    gap: 22px 15px;
-    padding-bottom: 34px;
-  }
-  .footer-column {
-    gap: 14px;
-  }
-  .footer-column h2 {
-    font-size: 12px;
-  }
-  .footer-column a {
-    font-size: 12px;
-  }
-  .footer-bottom {
-    display: grid;
-    font-size: 10px;
-  }
-  .faq-section {
-    padding-block: 45px;
-  }
-  .faq-section h2 {
-    font-size: 28px;
-  }
 }
 @media (prefers-reduced-motion: reduce) {
   html {

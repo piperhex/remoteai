@@ -1,0 +1,54 @@
+{
+  "compilerOptions": {
+    "paths": {
+      "@remoteai/i18n": [
+        "../../packages/i18n/src/index.ts"
+      ],
+      "@remoteai/i18n/react": [
+        "../../packages/i18n/src/react.tsx"
+      ],
+      "@remoteai/i18n/common": [
+        "../../packages/i18n/src/catalogs/common/index.ts"
+      ],
+      "@remoteai/i18n/desktop": [
+        "../../packages/i18n/src/catalogs/desktop/index.ts"
+      ],
+      "@remoteai/i18n/website": [
+        "../../packages/i18n/src/catalogs/website/index.ts"
+      ],
+      "@remoteai/i18n/catalogs/*": [
+        "../../packages/i18n/src/catalogs/*/index.ts"
+      ],
+      "@remoteai/i18n/loader": [
+        "../../packages/i18n/src/catalogs/loader.ts"
+      ],
+      "@remoteai/i18n/client": [
+        "../../packages/i18n/src/catalogs/client/index.ts"
+      ],
+      "@remoteai/i18n/errors": [
+        "../../packages/i18n/src/errors.ts"
+      ],
+      "@remoteai/i18n/copy/*": [
+        "../../packages/i18n/src/copy/*.ts"
+      ],
+      "@remoteai/i18n/website-content/*.json": [
+        "../../packages/i18n/src/website-content/*.json"
+      ],
+      "@remoteai/i18n/website-content/*": [
+        "../../packages/i18n/src/website-content/*.ts"
+      ],
+      "@remoteai/i18n/legal/*.json": [
+        "../../packages/i18n/src/legal/*.json"
+      ],
+      "@remoteai/i18n/legal/*": [
+        "../../packages/i18n/src/legal/*.ts"
+      ],
+      "@remoteai/i18n/error-templates": [
+        "../../packages/i18n/src/errorTemplates.json"
+      ],
+      "@remoteai/i18n/tooling/dream-skin": [
+        "../../packages/i18n/tooling/dreamSkin.mjs"
+      ]
+    }
+  }
+}

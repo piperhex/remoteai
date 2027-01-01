@@ -3,7 +3,8 @@ import { Apple, ArrowRight, ArrowUpRight, Download as DownloadIcon, Monitor, Ter
 import { copy } from '@remoteai/i18n/website-content/copy';
 import type { Language } from '@remoteai/i18n/website-content/types';
 import { href, LINKS } from '../lib/site';
-import { ConnectionIllustration } from '../components/ProductFigure';
+import { Screenshot } from '../components/ProductFigure';
+import { featureImageAlt, findFeature } from '@remoteai/i18n/website-content/features';
 
 const platformIcons = [Monitor, Apple, Terminal];
 
@@ -40,15 +41,22 @@ export function Download({ language }: { language: Language }) {
       <p className="download-availability">{t.download.available}</p>
       <section className="download-web">
         <div>
-          <p className="eyebrow">CONTINUE IN YOUR BROWSER</p>
+          <p className="eyebrow">{t.home.remoteLabel}</p>
           <h2>{t.download.webTitle}</h2>
           <p>{t.download.webBody}</p>
-          <Button size="large" href={LINKS.web}>
-            {t.common.web}
-            <ArrowUpRight size={17} />
-          </Button>
+          <div className="cta-actions">
+            <Button size="large" href={LINKS.web}>
+              {t.common.web}
+              <ArrowUpRight size={17} />
+            </Button>
+            <a className="text-link" href={LINKS.mobile}>
+              {t.download.mobileLink} <ArrowUpRight size={17} aria-hidden="true" />
+            </a>
+          </div>
+          <small>{t.download.mobileNote}</small>
         </div>
-        <ConnectionIllustration language={language} />
+        <Screenshot language={language} name="web-review"
+          alt={featureImageAlt(findFeature('task-review')!, language)} sizes="(max-width: 800px) 90vw, 560px" />
       </section>
       <section className="guide-callout">
         <div>

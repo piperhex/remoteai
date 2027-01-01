@@ -7,6 +7,7 @@ export const LINKS = {
   repository: 'https://github.com/piperhex/remoteai',
   releases: 'https://github.com/piperhex/remoteai/releases',
   latest: 'https://github.com/piperhex/remoteai/releases/latest',
+  mobile: 'https://github.com/piperhex/remoteai-native/releases/latest',
   web: 'https://codex.onepiper.cloud/web/',
   license: 'https://github.com/piperhex/remoteai/blob/master/LICENSE',
   issues: 'https://github.com/piperhex/remoteai/issues',

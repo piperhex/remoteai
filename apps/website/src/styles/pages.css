@@ -3,6 +3,7 @@
   max-width: 850px;
 }
 .page-heading > p:not(.eyebrow) {
+  text-wrap: balance;
   max-width: 620px;
   color: var(--muted);
   font-size: 16px;
@@ -29,8 +30,34 @@
 .feature-catalog .feature-card {
   min-height: 235px;
 }
-.feature-catalog .feature-card:nth-child(5n + 1) {
+.feature-catalog .feature-card-image {
+  padding: 18px 18px 0;
+  height: auto;
+  aspect-ratio: 2 / 1;
+  background: linear-gradient(155deg, var(--accent-soft), var(--surface-raised));
+}
+.feature-catalog .feature-card-image img {
+  width: 100%;
+  min-height: 100%;
+  object-fit: cover;
+  object-position: top left;
+  border-radius: 7px 7px 0 0;
+}
+.card-diagram {
+  display: flex;
+  align-items: center;
+  justify-content: space-evenly;
+  height: 100%;
+  color: var(--accent);
+  padding-bottom: 18px;
+}
+.card-diagram svg:nth-child(odd) {
+  width: 21%;
+  height: auto;
+  padding: 5%;
   background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
 }
 .feature-heading {
   padding-top: 35px;
@@ -86,7 +113,7 @@
   padding: 24px;
   overflow: hidden;
 }
-.figure-surface > img {
+.figure-surface > .screenshot {
   width: 100%;
   height: auto;
   border-radius: 8px;
@@ -104,7 +131,7 @@
   justify-content: center;
   align-items: center;
 }
-.product-figure.compact img {
+.product-figure.compact .screenshot {
   width: 345px;
   box-shadow: 0 24px 60px #0002;
   border-radius: 18px;
@@ -253,106 +280,50 @@
   margin-bottom: 30px;
   font-size: 32px;
 }
-.download-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 22px;
-}
-.download-card {
-  border: 1px solid var(--line);
-  border-radius: 15px;
-  background: var(--surface);
-  padding: 32px;
-  min-width: 0;
-}
-.download-card > svg {
-  color: var(--accent);
-  margin-bottom: 33px;
-}
-.download-card h2 {
-  font-size: 27px;
-  letter-spacing: -0.03em;
-}
-.download-card p {
-  color: var(--muted);
-  font-size: 13px;
-  margin-top: 12px;
-}
-.download-card > span {
-  display: block;
-  color: var(--subtle);
-  font-size: 11px;
-  margin-top: 20px;
-  min-height: 34px;
-}
-.download-card .ant-btn {
-  width: 100%;
-  font-size: 13px;
-  margin-top: 18px;
-  /* A longer translated label wraps inside the button instead of widening the card. */
-  height: auto;
-  min-height: 50px;
-  white-space: normal;
-}
-.download-availability {
-  font-size: 11px;
-  color: var(--muted);
-  margin-top: 17px;
-}
-.download-web {
-  background: var(--surface);
-  color: var(--ink);
-  padding: 48px;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  align-items: center;
-  gap: 25px;
-  margin-top: 70px;
-  border-radius: 15px;
-  border: 1px solid var(--line);
-}
-.download-web .eyebrow {
-  color: var(--accent);
-  font-size: 9px;
-}
-.download-web h2 {
-  font-size: 30px;
-}
-.download-web p:not(.eyebrow) {
-  color: var(--muted);
-  margin: 20px 0 25px;
-  font-size: 14px;
-}
-.download-web .ant-btn {
-  font-size: 13px;
-}
-.guide-callout {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 30px;
-  padding-block: 50px;
-}
-.guide-callout h2 {
-  font-size: 25px;
-}
-.guide-callout p {
-  color: var(--muted);
-  font-size: 13px;
-  margin-top: 15px;
-}
-.guide-callout a {
-  flex-shrink: 0;
-}
-.download-disclaimer {
-  color: var(--muted);
-  font-size: 11px;
-  border-top: 1px solid var(--line);
-  padding-block: 25px 60px;
-}
 .guide-page {
   max-width: 1040px;
   padding-bottom: 65px;
+}
+.guide-intro {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 42px;
+  align-items: center;
+  margin-block: 60px;
+}
+.guide-intro .page-heading {
+  padding: 0;
+}
+.guide-intro h1 {
+  font-size: clamp(38px, 4vw, 53px);
+}
+.guide-demo {
+  position: relative;
+  display: block;
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: var(--shadow);
+}
+.guide-demo img {
+  width: 100%;
+  height: auto;
+}
+.guide-demo span {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  position: absolute;
+  left: 16px;
+  bottom: 16px;
+  background: var(--lime);
+  color: #101916;
+  font-size: 13px;
+  font-weight: 600;
+  border-radius: 30px;
+  padding: 10px 16px;
+}
+.guide-demo:hover span {
+  background: white;
 }
 .guide-steps {
   display: grid;

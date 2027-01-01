@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · English · [Русский](README_RU.md)
 
-[Download](https://github.com/piperhex/remoteai/releases) · [Website](https://piperhex.github.io/remoteai/) · [Web app](https://codex.onepiper.cloud/web/)
+[Download](https://github.com/piperhex/remoteai/releases) · [Website](https://remoteai.piperhex.com/en/) · [Web app](https://codex.onepiper.cloud/web/)
 
 Remote AI is a coding workspace for Codex, Claude and Gemini. Use Agent Hub to work on a project,
 review commands and file changes, and continue the same task from a phone or browser.

@@ -3,6 +3,7 @@ import { basePath } from '../scripts/site.config.mjs';
 
 for (const appearance of ['dark', 'light']) {
   test(`every exported page hydrates and loads its images in ${appearance}`, async ({ page, request }) => {
+    test.setTimeout(90_000);
     await page.addInitScript((value) => localStorage.setItem('remoteai-website-theme', value), appearance);
     const sitemap = await request.get(`${basePath}sitemap.xml`);
     const paths = [...(await sitemap.text()).matchAll(/<loc>(.*?)<\/loc>/g)].map((match) => new URL(match[1]).pathname);
@@ -34,7 +35,7 @@ for (const appearance of ['dark', 'light']) {
 test('navigation, feature filters, language switch and FAQ work', async ({ page }) => {
   await page.goto('./');
   await page.getByRole('navigation', { name: '主导航', exact: true }).getByText('探索功能').click();
-  await expect(page.locator('.feature-catalog .feature-card')).toHaveCount(11);
+  await expect(page.locator('.feature-catalog .feature-card')).toHaveCount(13);
   await page.getByRole('button', { name: '连接与操作', exact: true }).click();
   await expect(page.locator('.feature-catalog .feature-card')).toHaveCount(2);
   await page
@@ -101,8 +102,15 @@ test('narrow screens keep navigation and long feature pages usable', async ({ pa
   }
   await page.goto('./');
   await page.getByLabel('打开导航', { exact: true }).click();
+  await expect(page.locator('.mobile-menu nav')).toBeVisible();
   await page.getByRole('navigation', { name: '移动导航' }).getByText('使用指南').click();
   await expect(page).toHaveURL(/\/guide\/$/);
+  await expect(page.locator('.guide-demo')).toHaveAttribute('href', `${basePath}demo/?t=0`);
+  await page.goto('download/');
+  await expect(page.locator('.download-web a[href*="remoteai-native"]')).toHaveAttribute(
+    'href', 'https://github.com/piperhex/remoteai-native/releases/latest',
+  );
+  await expect(page.locator('.download-web small')).toContainText('iOS');
 });
 
 test('core content, FAQ and mobile navigation remain usable without JavaScript', async ({ browser, baseURL }) => {
@@ -116,7 +124,7 @@ test('core content, FAQ and mobile navigation remain usable without JavaScript',
   await expect(page.locator('details[open]')).toContainText('不需要');
   await page.getByLabel('打开导航', { exact: true }).click();
   await page.getByRole('navigation', { name: '移动导航' }).getByText('下载', { exact: true }).click();
-  await expect(page.locator('h1')).toContainText('你的下一段工作');
+  await expect(page.locator('h1')).toContainText('下载 Remote AI');
   await page.locator('.site-footer').getByRole('link', { name: 'AI 资源', exact: true }).click();
   await expect(page.locator('.resource-card')).toHaveCount(26);
   await page.getByRole('navigation', { name: '按需探索' }).getByRole('link', { name: /评测与学习/ }).click();
@@ -135,7 +143,13 @@ test('core content, FAQ and mobile navigation remain usable without JavaScript',
   await expect(page.getByRole('heading', { name: 'Оценка моделей и обучение 4', exact: true })).toBeInViewport();
   await page.goto('ja/');
   await expect(page.locator('html')).toHaveAttribute('lang', 'ja');
-  await expect(page.locator('h1')).toContainText('アイデアを');
+  await expect(page.locator('h1')).toContainText('パソコンで開発');
+  await expect(page.locator('.showcase-tabs')).toBeHidden();
+  await expect(page.locator('.hero-phone .screenshot')).toHaveAttribute('href', /phone\.webp$/);
+  await page.goto('ja/demo/');
+  await expect(page.locator('video[controls]')).toBeVisible();
+  await expect(page.locator('.chapters p')).toHaveCount(4);
+  await expect(page.locator('.chapters a[download]')).toHaveAttribute('href', /\.mp4$/);
   await page.goto('ja/resources/');
   await expect(page.locator('.resource-card')).toHaveCount(26);
   await context.close();

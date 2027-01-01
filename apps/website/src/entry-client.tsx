@@ -1,15 +1,18 @@
 import { createRoot, hydrateRoot } from 'react-dom/client';
 import { App, type Route } from './App';
-import { isLanguage, readRoute } from './lib/site';
+import { isLanguage, languageTags, readRoute } from './lib/site';
 import './styles/theme.css';
 import './styles/base.css';
+import './styles/base-responsive.css';
 import './styles/home.css';
 import './styles/home-responsive.css';
 import './styles/pages.css';
+import './styles/download.css';
 import './styles/pages-responsive.css';
 import './styles/illustrations.css';
 import './styles/showcase.css';
-import './styles/stories.css';
+import './styles/tour.css';
+import './styles/screenshots.css';
 import './styles/resources.css';
 
 const container = document.getElementById('root');
@@ -21,6 +24,7 @@ const route: Route =
     ? { language, path: container.dataset.path }
     : readRoute(window.location.pathname);
 // The dev server uses the template; production always hydrates exported HTML.
+document.documentElement.lang = languageTags[route.language];
 const content = <App {...route} />;
 if (container.querySelector('main')) hydrateRoot(container, content);
 else createRoot(container).render(content);

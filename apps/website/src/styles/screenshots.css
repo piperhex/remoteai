@@ -1,0 +1,80 @@
+.screenshot {
+  cursor: zoom-in;
+  position: relative;
+  display: block;
+  overflow: hidden;
+}
+.screenshot > img {
+  width: 100%;
+  height: auto;
+}
+.zoom-corner {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  position: absolute;
+  right: 12px;
+  top: 12px;
+  color: #fff;
+  background: #0b1111d4;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.screenshot:hover .zoom-corner, .screenshot:focus-visible .zoom-corner {
+  opacity: 1;
+}
+@media (hover: none) {
+  .figure-surface .zoom-corner, #showcase-panel .zoom-corner, .remote-screen .zoom-corner {
+    opacity: 1;
+  }
+}
+html:has(.preview[open]) {
+  overflow: hidden;
+}
+.preview {
+  position: fixed;
+  padding: 0;
+  color: #fff;
+  background: transparent;
+  border: none;
+  max-width: 96vw;
+  max-height: 96dvh;
+  margin: auto;
+  overflow: visible;
+}
+.preview::backdrop {
+  background: #060e0ced;
+}
+.preview img {
+  width: auto;
+  height: auto;
+  max-width: 96vw;
+  max-height: calc(96dvh - 60px);
+  border-radius: 10px;
+}
+.preview-tools {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 18px;
+  padding-bottom: 8px;
+}
+.preview-tools a {
+  font-size: 14px;
+}
+.preview-tools button {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: #ffffff17;
+  color: inherit;
+  border: 1px solid #fff5;
+  cursor: pointer;
+}
+.preview-tools a:hover, .preview-tools button:hover {
+  color: var(--lime);
+}

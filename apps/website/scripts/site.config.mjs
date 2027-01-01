@@ -1,4 +1,4 @@
-export const DEFAULT_SITE_URL = 'https://piperhex.github.io/remoteai/';
+export const DEFAULT_SITE_URL = 'https://remoteai.piperhex.com/';
 
 export function resolveSiteUrl(value = DEFAULT_SITE_URL) {
   const url = new URL(value);

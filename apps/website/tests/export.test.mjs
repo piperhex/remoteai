@@ -23,9 +23,10 @@ function pageLanguage(url) {
 }
 
 test('exports every language, every feature, and crawlable content without JavaScript', () => {
-  assert.equal(urls.length, 64);
+  assert.equal(urls.length, 76);
+  assert.equal(new Set(urls).size, urls.length);
   for (const language of Object.keys(languageTags)) {
-    assert.equal(urls.filter((url) => pageLanguage(url).language === language).length, 16, language);
+    assert.equal(urls.filter((url) => pageLanguage(url).language === language).length, 19, language);
   }
   const titles = new Set();
   for (const { url, html } of htmlFiles) {
@@ -62,8 +63,9 @@ test('exports every language, every feature, and crawlable content without JavaS
 
 test('English and Russian pages never fall back to Chinese text', () => {
   for (const { url, html } of htmlFiles.filter(({ url }) => ['en', 'ru'].includes(pageLanguage(url).language))) {
-    // Only language switch names may use Han characters on English and Russian pages.
-    const text = html.replace(/<a [^>]*hreflang="(?:zh-CN|ja)"[^>]*>.*?<\/a>/gi, '');
+    // Only native language names in the language and subtitle selectors may use Han characters.
+    const text = html.replace(/<a [^>]*hreflang="(?:zh-CN|ja)"[^>]*>.*?<\/a>/gi, '')
+      .replace(/(<track [^>]*srclang="(?:zh-CN|ja)"[^>]* )label="[^"]+"/gi, '$1');
     assert.equal(text.match(/\p{Script=Han}+/u)?.[0], undefined, url);
     const markdown = readFileSync(resolve(dist, new URL(url).pathname.slice(basePath.length), 'index.md'), 'utf8');
     assert.equal(markdown.match(/\p{Script=Han}+/u)?.[0], undefined, `${url}index.md`);
@@ -83,7 +85,10 @@ test('the language switch links every page to the same page in the other languag
 
 test('all local links, navigation targets, styles, scripts and images resolve in the export', () => {
   for (const { url, html } of htmlFiles) {
-    const targets = [...html.matchAll(/\b(?:href|src)="([^"]+)"/g)].map((match) => match[1]);
+    const targets = [...html.matchAll(/\b(?:href|src|poster)="([^"]+)"/g)].map((match) => match[1]);
+    for (const [, candidates] of html.matchAll(/\bsrcset="([^"]+)"/gi)) {
+      targets.push(...candidates.split(',').map(item => item.trim().split(' ')[0]));
+    }
     for (const target of targets) {
       if (/^(?:data:|mailto:|tel:)/.test(target)) continue;
       const resolved = new URL(target.replace(/&amp;/g, '&'), url);
@@ -162,4 +167,134 @@ test('custom domains and subpaths normalize safely', () => {
   assert.throws(() => resolveSiteUrl('javascript:alert(1)'));
   assert.throws(() => resolveSiteUrl('https://example.com/?preview=1'));
   assert.throws(() => resolveSiteUrl('https://user:secret@example.com/'));
+});
+
+function graphFor(html) {
+  return JSON.parse(html.match(/<script type="application\/ld\+json">(.*?)<\/script>/)[1])['@graph'];
+}
+
+function textFor(url) {
+  return readFileSync(resolve(dist, new URL(url).pathname.slice(basePath.length), 'index.md'), 'utf8');
+}
+
+function asHtml(value) {
+  return value.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll("'", '&#x27;')
+    .replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+}
+
+test('links visible product facts and FAQs to their localized canonical pages', () => {
+  for (const { url, html } of htmlFiles) {
+    const { path, language } = pageLanguage(url);
+    const schema = graphFor(html);
+    const find = type => schema.find(node => node['@type'] === type);
+    const page = find('WebPage');
+    assert.equal(page.url, url);
+    assert.equal(page.isPartOf['@id'], find('WebSite')['@id']);
+    assert.equal(page.inLanguage, languageTags[language]);
+    assert.ok(html.includes('name="twitter:image:alt" content="'), url);
+    if (path) {
+      const crumbs = find('BreadcrumbList');
+      assert.equal(page.breadcrumb['@id'], crumbs['@id']);
+      assert.equal(crumbs.itemListElement.at(-1).item, url);
+    }
+    if (!path || path === 'download/') {
+      const product = find('SoftwareApplication');
+      assert.equal(product['@id'], page.mainEntity['@id']);
+      assert.equal(product.name, 'Remote AI');
+      assert.equal(product.featureList.length, 13);
+      assert.ok(product.screenshot.includes(`${siteUrl}media/review.webp`));
+      assert.ok(!product.aggregateRating);
+    }
+    if (path === 'features/') {
+      const list = find('ItemList');
+      assert.equal(list.itemListElement.length, 13);
+      for (const item of list.itemListElement) assert.ok(urls.includes(item.url), item.url);
+    }
+    const faq = find('FAQPage');
+    if (!faq) continue;
+    assert.equal(faq['@id'], `${url}#faq`);
+    const text = textFor(url);
+    assert.equal(faq.mainEntity.length, path.startsWith('features/') ? 2 : 6);
+    for (const { name, acceptedAnswer } of faq.mainEntity) {
+      for (const value of [name, acceptedAnswer.text]) {
+        assert.ok(html.split('<body>')[1].includes(asHtml(value)), `${url} ${value}`);
+        assert.ok(text.includes(value), `${url}index.md ${value}`);
+      }
+    }
+  }
+});
+
+test('sitemap lists localized URLs, on-page images and one watch page per language', () => {
+  assert.ok(sitemap.includes('xmlns:video="http://www.google.com/schemas/sitemap-video/1.1"'));
+  assert.equal((sitemap.match(/<video:video>/g) ?? []).length, 4);
+  for (const { url, html } of htmlFiles) {
+    const { path } = pageLanguage(url);
+    const entry = sitemap.split(`<loc>${url}</loc>`)[1].split('</url>')[0];
+    assert.equal((entry.match(/<xhtml:link /g) ?? []).length, 5);
+    const alternates = [...html.matchAll(/<link rel="alternate" hreflang="([^"]+)" href="([^"]+)">/g)];
+    for (const [, tag, alternate] of alternates) {
+      assert.ok(entry.includes(`hreflang="${tag}" href="${alternate}"`), url);
+    }
+    const images = [...entry.matchAll(/<image:loc>(.*?)<\/image:loc>/g)].map(match => match[1]);
+    if (!path) assert.ok(images.length >= 5);
+    if (path === 'features/') assert.equal(images.length, 12);
+    for (const image of images) {
+      assert.ok(image.startsWith(`${siteUrl}media/`), image);
+      assert.ok(html.includes(`="${new URL(image).pathname}"`), `${url} ${image}`);
+    }
+    if (path !== 'demo/') continue;
+    assert.ok(entry.includes(`<video:content_loc>${siteUrl}media/remote-ai-tour.mp4</video:content_loc>`));
+    assert.ok(entry.includes(`<video:thumbnail_loc>${siteUrl}media/tour-poster.webp</video:thumbnail_loc>`));
+    assert.ok(entry.includes('<video:duration>40</video:duration>'));
+  }
+});
+
+test('the watch page, transcripts, seek links and WebVTT captions describe the same recording', () => {
+  for (const { url, html } of htmlFiles.filter(item => pageLanguage(item.url).path === 'demo/')) {
+    const graph = graphFor(html);
+    const video = graph.find(node => node['@type'] === 'VideoObject');
+    assert.equal(graph.find(node => node['@type'] === 'WebPage').mainEntity['@id'], video['@id']);
+    assert.equal(video.url, url);
+    assert.equal(video.contentUrl, `${siteUrl}media/remote-ai-tour.mp4`);
+    assert.equal(video.thumbnailUrl, `${siteUrl}media/tour-poster.webp`);
+    assert.equal(video.duration, 'PT40S');
+    assert.ok(Number.isFinite(Date.parse(video.uploadDate)));
+    assert.ok(html.includes('property="og:type" content="video.other"'));
+    assert.ok(html.includes(`property="og:video" content="${video.contentUrl}"`));
+    assert.match(html, /<video [^>]*controls=""[^>]*preload="none"/);
+    assert.equal((html.match(/<track /g) ?? []).length, 4);
+    assert.equal(video.caption.length, 4);
+    const { language } = pageLanguage(url);
+    const captions = readFileSync(resolve(dist, `media/tour-${language}.vtt`), 'utf8');
+    assert.ok(captions.startsWith('WEBVTT\n\n'));
+    assert.equal((captions.match(/ --> /g) ?? []).length, 8);
+    const markdown = textFor(url);
+    const cues = captions.trim().split('\n\n').slice(1).map(cue => cue.split('\n')[1]);
+    for (const text of cues) {
+      assert.ok(html.includes(asHtml(text)) && markdown.includes(text) && video.transcript.includes(text), text);
+    }
+    assert.deepEqual(video.hasPart.map(clip => clip.startOffset), [0, 8, 17, 28]);
+    for (const clip of video.hasPart) {
+      assert.equal(clip.url, `${url}?t=${clip.startOffset}`);
+      assert.ok(clip.endOffset > clip.startOffset && clip.endOffset <= 40);
+      assert.ok(html.includes(`href="${new URL(url).pathname}?t=${clip.startOffset}"`));
+      assert.ok(markdown.includes(clip.url) && markdown.includes(clip.name));
+    }
+  }
+});
+
+test('each language publishes a usable text index and complete pages with traceable sources', () => {
+  for (const [language, prefix] of Object.entries(prefixes)) {
+    const index = readFileSync(resolve(dist, prefix, 'llms.txt'), 'utf8');
+    const full = readFileSync(resolve(dist, prefix, 'llms-full.txt'), 'utf8');
+    assert.ok(index.includes(`${siteUrl}${prefix}llms-full.txt`));
+    assert.match(index, /Codex.+Claude.+Gemini/);
+    assert.ok(index.includes('Apache-2.0'));
+    for (const url of urls.filter(item => pageLanguage(item).language === language)) {
+      assert.ok(index.includes(`(${url}index.md)`), url);
+      const content = textFor(url);
+      assert.ok(content.includes(`](${url})`), url);
+      assert.ok(full.includes(content), url);
+    }
+  }
 });

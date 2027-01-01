@@ -1,0 +1,16 @@
+{
+  "agent-hub": [1880, 1200],
+  "dashboard": [1800, 1125],
+  "discover": [1880, 1200],
+  "phone": [828, 1792],
+  "remote-workspace": [1880, 1200],
+  "review": [1880, 1200],
+  "token-usage": [1880, 1200],
+  "web-review": [1880, 1200],
+  "conversations": [1875, 755],
+  "providers": [2125, 585],
+  "dream-skin": [1709, 787],
+  "skills": [1180, 707],
+  "two-factor": [2125, 656],
+  "floating-usage-expanded": [696, 336]
+}
