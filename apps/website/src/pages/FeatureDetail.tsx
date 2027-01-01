@@ -2,6 +2,7 @@ import { ArrowLeft, ArrowUpRight, Check } from 'lucide-react';
 import { copy } from '@remoteai/i18n/website-content/copy';
 import { featureContent, features } from '@remoteai/i18n/website-content/features';
 import type { Feature, Language } from '@remoteai/i18n/website-content/types';
+import { guidePathForFeature } from '../lib/guide';
 import { href, sourceUrl } from '../lib/site';
 import { Actions, ClosingCta, Faq } from '../components/Shared';
 import { FeatureIcon } from '../components/FeatureIcon';
@@ -93,7 +94,7 @@ export function FeatureDetail({ feature, language }: { feature: Feature; languag
             </div>
             <div className="feature-heading-summary">
               <p>{content.summary}</p>
-              <Actions language={language} />
+              <Actions language={language} guidePath={guidePathForFeature(feature.slug)} />
             </div>
           </div>
         </header>

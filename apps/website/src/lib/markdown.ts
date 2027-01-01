@@ -1,10 +1,12 @@
 import type { Route } from '../App';
 import { copy, homeFaqs } from '@remoteai/i18n/website-content/copy';
-import { featureContent, features, findFeature } from '@remoteai/i18n/website-content/features';
+import { featureContent, features } from '@remoteai/i18n/website-content/features';
 import { tour } from '@remoteai/i18n/website-content/tour';
 import type { Language } from '@remoteai/i18n/website-content/types';
 import { languageNames, ui } from '@remoteai/i18n/website-content/ui-text';
-import { absolute, pageImages, pageMetadata, pageUrl } from './page-info';
+import { guideChapter, guidePathForFeature } from './guide';
+import { guideChapterText, guideIndexText } from './guide-content';
+import { absolute, pageFeature, pageImages, pageMetadata, pageUrl } from './page-info';
 import { resourceMarkdown } from './resource-content';
 import { routes } from './routes';
 import { languages, sourceUrl, LINKS } from './site';
@@ -20,7 +22,7 @@ function productFacts(language: Language) {
 }
 
 function featureText(route: Route) {
-  const feature = findFeature(route.path.split('/')[1]);
+  const feature = pageFeature(route.path);
   if (!feature) return '';
   const t = copy(route.language);
   const content = featureContent(feature, route.language);
@@ -35,6 +37,7 @@ function featureText(route: Route) {
     `## ${t.common.steps}\n\n${content.steps.map((step, index) => `${index + 1}. ${step}`).join('\n')}`,
     `## ${t.common.note}\n\n${content.note}`,
     `## ${t.common.faq}\n\n${faqText(content.faqs)}`,
+    `[${t.nav.guide}](${pageUrl({ language: route.language, path: guidePathForFeature(feature.slug) })})`,
     `[${t.common.source}](${sourceUrl(feature.source)})`,
   ].join('\n\n');
 }
@@ -88,9 +91,11 @@ function pageSections(route: Route) {
     `[${t.download.mobileLink}](${LINKS.mobile})\n\n${t.download.mobileNote}`,
     t.download.note,
   ];
+  const chapter = guideChapter(path);
+  if (chapter) return [...guideChapterText(language, chapter), productLinks(language)];
   if (path === 'guide/') return [
     productLinks(language),
-    ...t.guide.sections.map(section => `## ${section.title}\n\n${section.body}`),
+    ...guideIndexText(language),
     productFacts(language),
     `## ${t.common.faq}\n\n${faqText(homeFaqs[language])}`,
     `## ${t.guide.troubleshooting}\n\n${t.guide.troubleshootingBody}`,

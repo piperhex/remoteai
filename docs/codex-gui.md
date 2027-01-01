@@ -3,6 +3,8 @@
 Agent Hub 是 Remote AI 的项目对话工作区。任务在选定的电脑上运行。手机、网页和桌面远程模式
 可以连接到同一台电脑，继续已有对话、确认权限和查看文件改动。
 
+[在官网查看图文操作指南](https://remoteai.piperhex.com/guide/)，按步骤对照客户端截图和演示视频。
+
 ## 第一次使用
 
 1. 在桌面打开 **Agent Hub**，选择 Codex、Claude 或 Gemini。按提示完成所选工具的安装和登录。

@@ -14,6 +14,8 @@ import './styles/showcase.css';
 import './styles/tour.css';
 import './styles/screenshots.css';
 import './styles/resources.css';
+import './styles/guide-navigation.css';
+import './styles/guide.css';
 
 const container = document.getElementById('root');
 if (!container) throw new Error('Website root is missing.');
@@ -25,6 +27,12 @@ const route: Route =
     : readRoute(window.location.pathname);
 // The dev server uses the template; production always hydrates exported HTML.
 document.documentElement.lang = languageTags[route.language];
-const content = <App {...route} />;
-if (container.querySelector('main')) hydrateRoot(container, content);
-else createRoot(container).render(content);
+async function mount(root: HTMLElement) {
+  // Only guide pages need the full illustrated manual and its search index.
+  const Guide = route.path.startsWith('guide/') ? (await import('./pages/Guide')).Guide : undefined;
+  const content = <App {...route} Guide={Guide} />;
+  if (root.querySelector('main')) hydrateRoot(root, content);
+  else createRoot(root).render(content);
+}
+
+void mount(container);

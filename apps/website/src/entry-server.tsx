@@ -1,6 +1,7 @@
 import { renderToString } from 'react-dom/server';
 import { createCache, extractStyle, StyleProvider } from '@ant-design/cssinjs';
 import { App, type Route } from './App';
+import { Guide } from './pages/Guide';
 import { renderHead } from './lib/metadata';
 export { languages, languageTags, pagePath } from './lib/site';
 export { routes } from './lib/routes';
@@ -12,7 +13,7 @@ export function render(route: Route) {
   const cache = createCache();
   const body = renderToString(
     <StyleProvider cache={cache}>
-      <App {...route} />
+      <App {...route} Guide={Guide} />
     </StyleProvider>,
   );
   return { body, head: `${renderHead(route)}\n${extractStyle(cache)}` };

@@ -1,9 +1,10 @@
 import type { Route } from '../App';
 import { copy, homeFaqs } from '@remoteai/i18n/website-content/copy';
-import { featureContent, features, findFeature } from '@remoteai/i18n/website-content/features';
+import { featureContent, features } from '@remoteai/i18n/website-content/features';
 import { tour } from '@remoteai/i18n/website-content/tour';
 import type { Language } from '@remoteai/i18n/website-content/types';
-import { absolute, pageImages, pageMetadata, pageUrl } from './page-info';
+import { guideSchema } from './guide-content';
+import { absolute, pageFeature, pageImages, pageMetadata, pageUrl } from './page-info';
 import { resourceListSchema } from './resource-content';
 import { asset, languages, languageTags, SITE_URL, LINKS, sourceUrl } from './site';
 import { chapters, movie, poster, tourDate, tourDuration } from './tour';
@@ -67,6 +68,7 @@ function breadcrumbSchema(route: Route) {
   const t = copy(language);
   const links = [{ name: t.common.home, path: '' }];
   if (path.startsWith('features/') && path !== 'features/') links.push({ name: t.nav.features, path: 'features/' });
+  if (path.startsWith('guide/') && path !== 'guide/') links.push({ name: t.nav.guide, path: 'guide/' });
   links.push({ name: pageMetadata(route).title.split(/ — | \| /)[0], path });
   return {
     '@type': 'BreadcrumbList',
@@ -82,7 +84,7 @@ function breadcrumbSchema(route: Route) {
 
 function faqSchema(route: Route) {
   const { language, path } = route;
-  const feature = findFeature(path.split('/')[1]);
+  const feature = pageFeature(path);
   const items = feature ? featureContent(feature, language).faqs : homeFaqs[language];
   if (!feature && path && path !== 'guide/') return null;
   return {
@@ -121,7 +123,9 @@ export function structuredData(route: Route) {
     '': softwareId, 'download/': softwareId, 'demo/': `${url}#video`,
     'resources/': `${url}#resources`, 'features/': `${url}#features`,
   };
-  const feature = findFeature(path.split('/')[1]);
+  const feature = pageFeature(path);
+  const guide = guideSchema(route);
+  if (guide) main[path] = guide['@id'];
   const page = {
     '@type': 'WebPage',
     '@id': `${url}#webpage`,
@@ -142,6 +146,7 @@ export function structuredData(route: Route) {
     page,
   ];
   if (path) nodes.push(breadcrumbSchema(route));
+  if (guide) nodes.push(guide);
   if (path === 'resources/') nodes.push(resourceListSchema(language));
   if (path === 'features/') nodes.push(featureList(route));
   if (!path || path === 'download/') nodes.push(applicationSchema(language));

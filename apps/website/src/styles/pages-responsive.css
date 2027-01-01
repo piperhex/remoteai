@@ -54,13 +54,6 @@
   }
 }
 @media (max-width: 640px) {
-  .guide-intro {
-    display: block;
-    margin-block: 44px 32px;
-  }
-  .guide-demo {
-    margin-top: 26px;
-  }
   .page-heading {
     padding-block: 47px 34px;
   }
@@ -172,19 +165,6 @@
   }
   .guide-callout a {
     margin-top: 20px;
-  }
-  .guide-steps > section {
-    grid-template-columns: 35px 1fr;
-    gap: 17px;
-  }
-  .guide-step-index {
-    font-size: 28px;
-  }
-  .guide-steps h2 {
-    font-size: 23px;
-  }
-  .guide-steps p {
-    font-size: 14px;
   }
   .product-facts {
     padding: 24px;

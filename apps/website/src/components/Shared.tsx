@@ -4,7 +4,7 @@ import { copy } from '@remoteai/i18n/website-content/copy';
 import type { Language } from '@remoteai/i18n/website-content/types';
 import { href, LINKS } from '../lib/site';
 
-export function Actions({ language }: { language: Language }) {
+export function Actions({ language, guidePath = 'guide/' }: { language: Language; guidePath?: string }) {
   const t = copy(language);
   return (
     <div className="cta-actions">
@@ -12,7 +12,7 @@ export function Actions({ language }: { language: Language }) {
         {t.common.download}
         <ArrowUpRight size={18} aria-hidden="true" />
       </Button>
-      <Button size="large" href={href(language, 'guide/')}>
+      <Button size="large" href={href(language, guidePath)}>
         {t.nav.guide}
         <ArrowRight size={18} aria-hidden="true" />
       </Button>

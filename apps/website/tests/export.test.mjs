@@ -23,10 +23,10 @@ function pageLanguage(url) {
 }
 
 test('exports every language, every feature, and crawlable content without JavaScript', () => {
-  assert.equal(urls.length, 76);
+  assert.equal(urls.length, 136);
   assert.equal(new Set(urls).size, urls.length);
   for (const language of Object.keys(languageTags)) {
-    assert.equal(urls.filter((url) => pageLanguage(url).language === language).length, 19, language);
+    assert.equal(urls.filter((url) => pageLanguage(url).language === language).length, 34, language);
   }
   const titles = new Set();
   for (const { url, html } of htmlFiles) {
@@ -221,6 +221,75 @@ test('links visible product facts and FAQs to their localized canonical pages', 
         assert.ok(text.includes(value), `${url}index.md ${value}`);
       }
     }
+  }
+});
+
+const guideIds = [
+  'install', 'accounts', 'providers', 'projects', 'send', 'activity', 'review', 'connect',
+  'mobile', 'checks', 'feedback', 'history', 'usage', 'tools', 'troubleshooting',
+];
+
+function checkGuideStep(step, { url, body, markdown }) {
+  assert.equal(step.url, url + '#step-' + step.position);
+  assert.ok(body.includes('id="step-' + step.position + '"'));
+  for (const value of [step.name, step.text]) {
+    assert.ok(body.includes(asHtml(value)), url);
+    assert.ok(markdown.includes(value), url);
+  }
+  for (const image of step.image ?? []) {
+    assert.ok(body.includes('href="' + new URL(image).pathname + '"'), image);
+    assert.ok(markdown.includes('](' + image + ')'), image);
+  }
+}
+
+function checkGuideChapter({ url, name, position }, { root, language }) {
+  const id = guideIds[position - 1];
+  assert.equal(url, root + id + '/');
+  const { html } = htmlFiles.find(item => item.url === url);
+  const body = html.split('<body>')[1];
+  const markdown = textFor(url);
+  assert.doesNotMatch(body, /<iframe\b|\.pdf\b/i);
+  assert.ok(body.includes('<h1>' + asHtml(name) + '</h1>'), url);
+  assert.ok(markdown.includes(name), url);
+  const schema = graphFor(html);
+  const find = type => schema.find(node => node['@type'] === type);
+  const page = find('WebPage');
+  const article = find(id === 'troubleshooting' ? 'TechArticle' : 'HowTo');
+  assert.equal(page.mainEntity['@id'], article['@id']);
+  assert.equal(find('BreadcrumbList').itemListElement[1].item, root);
+  assert.equal(article.name, name);
+  assert.equal(article.inLanguage, languageTags[language]);
+  assert.equal(find('FAQPage'), undefined);
+  assert.equal(page.citation, undefined);
+  const steps = article.step ?? article.hasPart;
+  const stepCount = { troubleshooting: 4, usage: 3 };
+  assert.equal(steps.length, stepCount[id] ?? 2);
+  assert.deepEqual(steps.flatMap(step => step.image ?? []), page.image);
+  assert.equal((body.match(/<figcaption>/g) ?? []).length, page.image.length);
+  for (const step of steps) checkGuideStep(step, { url, body, markdown });
+  return page.image;
+}
+
+test('every guide has 15 linked chapters, 39 captioned captures and matching HTML and text steps', () => {
+  for (const [language, prefix] of Object.entries(prefixes)) {
+    const root = siteUrl + prefix + 'guide/';
+    const overview = htmlFiles.find(item => item.url === root);
+    const directory = graphFor(overview.html).find(node => node['@type'] === 'ItemList');
+    const workspace = siteUrl + 'media/guide-workspace.webp';
+    const pictures = new Set([workspace]);
+    assert.equal(directory.itemListElement.length, guideIds.length);
+    assert.equal(new Set(directory.itemListElement.map(item => item.url)).size, guideIds.length);
+    assert.ok(textFor(root).includes(workspace));
+    assert.ok(overview.html.includes('media/guide-workspace.webp'));
+    assert.doesNotMatch(overview.html, /<iframe\b|\.pdf\b/i);
+    for (const item of directory.itemListElement) {
+      const { url } = item;
+      assert.ok(overview.html.includes('href="' + new URL(url).pathname + '"'), url);
+      assert.ok(textFor(root).includes('](' + url + ')'), url);
+      const images = checkGuideChapter(item, { root, language });
+      for (const image of images) pictures.add(image);
+    }
+    assert.equal(pictures.size, 39, language);
   }
 });
 

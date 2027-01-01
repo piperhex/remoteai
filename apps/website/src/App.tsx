@@ -12,7 +12,7 @@ import { Home } from './pages/Home';
 import { Features } from './pages/Features';
 import { FeatureDetail } from './pages/FeatureDetail';
 import { Download } from './pages/Download';
-import { Guide } from './pages/Guide';
+import { guideChapter } from './lib/guide';
 import { Resources } from './pages/Resources';
 import { href } from './lib/site';
 import { ui } from '@remoteai/i18n/website-content/ui-text';
@@ -22,12 +22,15 @@ export interface Route {
   path: string;
 }
 
-function Page({ language, path }: Route) {
+type AppProps = Route & { Guide?: typeof import('./pages/Guide').Guide };
+
+function Page({ language, path, Guide }: AppProps) {
   if (!path) return <Home language={language} />;
   if (path === 'demo/') return <><ProductTour language={language} standalone /><ClosingCta language={language} /></>;
   if (path === 'features/') return <Features language={language} />;
   if (path === 'download/') return <Download language={language} />;
-  if (path === 'guide/') return <Guide language={language} />;
+  const chapter = guideChapter(path);
+  if (Guide && (path === 'guide/' || chapter)) return <Guide language={language} chapter={chapter} />;
   if (path === 'resources/') return <Resources language={language} />;
   const feature = findFeature(path.replace(/^features\//, '').replace(/\/$/, ''));
   if (path.startsWith('features/') && feature) return <FeatureDetail feature={feature} language={language} />;
@@ -42,7 +45,7 @@ function Page({ language, path }: Route) {
   );
 }
 
-export function App({ language, path }: Route) {
+export function App({ language, path, Guide }: AppProps) {
   const instance = useMemo(() => createI18n({
     locale: language, enabledLanguages: applications.website, resources,
   }), [language]);
@@ -64,7 +67,7 @@ export function App({ language, path }: Route) {
         }}
       >
         <Layout language={language} path={path}>
-          <Page language={language} path={path} />
+          <Page language={language} path={path} Guide={Guide} />
         </Layout>
       </ConfigProvider>
     </I18nProvider>

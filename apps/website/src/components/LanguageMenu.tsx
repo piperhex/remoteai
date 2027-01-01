@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, Languages } from 'lucide-react';
 import type { Language } from '@remoteai/i18n/website-content/types';
 import { languageLabels, languageNames, ui } from '@remoteai/i18n/website-content/ui-text';
@@ -29,7 +29,18 @@ export function useHeaderMenu() {
 
 export function LanguageMenu({ language, path }: { language: Language; path: string }) {
   const menu = useHeaderMenu();
-  const target = path === '404/' ? '' : path;
+  const [fragment, setFragment] = useState('');
+  useEffect(() => {
+    if (!path.startsWith('guide/')) return;
+    const syncStep = () => {
+      const { hash } = window.location;
+      setFragment(/^#(?:step-\d+|contents|faq)$/.test(hash) ? hash : '');
+    };
+    syncStep();
+    window.addEventListener('hashchange', syncStep);
+    return () => window.removeEventListener('hashchange', syncStep);
+  }, [path]);
+  const target = path === '404/' ? '' : path + fragment;
   return <details ref={menu} className="language-switch">
     <summary>
       <Languages size={17} aria-hidden="true" />

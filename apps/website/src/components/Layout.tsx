@@ -28,7 +28,7 @@ function Navigation({ language, path }: Omit<LayoutProps, 'children'>) {
       <a href={href(language, 'demo/')} aria-current={path === 'demo/' ? 'page' : undefined}>
         {tour(language).nav}
       </a>
-      <a href={href(language, 'guide/')} aria-current={path === 'guide/' ? 'page' : undefined}>
+      <a href={href(language, 'guide/')} aria-current={path.startsWith('guide/') ? 'page' : undefined}>
         {t.nav.guide}
       </a>
       <a href={href(language, 'resources/')} aria-current={path === 'resources/' ? 'page' : undefined}>

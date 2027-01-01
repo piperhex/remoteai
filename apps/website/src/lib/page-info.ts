@@ -1,6 +1,8 @@
 import type { Route } from '../App';
 import { copy, homeFaqs } from '@remoteai/i18n/website-content/copy';
 import { featureContent, featureImageAlt, features, findFeature } from '@remoteai/i18n/website-content/features';
+import { clientGuide } from '@remoteai/i18n/website-content/guide';
+import { guideChapter, guidePhoto } from './guide';
 import { resourcesCopy } from '@remoteai/i18n/website-content/resources-copy';
 import { tour } from '@remoteai/i18n/website-content/tour';
 import { ui } from '@remoteai/i18n/website-content/ui-text';
@@ -20,9 +22,18 @@ export function alternatePages(path: string) {
   return [...pages, { tag: 'x-default', url: absolute(path) }];
 }
 
+export function pageFeature(path: string) {
+  return path.startsWith('features/') ? findFeature(path.split('/')[1]) : undefined;
+}
+
 export function pageMetadata({ language, path }: Route) {
   const t = copy(language);
-  const feature = findFeature(path.split('/')[1]);
+  const chapter = guideChapter(path);
+  if (chapter) {
+    const { title, summary } = clientGuide(language).chapters[chapter.id];
+    return { title: `${title} — ${t.guide.title}`, description: summary };
+  }
+  const feature = pageFeature(path);
   if (feature) {
     const content = featureContent(feature, language);
     return {
@@ -38,7 +49,7 @@ export function pageMetadata({ language, path }: Route) {
       title: `${t.nav.download} Remote AI — Windows / macOS / Linux`,
       description: t.download.description,
     },
-    'guide/': { title: `${t.nav.guide} — Remote AI`, description: t.guide.description },
+    'guide/': { title: t.guide.title, description: t.guide.description },
     'resources/': {
       title: `${resourcesCopy(language).title} — Remote AI`, description: resourcesCopy(language).metadata,
     },
@@ -49,6 +60,11 @@ export function pageMetadata({ language, path }: Route) {
 
 export function pageImages({ language, path }: Route) {
   const photo = (name: string, alt: string) => ({ url: absolute(asset(`${name}.webp`)), alt });
+  if (path.startsWith('guide/')) {
+    const { captions } = clientGuide(language);
+    const images = guideChapter(path)?.images.flat() ?? ['workspace'] as const;
+    return images.map(id => photo(guidePhoto(id), captions[id]));
+  }
   const posterImage = { url: absolute(poster), alt: tour(language).title };
   const pictures = features.filter(item => item.imageKind !== 'diagram');
   const screenshots = pictures.filter(item => {
@@ -57,7 +73,7 @@ export function pageImages({ language, path }: Route) {
     if (!path) return ['codex-gui', 'remote-workspace', 'conversations', 'providers', 'skills'].includes(item.slug);
     return path === `features/${item.slug}/`;
   }).map(item => photo(item.image, featureImageAlt(item, language)));
-  if (path === 'demo/' || path === 'guide/') return [posterImage];
+  if (path === 'demo/') return [posterImage];
   if (path) return screenshots;
   return [
     photo('review', ui(language, 'reviewAlt')), photo('phone', ui(language, 'phoneAlt')), posterImage, ...screenshots,
