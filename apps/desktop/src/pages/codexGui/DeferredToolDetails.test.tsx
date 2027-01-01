@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ToolDetailsContext, type ToolDetailsLoader } from '../../../../../shared/chat/DeferredToolDetails';
 import { ActivityRow } from './ActivityRow';
 import { ChatActivity } from '../../../../../shared/remote-chat/views/ChatActivity';
+import { SideChatProcess } from '../../../../../shared/conversation/sideChat/SideChatProcess';
 import type { Item } from '../../../../../shared/conversation/types';
 import { withGuiToolWatch } from '../../../../../shared/remote-chat/toolUpdates';
 
@@ -181,4 +182,36 @@ it.each(['local', 'remote', 'web'])('%s keeps a successful detail result out of 
   expect(label.textContent).toContain('已运行');
   await act(async () => vi.advanceTimersByTimeAsync(5000));
   expect(load).toHaveBeenCalledTimes(1);
+});
+
+it('keeps an inspected side command open across turn completion and releases hidden subscriptions', async () => {
+  const load = vi.fn(async () => ({ item: full }));
+  const stop = vi.fn();
+  const updates: ((data: { item: Item }) => void)[] = [];
+  withGuiToolWatch(load, (input, update) => {
+    expect(input).toEqual({ operation: 'toolDetails', ...summary.detailsRef });
+    updates.push(update as (data: { item: Item }) => void);
+    return stop;
+  });
+  const draw = (status: string, active = true) => {
+    const items = status === 'completed' ? [summary, { id: 'reply', type: 'agentMessage', text: 'ok' }] : [summary];
+    return act(async () => root.render(<ToolDetailsContext.Provider value={{ load, active }}>
+      <SideChatProcess items={[summary]} turn={{ id: 'turn', status, items }} />
+    </ToolDetailsContext.Provider>));
+  };
+  await draw('inProgress');
+  expect(updates).toHaveLength(0);
+  await act(async () => container.querySelectorAll('button')[1].click());
+  expect(updates).toHaveLength(1);
+  await act(async () => updates[0]({ item: full }));
+  await draw('inProgress', false);
+  expect(stop).toHaveBeenCalledTimes(1);
+  await draw('inProgress');
+  await act(async () => updates[1]({ item: { ...full, status: 'failed', exitCode: -1 } }));
+  await draw('completed');
+  expect(container.textContent).toContain('运行失败');
+  expect(container.textContent).toContain('PASS: payload');
+  expect(stop).toHaveBeenCalledTimes(2);
+  await act(async () => container.querySelector('button')!.click());
+  expect(container.textContent).not.toContain('PASS: payload');
 });

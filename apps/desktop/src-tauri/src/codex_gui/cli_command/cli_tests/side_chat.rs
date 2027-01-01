@@ -284,7 +284,7 @@ async fn real_cli_side_chat_accepts_an_image_and_runs_a_local_command() {
         .completed(follow_up["turn"]["id"].as_str().unwrap())
         .await;
     client.stop().await;
-    check_image_turn(&page, &server.bodies.lock().unwrap());
+    check_image_turn(&child, &page, &server.bodies.lock().unwrap());
 }
 
 async fn ask_with_image(client: &mut Client, server: &fixture::Server, child: &str, home: &Path) {
@@ -319,7 +319,7 @@ async fn ask_with_image(client: &mut Client, server: &fixture::Server, child: &s
         .await;
 }
 
-fn check_image_turn(page: &Value, bodies: &[Value]) {
+fn check_image_turn(child: &str, page: &Value, bodies: &[Value]) {
     assert_eq!(bodies[0]["model"], MODEL);
     assert_eq!(bodies[1]["model"], VISION_MODEL);
     assert_eq!(bodies[2]["model"], VISION_MODEL);
@@ -332,7 +332,7 @@ fn check_image_turn(page: &Value, bodies: &[Value]) {
     assert!(bodies[1]["input"].to_string().contains("input_image"));
     assert!(page["data"].to_string().contains("data:image/"), "{page}");
     let mut turn = page["data"][0].clone();
-    side_chat::visible_turn(&mut turn);
+    side_chat::visible_turn(&mut turn, child);
     let items = turn["items"].as_array().unwrap();
     assert!(
         items
@@ -348,7 +348,18 @@ fn check_image_turn(page: &Value, bodies: &[Value]) {
             .unwrap_or(&Value::Null)
     );
     assert!(items.iter().any(|item| item["type"] == "imageView"));
-    assert!(!turn.to_string().contains("local-tool-fixture"));
+    let command = items
+        .iter()
+        .find(|item| item["type"] == "commandExecution")
+        .unwrap();
+    assert!(command["commandPreview"]
+        .as_str()
+        .unwrap()
+        .contains("local-tool-fixture.txt"));
+    assert_eq!(command["detailsRef"]["threadId"], child);
+    assert_eq!(command["detailsRef"]["turnId"], turn["id"]);
+    assert!(command.get("command").is_none());
+    assert!(!turn.to_string().contains("local-tool-fixture.png"));
     assert!(!turn.to_string().contains("side-chat-tool-ok"));
     for (body, expected) in [
         (&bodies[2], "side-chat-tool-ok"),

@@ -164,7 +164,9 @@ impl Client {
             data["approvals"] = json!(self.side_chats.approvals.pending(id).await);
         }
         if let Some(turns) = data["thread"]["turns"].as_array_mut() {
-            turns.iter_mut().for_each(side_chat::visible_turn);
+            for turn in turns {
+                side_chat::visible_turn(turn, id);
+            }
         }
         Ok(data)
     }
@@ -204,7 +206,7 @@ impl Client {
                 .request_raw("thread/name/set", json!({"threadId":id, "name":name}))
                 .await;
         }
-        side_chat::visible_turn(&mut result["turn"]);
+        side_chat::visible_turn(&mut result["turn"], &id);
         Ok(result)
     }
 
@@ -251,26 +253,44 @@ impl Client {
                     .await;
             }
         }
-        if let Some(notification) = side_notification(&parent, event) {
-            if let Ok(mut history) = self.live_history.lock() {
-                history.receive(event);
-            }
+        // Keep the original child IDs for the live cache and any open, item-scoped detail view.
+        // Output deltas must never be broadcast through the parent's side-chat stream.
+        if private_tool_update(&event.method) {
+            self.observe_live_event(event);
+        } else if let Some(notification) = side_notification(&parent, event) {
+            self.observe_live_event(event);
             self.emit(notification).await;
         }
         true
     }
 }
 
+fn private_tool_update(method: &str) -> bool {
+    matches!(
+        method,
+        "item/commandExecution/outputDelta"
+            | "item/fileChange/outputDelta"
+            | "item/mcpToolCall/progress"
+    )
+}
+
 fn side_notification(parent: &str, event: &GuiEvent) -> Option<GuiEvent> {
+    let child = event.params["threadId"].as_str()?;
+    let turn_id = event.params["turnId"].as_str();
     let mut event = event.clone();
     match event.method.as_str() {
-        "turn/started" | "turn/completed" | "item/agentMessage/delta" | "error" => {}
-        "item/started" | "item/completed" if side_chat::visible_item(&mut event.params["item"]) => {
-        }
+        "turn/started"
+        | "turn/completed"
+        | "item/agentMessage/delta"
+        | "item/plan/delta"
+        | "item/reasoning/summaryTextDelta"
+        | "error" => {}
+        "item/started" | "item/completed"
+            if side_chat::visible_item(&mut event.params["item"], child, turn_id?) => {}
         _ => return None,
     }
     if let Some(turn) = event.params.get_mut("turn") {
-        side_chat::visible_turn(turn);
+        side_chat::visible_turn(turn, child);
     }
     Some(attached_event(parent, &event))
 }
@@ -286,6 +306,57 @@ fn attached_event(parent: &str, event: &GuiEvent) -> GuiEvent {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn live_commands_use_the_same_child_summary_as_history_and_keep_output_private() {
+        let item = json!({"id":"cmd","type":"commandExecution","command":"git status",
+            "status":"failed","exitCode":-1,"aggregatedOutput":"private"});
+        let mut turn = json!({"id":"turn","items":[item]});
+        let mut event = GuiEvent {
+            method: "item/completed".into(),
+            params: json!({"threadId":"child","turnId":"turn","item":item}),
+            id: None,
+        };
+        let live = side_notification("parent", &event).unwrap();
+        event.method = "turn/completed".into();
+        event.params = json!({"threadId":"child","turn":turn});
+        let completed = side_notification("parent", &event).unwrap();
+        side_chat::visible_turn(&mut turn, "child");
+        assert_eq!(live.params["sideChat"]["params"]["item"], turn["items"][0]);
+        assert_eq!(completed.params["sideChat"]["params"]["turn"], turn);
+        assert!(!live.params.to_string().contains("private"));
+        assert!(!completed.params.to_string().contains("private"));
+    }
+
+    #[test]
+    fn only_user_facing_text_deltas_are_routed_to_the_parent() {
+        let mut event = GuiEvent {
+            method: String::new(),
+            params: json!({"threadId":"child","turnId":"turn","itemId":"i","delta":"text"}),
+            id: None,
+        };
+        for method in [
+            "item/agentMessage/delta",
+            "item/plan/delta",
+            "item/reasoning/summaryTextDelta",
+        ] {
+            event.method = method.into();
+            assert!(side_notification("parent", &event).is_some());
+        }
+        for method in [
+            "item/commandExecution/outputDelta",
+            "item/fileChange/outputDelta",
+            "item/mcpToolCall/progress",
+            "item/reasoning/textDelta",
+        ] {
+            event.method = method.into();
+            assert!(side_notification("parent", &event).is_none());
+            assert_eq!(
+                private_tool_update(method),
+                method != "item/reasoning/textDelta"
+            );
+        }
+    }
 
     #[tokio::test]
     async fn only_verified_children_route_to_their_own_parent() {

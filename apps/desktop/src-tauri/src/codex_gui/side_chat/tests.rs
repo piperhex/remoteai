@@ -233,18 +233,35 @@ fn never_interprets_uploaded_images_as_paths_or_unvalidated_bytes() {
 }
 
 #[test]
-fn tool_activity_excludes_process_output_and_payloads_on_every_page() {
-    let mut turn = json!({"items":[
-        {"type":"commandExecution","id":"a","status":"completed","aggregatedOutput":"sensitive"},
+fn history_keeps_activity_previews_and_defers_payloads_to_the_child() {
+    let mut turn = json!({"id":"turn","items":[
+        {"type":"commandExecution","id":"a","status":"failed","aggregatedOutput":"sensitive",
+         "command":"pwsh -Command 'git status'","cwd":"sensitive","exitCode":-1,"durationMs":380,
+         "detailsRef":{"threadId":"parent","turnId":"wrong","itemId":"wrong"}},
         {"type":"fileChange","id":"d","status":"completed","changes":[{"diff":"sensitive"}]},
         {"type":"imageView","id":"b","path":"sensitive"},
-        {"type":"mcpToolCall","id":"c","arguments":"sensitive"},
+        {"type":"mcpToolCall","id":"c","tool":"list","arguments":"sensitive","result":"sensitive"},
+        {"type":"reasoning","id":"r","summary":["Check status"],"content":["sensitive"]},
+        {"type":"plan","id":"p","text":"Plan","extra":"sensitive"},
+        {"type":"unknown","text":"sensitive"},
         {"type":"agentMessage","text":"answer"}
     ]});
-    visible_turn(&mut turn);
+    visible_turn(&mut turn, "child");
     assert!(!turn.to_string().contains("sensitive"));
-    assert_eq!(turn["items"].as_array().unwrap().len(), 4);
-    assert_eq!(turn["items"][0]["status"], "completed");
-    assert_eq!(turn["items"][1]["type"], "fileChange");
-    assert_eq!(turn["items"][3]["text"], "answer");
+    let items = turn["items"].as_array().unwrap();
+    assert_eq!(items.len(), 7);
+    assert_eq!(items[0]["status"], "failed");
+    assert_eq!(items[0]["commandPreview"], "git status");
+    assert_eq!(items[0]["exitCode"], -1);
+    assert_eq!(items[0]["durationMs"], 380);
+    for item in [&items[0], &items[1], &items[3]] {
+        assert_eq!(
+            item["detailsRef"],
+            json!({"threadId":"child","turnId":"turn","itemId":item["id"]})
+        );
+    }
+    assert_eq!(items[3]["tool"], "list");
+    assert_eq!(items[4]["summary"], json!(["Check status"]));
+    assert_eq!(items[5]["text"], "Plan");
+    assert_eq!(items[6]["text"], "answer");
 }

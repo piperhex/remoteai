@@ -3,6 +3,7 @@ import { expect, it, vi } from 'vitest';
 import type { GuiEvent, Turn } from '../../../../../shared/conversation/types';
 import type { SideChatClient, SideChatRequest } from '../../../../../shared/conversation/sideChat/protocol';
 import { SideChatSessions } from '../../../../../shared/conversation/sideChat/session';
+import { processText, sideActivity, sideChatGroups } from '../../../../../shared/conversation/sideChat/process';
 import { testModels } from '../../../../../shared/conversation/testing/models';
 
 const options = { settings: { model: 'test-model', effort: 'high' }, cwd: 'C:/work' };
@@ -30,12 +31,86 @@ function fixture() {
   const sessions = new SideChatSessions(client);
   const session = sessions.get('main');
   const close = session.activate();
-  const emit = (threadId: string, child: string, turn: Turn) => {
-    const sideChat = { method: 'turn/completed', params: { threadId: child, turn } };
+  const publish = (sideChat: GuiEvent, threadId = 'main') => {
     for (const listener of listeners) listener({ method: 'thread/sideChat', params: { threadId, sideChat } });
   };
-  return { sessions, session, close, api, requests, emit, listeners };
+  const emit = (threadId: string, child: string, turn: Turn) =>
+    publish({ method: 'turn/completed', params: { threadId: child, turn } }, threadId);
+  return { sessions, session, close, api, requests, emit, publish, listeners };
 }
+
+it('ignores blank progress and private reasoning, keeping the last unphased reply outside the group', () => {
+  const groups = sideChatGroups({ ...done, items: [
+    { type: 'agentMessage', id: 'before', text: 'first' },
+    { type: 'reasoning', id: 'internal', content: ['hidden'], summary: [' '] },
+    { type: 'plan', id: 'empty', text: '' },
+    { type: 'agentMessage', id: 'final', text: 'last' },
+    { type: 'agentMessage', id: 'blank', text: ' ' },
+  ] });
+  expect(groups.map(group => [group.type, group.items.map(item => item.id)]))
+    .toEqual([['work', ['before']], ['message', ['final']]]);
+});
+
+it.each([
+  ['inProgress', null, 'client.mobile.running'], ['failed', -1, 'client.mobile.runFailed'],
+  ['completed', 1, 'client.mobile.runFailed'], ['completed', 0, 'client.mobile.ran'],
+  ['declined', -1, 'client.chat.declined'], ['interrupted', 130, 'client.chat.stopped'],
+] as const)('shows %s with exit %s and keeps status-only rows closed', (status, exitCode, key) => {
+  const item = { id: 'cmd', type: 'commandExecution', status, exitCode };
+  const view = sideActivity({ ...item, command: "pwsh -c 'git status'" }, key => key);
+  expect(view).toEqual({ title: key + ' · git status', expandable: true, failed: key === 'client.mobile.runFailed' });
+  expect(sideActivity(item, key => key).expandable).toBe(false);
+});
+
+it('merges side progress and command lifecycle events without duplicating the final answer', async () => {
+  const { session, publish, emit } = fixture();
+  await vi.waitFor(() => expect(session.snapshot().loading).toBe(false));
+  session.draft('question');
+  await session.send(options);
+  const params = { threadId: 'side', turnId: 'answer' };
+  const detailsRef = { ...params, itemId: 'cmd' };
+  const start = { id: 'cmd', type: 'commandExecution', status: 'inProgress', commandPreview: 'git status', detailsRef };
+  publish({ method: 'item/reasoning/summaryTextDelta', params: { ...params, itemId: 'summary', delta: 'Check' } });
+  publish({ method: 'item/reasoning/summaryTextDelta', params: { ...params, itemId: 'summary', delta: ' files' } });
+  publish({ method: 'item/plan/delta', params: { ...params, itemId: 'plan', delta: 'Inspect changes' } });
+  publish({ method: 'item/started', params: { ...params, item: {
+    id: 'progress', type: 'agentMessage', phase: 'commentary',
+  } } });
+  publish({ method: 'item/agentMessage/delta', params: { ...params, itemId: 'progress', delta: 'ok' } });
+  publish({ method: 'item/started', params: { ...params, item: start } });
+  const groups = () => sideChatGroups(session.snapshot().messages!.turns[0]);
+  expect(groups()).toHaveLength(1);
+  expect(groups()[0].items.map(processText)).toEqual(['Check files', 'Inspect changes', 'ok', undefined]);
+  const failed = { ...start, status: 'failed', exitCode: -1 };
+  publish({ method: 'item/completed', params: { ...params, item: failed } });
+  publish({ method: 'item/started', params: { ...params, item: start } });
+  const final = { id: 'final', type: 'agentMessage', phase: 'final_answer' as const, text: 'ok' };
+  publish({ method: 'item/completed', params: { ...params, item: final } });
+  emit('main', 'side', { ...done, items: [] });
+  expect(groups().map(group => group.type)).toEqual(['work', 'message']);
+  expect(groups()[0].items).toHaveLength(4);
+  expect(groups()[0].items.at(-1)).toMatchObject(failed);
+  expect(groups()[1].items).toEqual([final]);
+});
+
+it('keeps earlier activities when a child command completes during the initial history read', async () => {
+  const { session, publish, api } = fixture();
+  await vi.waitFor(() => expect(session.snapshot().loading).toBe(false));
+  const params = { threadId: 'side', turnId: 'answer' };
+  const command = { id: 'cmd', type: 'commandExecution', status: 'inProgress', commandPreview: 'git status' };
+  api.mockImplementationOnce(async () => {
+    publish({ method: 'item/completed', params: { ...params, item: { ...command, status: 'completed' } } });
+    const items = [
+      { id: 'user', type: 'userMessage', text: 'test' }, { id: 'a', type: 'plan', text: 'Check' }, command,
+    ];
+    return { thread: { id: 'side', turns: [{ ...active, items }] }, nextCursor: 'older' };
+  });
+  await session.select('side');
+  const items = session.snapshot().messages!.turns[0].items;
+  expect(items.map(item => item.id)).toEqual(['user', 'a', 'cmd']);
+  expect(items.at(-1)?.status).toBe('completed');
+  expect(session.snapshot().older).toBe('older');
+});
 
 it('forks lazily once, checks both ids and can only stop the side turn', async () => {
   const { session, emit, requests, close, listeners } = fixture();
@@ -111,15 +186,12 @@ it('retains a side access choice and dictated text on failure without sending ei
 });
 
 it('routes approval requests and responses only to the verified open child', async () => {
-  const { session, listeners, requests, api, emit } = fixture();
+  const { session, requests, api, emit, publish } = fixture();
   await vi.waitFor(() => expect(session.snapshot().loading).toBe(false));
   session.draft('question');
   await session.send(options);
   const approval = { method: 'item/fileChange/requestApproval', id: 7,
     params: { threadId: 'side', turnId: 'answer' } };
-  function publish(sideChat: GuiEvent) {
-    for (const listener of listeners) listener({ method: 'thread/sideChat', params: { threadId: 'main', sideChat } });
-  }
   publish({ ...approval, params: { threadId: 'other' } });
   await session.respond({ id: 7, decision: 'accept' });
   expect(requests).toHaveLength(3);

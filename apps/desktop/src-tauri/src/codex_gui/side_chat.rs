@@ -289,11 +289,27 @@ pub(super) fn list_page(parent: &str, result: &Value) -> Result<Value> {
     Ok(json!({"supported":true, "data":chats, "nextCursor":result["nextCursor"]}))
 }
 
-/// Send only the activity label and status. Command output and local paths stay on the host.
-pub(super) fn visible_item(item: &mut Value) -> bool {
+/// History and live events carry the same summaries. Only opening an item fetches its payload.
+pub(super) fn visible_item(item: &mut Value, child: &str, turn_id: &str) -> bool {
     match item["type"].as_str() {
         Some("userMessage" | "agentMessage") => true,
-        Some("commandExecution" | "imageView" | "fileChange") => {
+        Some(
+            "commandExecution" | "mcpToolCall" | "dynamicToolCall" | "functionCallOutput"
+            | "fileChange",
+        ) => {
+            super::tool_details::defer_item(item, child, turn_id);
+            true
+        }
+        Some("reasoning") => {
+            // Only the user-facing summary belongs in the process, never the raw reasoning body.
+            *item = json!({"id":item["id"], "type":"reasoning", "summary":item["summary"]});
+            true
+        }
+        Some("plan") => {
+            *item = json!({"id":item["id"], "type":"plan", "text":item["text"]});
+            true
+        }
+        Some("imageView" | "contextCompaction") => {
             *item = json!({"id":item["id"], "type":item["type"], "status":item["status"]});
             true
         }
@@ -301,9 +317,10 @@ pub(super) fn visible_item(item: &mut Value) -> bool {
     }
 }
 
-pub(super) fn visible_turn(turn: &mut Value) {
+pub(super) fn visible_turn(turn: &mut Value, child: &str) {
+    let turn_id = turn["id"].as_str().unwrap_or_default().to_owned();
     if let Some(items) = turn["items"].as_array_mut() {
-        items.retain_mut(visible_item);
+        items.retain_mut(|item| visible_item(item, child, &turn_id));
     }
 }
 

@@ -33,6 +33,11 @@ fn summarize_item(item: &mut Value, thread_id: &str, turn_id: &str) {
     if !deferred(item) || item["detailsRef"].is_object() {
         return;
     }
+    defer_item(item, thread_id, turn_id);
+}
+
+/// Bind a fresh summary to its actual owner, even when routed through a parent conversation.
+pub(super) fn defer_item(item: &mut Value, thread_id: &str, turn_id: &str) {
     let reference = json!({"threadId": thread_id, "turnId": turn_id, "itemId": item["id"]});
     let action = action_preview(item);
     let preview = command_preview::preview(item["command"].as_str().unwrap_or_default());

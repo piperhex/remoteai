@@ -6,7 +6,7 @@ import type { Thread } from '../../../shared/conversation/types';
 import type { ReadRunningAgents } from '../../../shared/conversation/runningAgents/model';
 import { runningFixtureMetrics } from './running-conversations-fixture';
 import { explorerRequest } from './project-explorer-fixture';
-import { sideChatModels } from './workspace-side-chat-fixture';
+import { sideChatModels, sideToolDetails } from './workspace-side-chat-fixture';
 
 export const draftText = (input: Locator) => input.evaluate(node =>
   node instanceof HTMLTextAreaElement ? node.value : node.textContent ?? '');
@@ -65,6 +65,9 @@ export async function localBackend(page: Page, ready = true,
     if (command === 'set_gui_tool_watch' && (!args.input || args.input.operation === 'runningAgents')) {
       await options.watchAgents?.(args.watchId, args.input?.threadIds);
     }
+    if (options.sideChat && command === 'set_gui_tool_watch' && args.input?.operation === 'toolDetails') {
+      events.watch(args, () => sideToolDetails(args.input));
+    }
     if (options.threads && command === 'set_gui_tool_watch' && args.input?.operation === 'conversationMetrics') {
       const data = runningFixtureMetrics(args.input.threadId);
       if (args.connectionId) events.watch(args, () => data);
@@ -105,6 +108,7 @@ export async function localBackend(page: Page, ready = true,
         data = await explorerRequest(args.request);
       }
       if (args.request.operation === 'sideChat') data = await options.sideChat?.request(args.request);
+      if (options.sideChat && args.request.operation === 'toolDetails') data = sideToolDetails(args.request);
       if (args.request.operation === 'list') data = {
         data: options.threads ? (args.request.archived ? [] : options.threads) : fixture.codexThreads,
         nextCursor: null };

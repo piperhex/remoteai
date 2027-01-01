@@ -1,6 +1,10 @@
-import type { GuiEvent, Model, Thread, Turn } from '../../../shared/conversation/types';
+import type { GuiEvent, Item, Model, Thread, Turn } from '../../../shared/conversation/types';
+import { activityDetails, activityItems, activityQuestion, runningQuestion }
+  from '../../../shared/testing/sideChatActivity.mjs';
 import type { SideChatClient, SideChatRequest } from '../../../shared/conversation/sideChat/protocol';
 import defaults from '../src/modelReasoningDefaults.json' with { type: 'json' };
+
+export { activityQuestion, runningQuestion };
 
 const sideChatModel: Model = { id: 'model-b', model: 'model-b', displayName: 'GPT-6 Mini',
   isDefault: false, defaultReasoningEffort: 'low', inputModalities: ['text', 'image'],
@@ -37,6 +41,10 @@ let nextId = 0;
 export function resetSideChatFixture() {
   records.clear();
   nextId = 0;
+}
+
+export function sideToolDetails(target: NonNullable<Item['detailsRef']>) {
+  return activityDetails(target.threadId, records.get(target.threadId)?.turns ?? [], target);
 }
 
 function publish(request: SideChatRequest, method: string, turn: Turn) {
@@ -123,6 +131,20 @@ function respond(request: SideChatRequest) {
     turn.items.push({ id: id + '-tool', type: 'commandExecution', status: 'completed' });
   }
   publish(request, 'turn/started', turn);
+  if (request.text === activityQuestion || request.text === runningQuestion) {
+    const running = request.text === runningQuestion;
+    for (const item of activityItems(request.sideId, id, running)) {
+      turn.items.push(item);
+      const method = item.status === 'inProgress' ? 'item/started' : 'item/completed';
+      const sideChat = { method, params: { threadId: request.sideId, turnId: id, item } };
+      for (const listener of listeners) listener({ method: 'thread/sideChat', params: { threadId, sideChat } });
+    }
+    if (!running) {
+      turn.status = 'completed';
+      publish(request, 'turn/completed', { ...turn, items: [] });
+    }
+    return { turn };
+  }
   if (request.text === approvalQuestion) {
     if (request.access !== 'read-only') throw new Error('Expected the manual approval policy');
     record.approval = { id: 123, method: 'item/fileChange/requestApproval',

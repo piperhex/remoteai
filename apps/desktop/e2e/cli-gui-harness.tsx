@@ -17,7 +17,7 @@ import { ApplicationTypography } from '../../../shared/appearance/ApplicationTyp
 import { saveGlobalFontSize } from '../../../shared/appearance/fontSize';
 import { setInterfaceLanguage } from '../../../shared/localization/interfaceLanguage';
 import { translate, type Translate } from '../src/i18n';
-import { mainSideChatThread, sideChatFixture, sideChatModels } from './workspace-side-chat-fixture';
+import { mainSideChatThread, sideChatFixture, sideChatModels, sideToolDetails } from './workspace-side-chat-fixture';
 import type { SideChatRequest } from '../../../shared/conversation/sideChat/protocol';
 import { createCliGuiFixture, sidebarCodexThread, cliGitStatus } from './cli-gui-fixture';
 import { demoTaskReview } from './demo-task-review';
@@ -119,6 +119,9 @@ const controller = new ChatController(events => ({ start() {
     }
     if (body?.operation === 'cliGui') return fixture.transport.request<T>((body as { request: CliRequest }).request);
     if (body?.operation === 'sideChat') return sideChatFixture.request<T>(body as SideChatRequest);
+    if (params.has('sideChat') && body?.operation === 'toolDetails') {
+      return sideToolDetails(value as Parameters<typeof sideToolDetails>[0]) as T;
+    }
     if (body?.operation === 'guiProjects') return [{ cwd: 'F:/projects/remoteai', label: 'Remote AI' }] as T;
     if (body && ['projectDirectories', 'projectEntryAction', 'guiProjectSelect'].includes(body.operation ?? '')) {
       return explorerRequest<T>(body);

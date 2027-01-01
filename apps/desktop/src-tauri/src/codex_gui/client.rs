@@ -441,14 +441,18 @@ impl Client {
         }
         super::push_notifications::receive(&self.app, &event, &self.notification_session);
         super::conversation_context::display(&mut event.params);
+        self.observe_live_event(&event);
+        super::web::publish(&self.app, "codex-gui-event", event);
+    }
+
+    fn observe_live_event(&self, event: &GuiEvent) {
         match self.live_history.lock() {
-            Ok(mut history) => history.receive(&event),
+            Ok(mut history) => history.receive(event),
             Err(_) => eprintln!("Codex GUI live history is unavailable"),
         }
         if event.id.is_none() {
             crate::gui_tool_watch::tool_event(&self.app, &event.method, &event.params);
         }
-        super::web::publish(&self.app, "codex-gui-event", event);
     }
 
     pub(super) fn merge_live_history(&self, data: &mut Value) {
