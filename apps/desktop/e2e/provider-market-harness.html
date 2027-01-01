@@ -1,4 +1,10 @@
 <!doctype html>
 <html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="codex-switch-runtime" content="hosted"></head>
+<script>
+  const query = new URLSearchParams(location.search);
+  if (!query.has('icons') || query.get('mode') === 'hosted') {
+    const runtime = document.createElement('meta');
+    runtime.name = 'codex-switch-runtime'; runtime.content = 'hosted'; document.head.append(runtime);
+  }
+</script></head>
 <body><div id="root"></div><script type="module" src="./provider-market-harness.tsx"></script></body></html>

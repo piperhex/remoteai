@@ -30,19 +30,43 @@ export async function finishIconNetwork(page: Page) {
   cleanups.delete(page);
 }
 
+// The hosted client decodes ICO files and returns only PNG data URLs to the browser.
+async function hostedIcons(page: Page, deepseek: Buffer, volcengine: Buffer) {
+  const deepseekPng = await page.evaluate(async source => {
+    const image = new Image();
+    image.src = source;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    canvas.getContext('2d')!.drawImage(image, 0, 0);
+    return canvas.toDataURL('image/png');
+  }, `data:image/x-icon;base64,${deepseek.toString('base64')}`);
+  const volcenginePng = `data:image/png;base64,${volcengine.toString('base64')}`;
+  return new Map([
+    ['https://www.deepseek.com/favicon.ico', deepseekPng],
+    ['https://portal.volccdn.com/obj/volcfe/misc/favicon.png', volcenginePng],
+  ]);
+}
+
 // Playwright's route interception aborts any URL ending in /favicon.ico, including <img> requests.
 // A separate CDP session keeps those real image requests intact while serving deterministic fixtures.
-export async function setupIconNetwork(page: Page) {
+export async function setupIconNetwork(page: Page, mode: string) {
   await page.unrouteAll();
   const cdp = await page.context().newCDPSession(page);
   const deepseek = await readFile(new URL('./fixtures/provider-icons/deepseek.ico', import.meta.url));
   const volcengine = await readFile(new URL('./fixtures/provider-icons/volcengine.png', import.meta.url));
+  const hosted = mode === 'hosted' ? await hostedIcons(page, deepseek, volcengine) : null;
   const respond = (requestId: string, body: Buffer | string, contentType: string) => cdp.send('Fetch.fulfillRequest', {
     requestId, responseCode: 200, body: Buffer.from(body).toString('base64'),
     responseHeaders: [{ name: 'Content-Type', value: contentType }],
   });
   trackRequests(page, cdp, async ({ requestId, request }) => {
     const url = new URL(request.url);
+    if (hosted && url.protocol === 'https:') {
+      await cdp.send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' });
+      throw new Error(`The hosted page requested an external icon directly from ${url.hostname}`);
+    }
     if (url.hostname === 'offline.example.test') {
       await cdp.send('Fetch.failRequest', { requestId, errorReason: 'Failed' }); return;
     }
@@ -59,6 +83,14 @@ export async function setupIconNetwork(page: Page) {
       await respond(requestId, JSON.stringify({ id: 'alice', role: 'user' }), 'application/json'); return;
     }
     const call = JSON.parse(request.postData ?? '{}') as { command: string; args: Record<string, unknown> };
+    if (hosted && call.command === 'hosted_image_load') {
+      const result = hosted.get(String(call.args.url));
+      await respond(requestId, JSON.stringify({ ok: !!result, result }), 'application/json');
+      expect(call.args).toEqual({ url: expect.any(String) });
+      expect([...hosted.keys(), 'https://offline.example.test/favicon.ico', 'https://offline.example.test/favicon.png'])
+        .toContain(call.args.url);
+      return;
+    }
     const result = await page.evaluate(({ command, args }) => (
       window as unknown as { marketInvoke: (command: string, args: Record<string, unknown>) => Promise<unknown> }
     ).marketInvoke(command, args), call);

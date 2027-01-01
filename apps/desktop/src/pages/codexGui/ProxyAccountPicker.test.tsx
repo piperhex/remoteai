@@ -7,6 +7,9 @@ import type { Account, Provider, ProviderBalance } from "../../types";
 import { ProxyAccountPicker, type ProxyAccountPickerProps } from "./ProxyAccountPicker";
 import { useUsageStatus } from "./useUsageStatus";
 import { DesktopUsageContext } from "../../../../../shared/chat/DesktopUsageContext";
+import antigravityLogo from "../../../../../shared/accounts/assets/antigravity.svg";
+import claudeCodeLogo from "../../../../../shared/accounts/assets/claude-code.svg";
+import pickerStyles from "../../../../../shared/conversation/ProxyAccountPicker.module.less";
 import detailsStyles from "../../../../../shared/conversation/ProxyAccountDetails.module.less";
 import type { GuiAutoSwitchSettings } from "../../../../../shared/conversation/autoSwitchSettings";
 import type { GuiEngine } from '../../../../../shared/cli-gui/types';
@@ -91,6 +94,7 @@ it('lets Claude defaults switch from the account list without proxy compatibilit
     email: 'claude@example.test', active: false, localProxyCompatible: false });
   await render(); await click(trigger());
   const row = option('claude@example.test');
+  expect(row.querySelector('img')?.getAttribute('src')).toBe(claudeCodeLogo);
   expect(row.disabled).toBe(false);
   expect(row.textContent).toContain('Claude Code');
   expect(row.textContent).not.toContain('不可用');
@@ -98,6 +102,22 @@ it('lets Claude defaults switch from the account list without proxy compatibilit
   await click(row);
   expect(props.onSwitchAccount).toHaveBeenCalledWith(props.accounts[1].id);
   expect(document.body.textContent).toContain('新建会话将使用此账户');
+});
+
+it('uses account logos and keeps a GPT gateway on its own website icon', async () => {
+  const managed = { ...provider, id: `antigravity_${'a'.repeat(32)}`, name: 'Antigravity · a@example.test',
+    model: 'claude-opus-5', baseUrl: 'https://managed.example.test/v1' };
+  props.providers = [managed, { ...provider, model: 'gpt-6', marketSource: {
+    id: 'market', page: { url: 'https://portal.example.test/account?token=private', query: '', headers: {} },
+  } }];
+  await render(); await click(trigger());
+  const gpt = option(account.email).querySelector('[role="img"]')!;
+  expect(gpt.querySelector(`.${pickerStyles.chatGptLogo}`)).not.toBeNull();
+  expect(gpt.textContent).toBe('');
+  expect(option(managed.name).querySelector('img')?.getAttribute('src')).toBe(antigravityLogo);
+  expect(option(managed.name).querySelector('.provider-website-icon')).toBeNull();
+  expect(option(provider.name).querySelector('.provider-website-icon img')?.getAttribute('src'))
+    .toBe('https://portal.example.test/favicon.ico');
 });
 
 beforeEach(() => {

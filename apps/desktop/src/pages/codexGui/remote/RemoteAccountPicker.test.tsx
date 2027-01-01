@@ -4,6 +4,9 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { GuiAccountsClient, GuiAccountsSnapshot } from '../../../../../../shared/remote-chat/guiAccounts';
 import { RemoteAccountPicker } from '../../../../../../shared/conversation/remote/RemoteAccountPicker';
+import antigravityLogo from '../../../../../../shared/accounts/assets/antigravity.svg';
+import claudeCodeLogo from '../../../../../../shared/accounts/assets/claude-code.svg';
+import pickerStyles from '../../../../../../shared/conversation/ProxyAccountPicker.module.less';
 import type { GuiComputerNavigation } from '../../../../../../shared/conversation/remote/types';
 import type { GuiEngine } from '../../../../../../shared/cli-gui/types';
 
@@ -52,6 +55,7 @@ it('switches Claude in the main list, refreshes its default and removes the sepa
   const row = Array.from(accountList().querySelectorAll('button')).find(row => row.textContent?.includes(claude.name))!;
   expect(row.disabled).toBe(false);
   expect(row.textContent).toContain('Claude Code · Pro');
+  expect(row.querySelector('img')?.getAttribute('src')).toBe(claudeCodeLogo);
   expect(row.querySelector('[data-plan]')).toBeNull();
   expect(document.body.textContent).not.toContain('管理 Claude Code 账户');
   vi.mocked(client.read).mockResolvedValue({ ...accountSnapshot,
@@ -131,6 +135,7 @@ it('finds a masked Antigravity account by email and keeps the model searchable',
   privacyMode = true;
   const email = 'saved-login@example.test';
   const choice = { kind: 'provider' as const, id: `antigravity_${'a'.repeat(32)}`,
+    websiteUrl: 'https://managed.example.test',
     name: `Antigravity · ${email}`, detail: 'Gemini', searchDetail: 'gemini-test', available: true };
   vi.mocked(client.read).mockResolvedValue({ ...accountSnapshot, choices: [...accountSnapshot.choices, choice] });
   await render();
@@ -138,6 +143,7 @@ it('finds a masked Antigravity account by email and keeps the model searchable',
   for (const query of [email.toUpperCase(), choice.searchDetail]) {
     await search(query);
     expect(accountList().querySelectorAll('button')).toHaveLength(1);
+    expect(accountList().querySelector('img')?.getAttribute('src')).toBe(antigravityLogo);
     expect(accountList().textContent).toContain('saved*****.test');
     expect(accountList().innerHTML).not.toContain(email);
   }
@@ -211,7 +217,8 @@ it.each([true, false])('keeps legacy descriptions without extra quota placeholde
       secondaryRemainingPercent: undefined }] });
     await render(); await accounts();
     const row = accountList().querySelector('button')!;
-    expect(row.textContent).toBe('Rremote@example.comPlus · 主剩余 28% · 次剩余 63%');
+    expect(row.querySelector(`.${pickerStyles.chatGptLogo}`)).not.toBeNull();
+    expect(row.textContent).toBe('remote@example.comPlus · 主剩余 28% · 次剩余 63%');
     expect(row.querySelector('[data-plan]')).toBeNull();
     expect(row.querySelector('[aria-label^="主用量剩余"]')).toBeNull();
     expect(row.querySelector('[aria-label^="次用量剩余"]')).toBeNull();
